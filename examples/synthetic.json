@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "generation": 1,
+  "now_s": 1000,
+  "resources": [
+    {"id": "window.demo", "domain": "HA", "owner": "HA", "desired": "open", "observed": "closed", "observed_s": 990, "ttl_s": 60, "revision": 4, "hold": false, "pending": false, "gates": {"weather_safe": true, "daylight": true}, "gates_s": 995},
+    {"id": "light.demo", "domain": "HA", "owner": "HA", "desired": "on", "observed": "on", "observed_s": 995, "ttl_s": 60, "revision": 2, "hold": false, "pending": false, "gates": {}, "gates_s": 995},
+    {"id": "energy.demo", "domain": "energy", "owner": "energy", "desired": "observe", "observed": "observe", "observed_s": 995, "ttl_s": 60, "revision": 1, "hold": false, "pending": false, "gates": {}, "gates_s": 995}
+  ]
+}
