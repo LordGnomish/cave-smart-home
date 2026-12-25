@@ -30,3 +30,11 @@ Compare a model-neutral baseline, a compact local tool-calling model, and a high
 - [Home Assistant LLM benchmark suite](https://github.com/allenporter/home-assistant-datasets/tree/main/reports)
 
 All adapters, model comparisons and field behavior above remain proposed; the current test suite verifies only synthetic reference behavior. No device I/O, account linking or production change is included.
+
+## First lighting milestone
+
+The [Hue research adapter contract](hue-adapter-contract.md) now has a
+synthetic collection decoder and optional read-only MCP observation tool.
+This is progress on fixture capabilities/availability, not a native
+transport, official payload-conformance claim or production pilot.
+The existing lighting roadmap and all higher gates remain open.

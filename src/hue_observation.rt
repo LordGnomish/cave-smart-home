@@ -1,0 +1,12 @@
+#![targets("x86_64-linux")]
+
+/// Candidate Rattle policy: unknown and stale observations cannot be used.
+/// Compiler/proof and physical hardware behavior remain unverified.
+#[total]
+pub fn usable_hue_observation(
+    transport_valid: bool, connected: bool, fresh: bool
+) -> bool
+    ensures exact { result ≡ (transport_valid && connected && fresh) }
+{
+    return transport_valid && connected && fresh;
+}

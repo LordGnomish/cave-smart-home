@@ -57,3 +57,22 @@ and conformance remain to be established.
 See [architecture](docs/architecture.md). No live integration, deployment,
 actuation, credentials or public endpoint is implemented. No reliance on
 Internet, AI or cloud services for existing device safety loops.
+
+## Hue local-interface research
+
+The optional Hue v2 decoder reads a synthetic resource-collection snapshot;
+it does not connect to a bridge, authenticate, discover devices, or send
+commands. Start the read-only MCP fixture service with:
+
+```sh
+cave-smart-home-mcp --config examples/synthetic.json --hue-snapshot examples/hue-snapshot.synthetic.json
+```
+
+With this flag the server also exposes `hue_observations`. It normalizes
+lights, rooms, zones and grouped lights, reports availability and snapshot
+freshness, suppresses unavailable/unknown/stale light state, and exposes
+no mutation tools. The snapshot time is a synthetic as-of time, not live
+wall-clock telemetry. See [Hue adapter contract](docs/hue-adapter-contract.md)
+for supported fields, evidence limits, and next gates. The fixture is
+independent of planner inputs and cannot issue or trigger a reconciliation
+proposal. Existing HA/native controls remain authoritative.

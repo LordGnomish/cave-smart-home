@@ -100,14 +100,20 @@ class ExternalConfig(unittest.TestCase):
                 capture_output=True, text=True, check=True, timeout=5)
             self.assertEqual(json.loads(cli.stdout), plan(fixture))
             reqs = [
-                {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"desired_state"}},
-                {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"reconcile_preview"}},
+                {"jsonrpc":"2.0","id":0,"method":"tools/list"},
+                {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}},
+                {"jsonrpc":"2.0","method":"notifications/initialized"},
+                {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"desired_state"}},
+                {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"reconcile_preview"}},
             ]
             mcp = subprocess.run(
                 [sys.executable, str(ROOT / "mcp_reference.py"), "--config", str(path)],
                 input="\n".join(map(json.dumps, reqs))+"\n", text=True,
                 capture_output=True, check=True, timeout=5)
-            replies = [json.loads(json.loads(r)["result"]["content"][0]["text"]) for r in mcp.stdout.splitlines()]
+            messages = [json.loads(r) for r in mcp.stdout.splitlines()]
+            self.assertEqual(messages[0]["error"]["code"], -32000)
+            self.assertEqual(messages[1]["result"]["protocolVersion"], "2025-11-25")
+            replies = [json.loads(r["result"]["content"][0]["text"]) for r in messages[2:]]
             self.assertEqual(replies[0]["generation"], 42)
             self.assertEqual(replies[0]["resources"][0]["id"], "window.another")
             self.assertNotIn("observed_s", replies[0]["resources"][0])
