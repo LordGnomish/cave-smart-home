@@ -1,12 +1,11 @@
 """Synthetic go-e local API v2 status decoder; no network or device I/O."""
 from __future__ import annotations
 
-import json
 import math
 import re
 from pathlib import Path
 
-from reconcile import _strict_object
+from reconcile import _read_json_file
 
 MAX_FIXTURE_BYTES = 524_288
 MAX_RESPONSE_KEYS = 128
@@ -199,13 +198,14 @@ def decode_snapshot(snapshot):
 
 
 def load_goe_snapshot(path: Path):
-    """Read at most limit+1 bytes before strict UTF-8 and JSON decoding."""
-    def invalid_constant(_):
-        raise ValueError("invalid nonfinite JSON number")
-
-    with path.open("rb") as stream:
-        content = stream.read(MAX_FIXTURE_BYTES + 1)
-    require(len(content) <= MAX_FIXTURE_BYTES)
-    return decode_snapshot(json.loads(content.decode("utf-8"),
-                                      object_pairs_hook=_strict_object,
-                                      parse_constant=invalid_constant))
+    """Use shared regular-file admission without changing decoder semantics."""
+    try:
+        snapshot = _read_json_file(path, MAX_FIXTURE_BYTES)
+    except ValueError as error:
+        if str(error) in {
+                "configuration is not a regular file",
+                "configuration exceeds 524288-byte size bound",
+                "configuration exceeds nesting bound"}:
+            raise ValueError("invalid go-e snapshot") from None
+        raise
+    return decode_snapshot(snapshot)

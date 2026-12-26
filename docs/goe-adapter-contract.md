@@ -142,11 +142,17 @@ corresponding measurements.
 
 ## Bounded admission and integration
 
-`load_goe_snapshot` performs one binary read of at most 512 KiB + 1 before
-UTF-8 or JSON decoding. It rejects oversize input, non-UTF-8 input, duplicate
-JSON keys and nonfinite JSON constants. The response has at most 128 keys;
-all supported numeric values are finite and type/range checked. Output order
-is deterministic and errors contain no raw response values.
+`load_goe_snapshot` reuses the config loader's bounded JSON admission with an
+independent 512 KiB parameter. Only regular files are accepted, using
+non-blocking open so FIFO/nonregular input fails before any read. One binary
+read enforces actual bytes, and the existing linear scan rejects more than 64
+JSON container levels before UTF-8 or JSON parsing. Oversize, deeply nested,
+malformed, non-UTF-8, duplicate-key and nonfinite inputs are rejected without
+raw response echo. Shared regular-file/size/depth failures retain the adapter's
+existing `invalid go-e snapshot` error; duplicate, nonfinite, UTF-8, malformed
+and decoder errors are unchanged. The response has at most 128 keys; all
+supported numeric values are finite and type/range checked. Output order and
+planner/MCP projections are unchanged.
 
 With `--goe-snapshot`, the stdio reference adds only the no-argument,
 read-only `goe_observations` tool. Without the flag that tool is unavailable.
