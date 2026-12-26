@@ -113,6 +113,10 @@ def _strict_object(pairs: list[tuple[str, Any]]) -> dict:
     return obj
 
 
+def _reject_constant(_: str) -> None:
+    raise ValueError("invalid nonfinite JSON number")
+
+
 def load_config(path: Path) -> dict:
     """Load an operator-provided simulation snapshot; validate without echoing values.
 
@@ -123,7 +127,11 @@ def load_config(path: Path) -> dict:
     bytes actually read — never from size metadata — before UTF-8 decoding or
     JSON parsing. The MAX_RESOURCES count bound is enforced by plan(), so file
     and in-memory plans are checked identically. Both bounds raise ValueError
-    with a fixed, data-free message.
+    with a fixed, data-free message. Non-finite numeric constants are rejected
+    at parse time via parse_constant, and nesting deep enough to overflow the
+    decoder's recursion guard is converted to a fixed, data-free ValueError,
+    so both failure modes surface as deterministic redacted rejections at
+    every entry point (CLI and MCP startup alike).
     """
     fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
     try:
@@ -137,7 +145,11 @@ def load_config(path: Path) -> dict:
         content = stream.read(MAX_CONFIG_BYTES + 1)
     if len(content) > MAX_CONFIG_BYTES:
         raise ValueError("configuration exceeds 1048576-byte size bound")
-    config = json.loads(content.decode("utf-8"), object_pairs_hook=_strict_object)
+    try:
+        config = json.loads(content.decode("utf-8"), object_pairs_hook=_strict_object,
+                            parse_constant=_reject_constant)
+    except RecursionError:
+        raise ValueError("configuration exceeds nesting bound") from None
     decisions = plan(config)
     invalid = {
         "invalid-resource", "unknown-resource-kind", "duplicate-owner",
