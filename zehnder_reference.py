@@ -6,6 +6,8 @@ Freshness is a synthetic caller-supplied TTL, not a Zehnder firmware contract.
 """
 from __future__ import annotations
 
+from adapter_envelope import validated_freshness
+
 SCHEMA_VERSION = 1
 SOURCE_REVISION = "Zehnder Installer Manual_REV00-08-2025"
 INTERFACE_REVISION = 137
@@ -36,12 +38,6 @@ def _require(condition):
         raise ValueError("invalid Zehnder snapshot")
 
 
-def _time(snapshot, name):
-    value = snapshot[name]
-    _require(type(value) is int and 0 <= value <= MAX_TIME_S)
-    return value
-
-
 def _metadata_supported(field):
     for key, expected in _EXPECTED_METADATA.items():
         value = field[key]
@@ -67,19 +63,7 @@ def _observation(quality, fresh, value=None):
 
 def decode_snapshot(snapshot):
     """Decode one bounded structured CO2 value with explicit quality and unit."""
-    _require(type(snapshot) is dict)
-    _require(set(snapshot) == {
-        "schema_version", "synthetic", "captured_s", "as_of_s", "ttl_s", "field",
-    })
-    _require(type(snapshot["schema_version"]) is int
-             and snapshot["schema_version"] == SCHEMA_VERSION)
-    _require(snapshot["synthetic"] is True)
-    captured = _time(snapshot, "captured_s")
-    as_of = _time(snapshot, "as_of_s")
-    ttl = snapshot["ttl_s"]
-    _require(type(ttl) is int and 0 < ttl <= MAX_TIME_S)
-    _require(captured <= as_of)
-    fresh = as_of - captured < ttl
+    fresh = validated_freshness(snapshot, _require)
 
     field = snapshot["field"]
     if field is None:
