@@ -3,9 +3,10 @@ from __future__ import annotations
 
 import json
 import re
+from decimal import Decimal, localcontext
 from pathlib import Path
 
-from reconcile import _strict_object
+from reconcile import _check_nesting, _strict_object
 
 MAX_FIXTURE_BYTES = 65_536
 MAX_SYNTHETIC_TIME_S = 2**63 - 1
@@ -96,6 +97,18 @@ def stale(observation):
     return result
 
 
+def scaled_decimal(raw, scale_factor):
+    """Return exact canonical decimal text; never construct a binary float."""
+    with localcontext() as context:
+        # uint64 has at most 20 digits and scale <= 10 adds at most 10 more.
+        context.prec = 40
+        scaled = Decimal(raw).scaleb(scale_factor)
+    text = format(scaled, "f")
+    if "." in text:
+        text = text.rstrip("0").rstrip(".")
+    return "0" if text in ("", "-0") else text
+
+
 def decode_snapshot(snapshot):
     """Decode synthetic model-relative point values, never Modbus wire data."""
     require(type(snapshot) is dict)
@@ -159,8 +172,8 @@ def decode_snapshot(snapshot):
         if raw == NOT_IMPLEMENTED[TYPES[source]] or scale_factor == -32768:
             project(output, unavailable(offset, unit, scale_offset))
             continue
-        project(output, {"quality": "available", "value": raw * 10**scale_factor,
-                         "unit": unit, "raw": raw, "scale_factor": scale_factor,
+        project(output, {"quality": "available", "value": scaled_decimal(raw, scale_factor),
+                         "unit": unit, "raw": str(raw), "scale_factor": scale_factor,
                          "offset": offset, "scale_offset": scale_offset})
 
     return {
@@ -187,6 +200,7 @@ def load_sma_snapshot(path: Path):
     with path.open("rb") as stream:
         content = stream.read(MAX_FIXTURE_BYTES + 1)
     require(len(content) <= MAX_FIXTURE_BYTES)
+    _check_nesting(content)
     return decode_snapshot(json.loads(content.decode("utf-8"),
                                       object_pairs_hook=_strict_object,
                                       parse_constant=invalid_constant))

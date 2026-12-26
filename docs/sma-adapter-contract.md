@@ -75,8 +75,21 @@ control or battery-command names—reject the fixture rather than being copied.
 `W`, `A`, `Hz`, `TotWhInj` and `TotWhAbs` are optional selective points. If a
 measurement or its required scale factor is absent, its observation is
 `missing`. Available numeric observations expose the normalized value, unit,
-raw integer, scale factor, value offset and scale offset. No battery state,
-charge, discharge or control value is derived from signed active power.
+raw integer, scale factor, value offset and scale offset. **Both `value` and
+`raw` are canonical decimal text**, not JSON binary floating-point numbers;
+`scale_factor`, offsets and other small metadata remain integers. Canonical
+text uses no exponent, leading plus, redundant leading zeroes or fractional
+trailing zeroes, and normalizes negative zero to `"0"`.
+
+Decimal scaling is exact for every admitted raw integer and scale, including
+negative scales and all cumulative uint64 values below the sentinel. For
+example, consecutive raw counters `9007199254740992` and `9007199254740993`
+at scale -1 become distinct strings `"900719925474099.2"` and
+`"900719925474099.3"`; raw `18446744073709551614` at scale -1 becomes
+`"1844674407370955161.4"`. No binary float or approximate display-only value
+is constructed, so JSON serialization cannot alias counters above 2^53.
+No battery state, charge, discharge or control value is derived from signed
+active power.
 
 The fixture carries decoded integer point values, not 16-bit wire words. This
 slice therefore makes no byte-order, word-order, function-code or block-read
@@ -105,12 +118,15 @@ are rejected. A static fixture is not live telemetry or continuously fresh.
 ## Bounded admission and deliberate omissions
 
 `load_sma_snapshot` performs one binary read of at most 64 KiB + 1 before
-strict UTF-8/JSON decoding. It rejects oversize input, duplicate JSON keys,
-nonfinite constants and non-UTF-8 input. The envelope has exact keys, a generic
-1–63 character device alias, Unit ID 126, and at most twelve points. Each point
-has exactly `name`, `offset`, `value`; names/offsets are unique and must match
-the allowlist. Raw integer ranges and scale-factor bounds are enforced. Output
-order is deterministic and errors contain no raw fixture values.
+strict UTF-8/JSON decoding. It then reuses Cave's `_check_nesting` admission
+scanner, rejecting more than 64 JSON container levels before decoding while
+ignoring braces/brackets inside strings (including escapes). It rejects
+oversize input, duplicate JSON keys, nonfinite constants and non-UTF-8 input.
+The envelope has exact keys, a generic 1–63 character device alias, Unit ID
+126, and at most twelve points. Each point has exactly `name`, `offset`,
+`value`; names/offsets are unique and must match the allowlist. Raw integer
+ranges and scale-factor bounds are enforced. Output order is deterministic
+and errors contain no raw fixture values.
 
 All other model 701 points are unsupported here, including VA, Var, PF,
 voltage, alarms, per-phase values, temperatures and manufacturer alarm text.

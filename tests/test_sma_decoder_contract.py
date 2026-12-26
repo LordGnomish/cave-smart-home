@@ -5,6 +5,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
+from reconcile import MAX_NESTING
 from sma_reference import (
     MAX_FIXTURE_BYTES,
     MAX_POINTS,
@@ -44,11 +45,11 @@ class SmaDecoder(unittest.TestCase):
         self.assertEqual(decoded["observations"]["operating_state"],
                          {"quality": "available", "value": "on", "code": 1, "offset": 3})
         expected = {
-            "active_power": (-125.0, "W", -1250, -1, 10, 116),
-            "ac_current": (5.5, "A", 550, -2, 14, 113),
-            "frequency": (50.0, "Hz", 50000, -3, 17, 115),
-            "energy_injected": (123456, "Wh", 123456, 0, 19, 120),
-            "energy_absorbed": (4567, "Wh", 4567, 0, 23, 120),
+            "active_power": ("-125", "W", "-1250", -1, 10, 116),
+            "ac_current": ("5.5", "A", "550", -2, 14, 113),
+            "frequency": ("50", "Hz", "50000", -3, 17, 115),
+            "energy_injected": ("123456", "Wh", "123456", 0, 19, 120),
+            "energy_absorbed": ("4567", "Wh", "4567", 0, 23, 120),
         }
         for name, (value, unit, raw, sf, offset, sf_offset) in expected.items():
             with self.subTest(name=name):
@@ -58,7 +59,51 @@ class SmaDecoder(unittest.TestCase):
                     "scale_offset": sf_offset,
                 })
         self.set_value("W", 2500)
-        self.assertEqual(self.observation("active_power")["value"], 250.0)
+        self.assertEqual(self.observation("active_power")["value"], "250")
+
+    def test_uint64_decimal_text_is_exact_above_2_53_and_near_max(self):
+        self.set_value("TotWh_SF", -1)
+        cases = (
+            (2**53, "900719925474099.2"),
+            (2**53 + 1, "900719925474099.3"),
+            (2**64 - 2, "1844674407370955161.4"),
+            (2**64 - 3, "1844674407370955161.3"),
+        )
+        seen = []
+        for raw, expected in cases:
+            self.set_value("TotWhInj", raw)
+            observation = self.observation("energy_injected")
+            with self.subTest(raw=raw):
+                self.assertEqual(observation["value"], expected)
+                self.assertEqual(observation["raw"], str(raw))
+                self.assertIs(type(observation["value"]), str)
+                self.assertIs(type(observation["raw"]), str)
+                round_tripped = json.loads(json.dumps(observation))
+                self.assertEqual(round_tripped, observation)
+                seen.append(observation["value"])
+        self.assertEqual(len(set(seen)), len(cases))
+
+        self.set_value("TotWhInj", 2**64 - 2)
+        self.set_value("TotWh_SF", -10)
+        self.assertEqual(self.observation("energy_injected")["value"],
+                         "1844674407.3709551614")
+        self.set_value("TotWh_SF", 10)
+        self.assertEqual(self.observation("energy_injected")["value"],
+                         "184467440737095516140000000000")
+        self.set_value("TotWh_SF", -1)
+        self.set_value("TotWhInj", 2**64 - 1)
+        self.assertEqual(self.observation("energy_injected")["quality"], "unavailable")
+
+        def assert_no_float(value):
+            self.assertIsNot(type(value), float)
+            if type(value) is dict:
+                for child in value.values():
+                    assert_no_float(child)
+            elif type(value) is list:
+                for child in value:
+                    assert_no_float(child)
+
+        assert_no_float(decode_snapshot(self.raw)["observations"])
 
     def test_missing_value_or_scale_is_explicit_and_never_zero(self):
         for name in ("St", "W", "A", "Hz", "TotWhInj", "TotWhAbs",
@@ -113,7 +158,7 @@ class SmaDecoder(unittest.TestCase):
     def test_strict_stale_boundary_suppresses_raw_and_scaled_values(self):
         self.raw["as_of_s"] = self.raw["captured_s"] + self.raw["ttl_s"] - 1
         self.assertTrue(decode_snapshot(self.raw)["fresh"])
-        self.assertEqual(self.observation("active_power")["value"], -125.0)
+        self.assertEqual(self.observation("active_power")["value"], "-125")
         self.raw["as_of_s"] += 1
         decoded = decode_snapshot(self.raw)
         self.assertFalse(decoded["fresh"])
@@ -211,6 +256,29 @@ class SmaFileAdmission(unittest.TestCase):
             path.write_bytes(content + b" " * (MAX_FIXTURE_BYTES + 1 - len(content)))
             with self.assertRaises(ValueError):
                 load_sma_snapshot(path)
+
+    def test_structural_depth_bound_and_braces_inside_strings(self):
+        def nested_arrays(count):
+            return b"[" * count + b"]" * count
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "nested.json"
+            path.write_bytes(nested_arrays(MAX_NESTING))
+            with self.assertRaises(ValueError) as at_limit:
+                load_sma_snapshot(path)
+            self.assertEqual(str(at_limit.exception), "invalid SMA SunSpec snapshot")
+
+            path.write_bytes(nested_arrays(MAX_NESTING + 1))
+            with self.assertRaises(ValueError) as over_limit:
+                load_sma_snapshot(path)
+            self.assertEqual(str(over_limit.exception), "configuration exceeds nesting bound")
+
+            braces = json.loads(FIXTURE.read_text())
+            braces["unexpected"] = "[{\\\"}]" * (MAX_NESTING * 2)
+            path.write_text(json.dumps(braces))
+            with self.assertRaises(ValueError) as in_string:
+                load_sma_snapshot(path)
+            self.assertEqual(str(in_string.exception), "invalid SMA SunSpec snapshot")
 
     def test_strict_json_utf8_and_actual_bounded_read(self):
         with tempfile.TemporaryDirectory() as tmp:
