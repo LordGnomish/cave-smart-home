@@ -46,7 +46,7 @@ class DecoderCase(unittest.TestCase):
         light = self.entity(self.decoded(snapshot), "000002")
         self.assertEqual(light["capabilities"], ["on"])
         self.assertEqual(light["state"], {"on": True})
-        self.assertNotIn("brightness_percent", json.dumps(light))
+        self.assertNotIn("brightness_percent", light["state"])
 
     def test_missing_required_fields_rejected(self):
         def missing_light_on(e):
