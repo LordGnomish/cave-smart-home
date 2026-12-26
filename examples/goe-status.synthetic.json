@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "synthetic": true,
+  "charger": "demo",
+  "model": "go-eCharger Home+",
+  "captured_s": 1000,
+  "as_of_s": 1005,
+  "ttl_s": 30,
+  "response": {
+    "fwv": "60.4",
+    "var": 22,
+    "eto": 123456,
+    "wh": 3456.5,
+    "pgrid": -1250.5,
+    "ppv": 4200.0,
+    "pakku": null,
+    "alw": true,
+    "acu": 16,
+    "adi": false,
+    "fhz": 50.02,
+    "car": 2
+  }
+}

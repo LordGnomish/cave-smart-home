@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "synthetic": true,
+  "charger": "gemini-demo",
+  "model": "go-e Charger Gemini (V4)",
+  "captured_s": 2000,
+  "as_of_s": 2004,
+  "ttl_s": 20,
+  "response": {
+    "fwv": "59.4",
+    "var": 22,
+    "eto": 654321,
+    "wh": 789.25,
+    "pgrid": 800.0,
+    "ppv": 0.0,
+    "pakku": null,
+    "alw": false,
+    "acu": null,
+    "adi": true,
+    "cbl": 22,
+    "fhz": 49.98,
+    "car": 1
+  }
+}
