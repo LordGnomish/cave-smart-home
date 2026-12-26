@@ -166,8 +166,8 @@ class GoeDecoder(unittest.TestCase):
         self.assertEqual(self.observation("charger_reported_car_state")["value"],
                          "initializing")
         self.response["fwv"] = "60.3"
-        self.assertEqual(self.observation("charger_reported_car_state")["quality"],
-                         "unknown")
+        self.assertEqual(self.observation("charger_reported_car_state"),
+                         {"quality": "unknown", "value": None, "code": 6})
         for value in (True, -1, 256, 1.5, "2"):
             self.reject_response_value("car", value)
 
