@@ -56,10 +56,12 @@ The accepted object has exactly these keys:
 - `field`: either `None` for a missing field or an object containing
   `address`, `type`, `access`, `unit` and optionally `value`.
 
-The field metadata must be exactly `address=4122`, `type="FLOAT"`,
-`access="RO"`, and `unit="kW"`. Other metadata is `unsupported`, never
-silently remapped. Unknown envelope keys, missing metadata, wrong timestamp
-types and invalid time ordering reject the entire snapshot.
+The field metadata must be exactly integer `address=4122`, `type="FLOAT"`,
+`access="RO"`, and `unit="kW"`. In particular, a float, string or boolean
+address is not accepted through equality coercion. Other metadata is
+`unsupported`, never silently remapped. Unknown envelope keys, missing
+metadata, wrong timestamp types and invalid time ordering reject the entire
+snapshot.
 
 Freshness is the synthetic rule `as_of_s - captured_s < ttl_s`; it is not an
 IDM contract and does not prove that a real observation is current.
@@ -67,7 +69,11 @@ IDM contract and does not prove that a real observation is current.
 ## Exact value representation and qualities
 
 `value` may be an exact Python integer (booleans excluded) or a decimal
-string of at most 64 characters. Binary floats are unsupported. The accepted
+string of at most 64 characters including any minus sign. Integer input has
+the same representation bound: positive integers have at most 64 digits and
+negative integers at most 63. Oversized integers are invalid and are rejected
+by integer comparison before decimal conversion, independently of Python's
+integer-string conversion limit. Binary floats are unsupported. The accepted
 text grammar is `-?(0|[1-9][0-9]*)(\.[0-9]+)?`, without exponent notation,
 leading zeroes, whitespace, comma separators or a decimal point without
 fractional digits. Exponent and NaN/infinity forms are unsupported; other

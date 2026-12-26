@@ -16,6 +16,8 @@ FIELD_ACCESS = "RO"
 FIELD_UNIT = "kW"
 MAX_TIME_S = 2**63 - 1
 MAX_VALUE_CHARS = 64
+_MAX_INTEGER = 10**MAX_VALUE_CHARS - 1
+_MIN_INTEGER = -(10**(MAX_VALUE_CHARS - 1) - 1)
 _DECIMAL = re.compile(r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?\Z")
 _EXPONENT = re.compile(r"-?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)[eE][+-]?[0-9]+\Z")
 _SPECIAL = {"nan", "+nan", "-nan", "inf", "+inf", "-inf",
@@ -36,6 +38,8 @@ def _time(snapshot, name):
 def _canonical_decimal(value):
     """Return (quality, canonical text), with no binary float or physical range."""
     if type(value) is int:
+        if value < _MIN_INTEGER or value > _MAX_INTEGER:
+            return "invalid", None
         text = str(value)
     elif type(value) is str:
         text = value
@@ -94,7 +98,9 @@ def decode_snapshot(snapshot):
         _require(type(field) is dict)
         metadata = {"address", "type", "access", "unit"}
         _require(metadata <= set(field) and set(field) <= metadata | {"value"})
-        if (field["address"] != FIELD_ADDRESS or field["type"] != FIELD_TYPE
+        if (type(field["address"]) is not int
+                or field["address"] != FIELD_ADDRESS
+                or field["type"] != FIELD_TYPE
                 or field["access"] != FIELD_ACCESS or field["unit"] != FIELD_UNIT):
             observation = _observation("unsupported", fresh)
         elif "value" not in field:

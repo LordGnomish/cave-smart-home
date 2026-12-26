@@ -1,5 +1,8 @@
 """Synthetic IDM Navigator decoded-value contract tests."""
 import copy
+from pathlib import Path
+import subprocess
+import sys
 import unittest
 
 from idm_reference import (
@@ -103,6 +106,13 @@ class IdmDecoderContractTests(unittest.TestCase):
                 self.assertIsNone(observation["value"])
                 self.assertEqual(observation["unit"], "kW")
 
+    def test_address_requires_an_exact_integer(self):
+        for address in (4122.0, "4122", True, None):
+            with self.subTest(address=address):
+                observation = decode_snapshot(snapshot(address=address))["observation"]
+                self.assertEqual(observation["quality"], "unsupported")
+                self.assertIsNone(observation["value"])
+
     def test_invalid_numeric_forms_and_length_boundary(self):
         invalid = ("", " ", "01", "1.", ".5", "--1", "1,2", "1.2.3")
         for value in invalid:
@@ -114,6 +124,67 @@ class IdmDecoderContractTests(unittest.TestCase):
                          "available")
         self.assertEqual(decode_snapshot(snapshot("9" * 65))["observation"]["quality"],
                          "invalid")
+
+    def test_signed_integer_length_boundaries(self):
+        cases = (
+            (10**64 - 1, "available", "9" * 64),
+            (10**64, "invalid", None),
+            (-(10**63 - 1), "available", "-" + "9" * 63),
+            (-(10**63), "invalid", None),
+        )
+        for raw, quality, value in cases:
+            with self.subTest(raw=raw):
+                observation = decode_snapshot(snapshot(raw))["observation"]
+                self.assertEqual(observation["quality"], quality)
+                self.assertEqual(observation["value"], value)
+
+    def test_optimized_python_rejects_huge_integers_before_conversion(self):
+        program = '''
+import sys
+from idm_reference import decode_snapshot
+
+if hasattr(sys, "set_int_max_str_digits"):
+    sys.set_int_max_str_digits(640)
+
+def snapshot(value):
+    return {
+        "schema_version": 1,
+        "synthetic": True,
+        "captured_s": 100,
+        "as_of_s": 105,
+        "ttl_s": 10,
+        "field": {
+            "address": 4122,
+            "type": "FLOAT",
+            "access": "RO",
+            "unit": "kW",
+            "value": value,
+        },
+    }
+
+cases = (
+    (10**64 - 1, "available", "9" * 64),
+    (10**64, "invalid", None),
+    (-(10**63 - 1), "available", "-" + "9" * 63),
+    (-(10**63), "invalid", None),
+    (10**10000, "invalid", None),
+    (-(10**10000), "invalid", None),
+)
+for raw, quality, value in cases:
+    observation = decode_snapshot(snapshot(raw))["observation"]
+    if observation["quality"] != quality or observation["value"] != value:
+        raise SystemExit(1)
+'''
+        completed = subprocess.run(
+            [sys.executable, "-O", "-c", program],
+            cwd=Path(__file__).resolve().parents[1],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        self.assertEqual(completed.returncode, 0,
+                         msg=completed.stdout + completed.stderr)
 
     def test_unsupported_numeric_representations(self):
         for value in (1.5, True, None, "NaN", "Infinity", "-Infinity", "1e3"):
