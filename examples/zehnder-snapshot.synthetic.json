@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "synthetic": true,
+  "captured_s": 100,
+  "as_of_s": 105,
+  "ttl_s": 10,
+  "field": {
+    "gateway": "ComfoConnect PRO",
+    "device_family": "ComfoAirQ/Flex",
+    "table": "input registers",
+    "address": 18,
+    "name": "CO2 sensor zone 1",
+    "access": "R",
+    "type": "ushort",
+    "unit": "ppm",
+    "value": 450
+  }
+}

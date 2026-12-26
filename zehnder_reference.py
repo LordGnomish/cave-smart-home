@@ -6,7 +6,10 @@ Freshness is a synthetic caller-supplied TTL, not a Zehnder firmware contract.
 """
 from __future__ import annotations
 
+from pathlib import Path
+
 from adapter_envelope import validated_freshness
+from reconcile import _read_json_file
 
 SCHEMA_VERSION = 1
 SOURCE_REVISION = "Zehnder Installer Manual_REV00-08-2025"
@@ -20,6 +23,7 @@ FIELD_ACCESS = "R"
 FIELD_TYPE = "ushort"
 FIELD_UNIT = "ppm"
 MAX_TIME_S = 2**63 - 1
+MAX_FIXTURE_BYTES = 524_288
 MAX_VALUE = 2**16 - 1
 _EXPECTED_METADATA = {
     "gateway": GATEWAY,
@@ -92,3 +96,43 @@ def decode_snapshot(snapshot):
         "fresh": fresh,
         "observation": observation,
     }
+
+
+def project_snapshot(snapshot):
+    """Project one decoded zone 1 CO2 observation for read-only MCP."""
+    decoded = decode_snapshot(snapshot)
+    observation = decoded["observation"]
+    source_quality = observation["quality"]
+    if source_quality == "available":
+        quality = "fresh"
+    elif source_quality in ("stale", "unsupported"):
+        quality = source_quality
+    else:
+        quality = "unavailable"
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "source": "zehnder-comfoairq-co2-zone1-simulation",
+        "synthetic": True,
+        "source_revision": SOURCE_REVISION,
+        "interface_revision": INTERFACE_REVISION,
+        "captured_s": snapshot["captured_s"],
+        "as_of_s": snapshot["as_of_s"],
+        "ttl_s": snapshot["ttl_s"],
+        "observation": {
+            "quality": quality,
+            "value": observation["value"] if quality == "fresh" else None,
+            "gateway": GATEWAY,
+            "device_family": DEVICE_FAMILY,
+            "table": FIELD_TABLE,
+            "address": FIELD_ADDRESS,
+            "name": FIELD_NAME,
+            "access": FIELD_ACCESS,
+            "type": FIELD_TYPE,
+            "unit": FIELD_UNIT,
+        },
+    }
+
+
+def load_zehnder_snapshot(path: Path):
+    """Read a bounded synthetic fixture and return its read-only projection."""
+    return project_snapshot(_read_json_file(path, MAX_FIXTURE_BYTES))
