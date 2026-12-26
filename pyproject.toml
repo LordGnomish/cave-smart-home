@@ -15,4 +15,4 @@ cave-smart-home = "reconcile:main"
 cave-smart-home-mcp = "mcp_reference:main"
 
 [tool.setuptools]
-py-modules = ["reconcile", "mcp_reference", "hue_reference", "goe_reference", "sma_reference"]
+py-modules = ["reconcile", "mcp_reference", "hue_reference", "goe_reference", "sma_reference", "idm_reference"]
