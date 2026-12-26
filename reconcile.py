@@ -149,24 +149,8 @@ def _check_nesting(content: bytes) -> None:
             depth -= 1
 
 
-def load_config(path: Path) -> dict:
-    """Load an operator-provided simulation snapshot; validate without echoing values.
-
-    Enforces the proposed external-input contract before parsing: only regular
-    files are accepted (opened non-blocking so non-regular input fails instead
-    of hanging), the file is read as bytes with a single read of at most
-    MAX_CONFIG_BYTES + 1, and input over the byte bound is rejected from the
-    bytes actually read — never from size metadata — before UTF-8 decoding or
-    JSON parsing. The MAX_RESOURCES count bound is enforced by plan(), so file
-    and in-memory plans are checked identically. Both bounds raise ValueError
-    with a fixed, data-free message. Non-finite numeric constants are rejected
-    at parse time via parse_constant. A separate linear pre-decode scan
-    (_check_nesting) enforces a documented bound of at most MAX_NESTING (64)
-    JSON container levels, ignoring string contents, so deeply nested input is
-    rejected deterministically on every interpreter — before UTF-8 decoding or
-    JSON parsing — with a fixed, data-free message at every entry point (CLI
-    and MCP startup alike).
-    """
+def _read_json_file(path: Path, max_bytes: int):
+    """Read regular-file JSON with bounded bytes and pre-decode nesting checks."""
     fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
     try:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
@@ -176,12 +160,17 @@ def load_config(path: Path) -> dict:
         os.close(fd)
         raise
     with stream:
-        content = stream.read(MAX_CONFIG_BYTES + 1)
-    if len(content) > MAX_CONFIG_BYTES:
-        raise ValueError("configuration exceeds 1048576-byte size bound")
+        content = stream.read(max_bytes + 1)
+    if len(content) > max_bytes:
+        raise ValueError(f"configuration exceeds {max_bytes}-byte size bound")
     _check_nesting(content)
-    config = json.loads(content.decode("utf-8"), object_pairs_hook=_strict_object,
-                        parse_constant=_reject_constant)
+    return json.loads(content.decode("utf-8"), object_pairs_hook=_strict_object,
+                      parse_constant=_reject_constant)
+
+
+def load_config(path: Path) -> dict:
+    """Load an operator-provided simulation snapshot without echoing values."""
+    config = _read_json_file(path, MAX_CONFIG_BYTES)
     decisions = plan(config)
     invalid = {
         "invalid-resource", "unknown-resource-kind", "duplicate-owner",

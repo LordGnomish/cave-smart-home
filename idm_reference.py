@@ -6,9 +6,11 @@ Freshness is a synthetic caller-supplied TTL, not an IDM firmware contract.
 """
 from __future__ import annotations
 
+from pathlib import Path
 import re
 
 from adapter_envelope import validated_freshness
+from reconcile import _read_json_file
 
 SCHEMA_VERSION = 1
 SOURCE_REVISION = "812584_Rev.11"
@@ -17,6 +19,7 @@ FIELD_TYPE = "FLOAT"
 FIELD_ACCESS = "RO"
 FIELD_UNIT = "kW"
 MAX_TIME_S = 2**63 - 1
+MAX_FIXTURE_BYTES = 524_288
 MAX_VALUE_CHARS = 64
 _MAX_INTEGER = 10**MAX_VALUE_CHARS - 1
 _MIN_INTEGER = -(10**(MAX_VALUE_CHARS - 1) - 1)
@@ -99,3 +102,38 @@ def decode_snapshot(snapshot):
         "fresh": fresh,
         "observation": observation,
     }
+
+
+def project_snapshot(snapshot):
+    """Project one decoded observation into the bounded read-only MCP shape."""
+    decoded = decode_snapshot(snapshot)
+    observation = decoded["observation"]
+    source_quality = observation["quality"]
+    if source_quality == "available":
+        quality = "fresh"
+    elif source_quality in ("stale", "unsupported"):
+        quality = source_quality
+    else:
+        quality = "unavailable"
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "source": "idm-navigator-4122-simulation",
+        "synthetic": True,
+        "source_revision": SOURCE_REVISION,
+        "captured_s": snapshot["captured_s"],
+        "as_of_s": snapshot["as_of_s"],
+        "ttl_s": snapshot["ttl_s"],
+        "observation": {
+            "quality": quality,
+            "value": observation["value"] if quality == "fresh" else None,
+            "unit": FIELD_UNIT,
+            "address": FIELD_ADDRESS,
+            "type": FIELD_TYPE,
+            "access": FIELD_ACCESS,
+        },
+    }
+
+
+def load_idm_snapshot(path: Path):
+    """Read a bounded synthetic fixture and return its read-only projection."""
+    return project_snapshot(_read_json_file(path, MAX_FIXTURE_BYTES))
