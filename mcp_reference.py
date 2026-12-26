@@ -16,6 +16,27 @@ TOOLS = [
 ]
 
 
+MAX_STDIO_FRAME_BYTES = 65536
+
+
+def _read_stdio_frame(stream):
+    """Bound the actual byte read before UTF-8 decode or JSON allocation.
+
+    Clean EOF, an unterminated final fragment, and oversize input are not valid
+    frames. The caller closes quietly for each; malformed complete frames remain
+    recoverable at the JSON-RPC layer. The returned payload excludes only LF so
+    CRLF retains normal JSON whitespace semantics.
+    """
+    line = stream.readline(MAX_STDIO_FRAME_BYTES + 1)
+    if not line:
+        return "eof", None
+    if len(line) > MAX_STDIO_FRAME_BYTES:
+        return "oversize", None
+    if not line.endswith(b"\n"):
+        return "eof", None
+    return "frame", line[:-1]
+
+
 HUE_TOOL = {"name": "hue_observations", "description": "Read normalized Hue v2 synthetic observations at snapshot as-of time.",
             "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
             "annotations": {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False}}
@@ -78,11 +99,12 @@ def main():
     def reject_constant(_):
         raise ValueError("nonfinite value")
     while True:
-        line = sys.stdin.buffer.readline(65537)
-        if not line or len(line) > 65536:
+        status, line = _read_stdio_frame(sys.stdin.buffer)
+        if status != "frame":
             break
         try:
-            msg = json.loads(line, object_pairs_hook=_strict_object, parse_constant=reject_constant)
+            msg = json.loads(line.decode("utf-8"), object_pairs_hook=_strict_object,
+                            parse_constant=reject_constant)
             if (type(msg) is dict and msg.get("jsonrpc") == "2.0"
                     and type(msg.get("method")) is str
                     and ("id" not in msg or type(msg["id"]) in (str, int))):
