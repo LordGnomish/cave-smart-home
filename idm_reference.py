@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import re
 
+from adapter_envelope import validated_freshness
+
 SCHEMA_VERSION = 1
 SOURCE_REVISION = "812584_Rev.11"
 FIELD_ADDRESS = 4122
@@ -27,12 +29,6 @@ _SPECIAL = {"nan", "+nan", "-nan", "inf", "+inf", "-inf",
 def _require(condition):
     if not condition:
         raise ValueError("invalid IDM snapshot")
-
-
-def _time(snapshot, name):
-    value = snapshot[name]
-    _require(type(value) is int and 0 <= value <= MAX_TIME_S)
-    return value
 
 
 def _canonical_decimal(value):
@@ -77,19 +73,7 @@ def _observation(quality, fresh, value=None):
 
 def decode_snapshot(snapshot):
     """Decode one bounded structured value with explicit quality and exact unit."""
-    _require(type(snapshot) is dict)
-    _require(set(snapshot) == {
-        "schema_version", "synthetic", "captured_s", "as_of_s", "ttl_s", "field",
-    })
-    _require(type(snapshot["schema_version"]) is int
-             and snapshot["schema_version"] == SCHEMA_VERSION)
-    _require(snapshot["synthetic"] is True)
-    captured = _time(snapshot, "captured_s")
-    as_of = _time(snapshot, "as_of_s")
-    ttl = snapshot["ttl_s"]
-    _require(type(ttl) is int and 0 < ttl <= MAX_TIME_S)
-    _require(captured <= as_of)
-    fresh = as_of - captured < ttl
+    fresh = validated_freshness(snapshot, _require)
 
     field = snapshot["field"]
     if field is None:
