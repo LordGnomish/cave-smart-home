@@ -1,11 +1,16 @@
 """Synthetic go-e local API v2 decoder and read-only MCP contract tests."""
 import copy
 import json
+import os
 from pathlib import Path
+import stat
 import subprocess
 import sys
 import tempfile
+import threading
+from types import SimpleNamespace
 import unittest
+from unittest import mock
 
 from goe_reference import (
     MAX_FIXTURE_BYTES,
@@ -326,9 +331,10 @@ class GoeFileAdmission(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "snapshot.json"
             path.write_bytes(content + b" " * (MAX_FIXTURE_BYTES - len(content)))
+            self.assertEqual(path.stat().st_size, MAX_FIXTURE_BYTES)
             self.assertEqual(load_goe_snapshot(path), load_goe_snapshot(FIXTURE))
             path.write_bytes(content + b" " * (MAX_FIXTURE_BYTES + 1 - len(content)))
-            with self.assertRaises(ValueError):
+            with self.assertRaisesRegex(ValueError, "^invalid go-e snapshot$"):
                 load_goe_snapshot(path)
 
     def test_duplicate_nonfinite_and_non_utf8_rejected(self):
@@ -336,41 +342,68 @@ class GoeFileAdmission(unittest.TestCase):
             path = Path(tmp) / "bad.json"
             path.write_text(FIXTURE.read_text().replace(
                 '"fwv": "60.4"', '"fwv": "60.4", "fwv": "60.4"'))
-            with self.assertRaises(ValueError):
+            with self.assertRaisesRegex(ValueError, "^duplicate JSON field$"):
                 load_goe_snapshot(path)
             path.write_text(FIXTURE.read_text().replace('"ppv": 4200.0', '"ppv": NaN'))
-            with self.assertRaises(ValueError):
+            with self.assertRaisesRegex(ValueError, "^invalid nonfinite JSON number$"):
                 load_goe_snapshot(path)
             path.write_bytes(FIXTURE.read_text().encode("utf-16"))
             with self.assertRaises(UnicodeError):
                 load_goe_snapshot(path)
 
     def test_actual_read_is_bounded_before_decode(self):
-        class Stream:
+        class Reader:
             def __init__(self):
                 self.limits = []
+                self.reads = 0
             def __enter__(self):
                 return self
             def __exit__(self, *args):
                 return False
             def read(self, limit):
                 self.limits.append(limit)
+                self.reads += 1
                 return b"not-json"
 
-        class Input:
-            def __init__(self):
-                self.stream = Stream()
-            def open(self, mode):
-                self.assert_binary(mode)
-                return self.stream
-            def assert_binary(self, mode):
-                if mode != "rb":
-                    raise AssertionError(mode)
+        reader = Reader()
+        fake_stat = SimpleNamespace(st_mode=stat.S_IFREG, st_size=1)
+        with mock.patch("reconcile.os.open", return_value=123), \
+             mock.patch("reconcile.os.fstat", return_value=fake_stat), \
+             mock.patch("reconcile.os.fdopen", return_value=reader):
+            with self.assertRaises(ValueError):
+                load_goe_snapshot(Path("synthetic.json"))
+        self.assertEqual(reader.limits, [MAX_FIXTURE_BYTES + 1])
+        self.assertEqual(reader.reads, 1)
 
-        source = Input()
-        with self.assertRaises(ValueError):
-            load_goe_snapshot(source)
-        self.assertEqual(source.stream.limits, [MAX_FIXTURE_BYTES + 1])
+    def test_nonregular_input_rejected_without_blocking_read(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fifo = Path(tmp) / "snapshot.fifo"
+            os.mkfifo(fifo)
+            outcome = []
+
+            def call():
+                try:
+                    load_goe_snapshot(fifo)
+                except ValueError as error:
+                    outcome.append(error)
+
+            thread = threading.Thread(target=call, daemon=True)
+            thread.start()
+            thread.join(5)
+            self.assertFalse(thread.is_alive(), "go-e admission blocked on FIFO")
+        self.assertEqual(len(outcome), 1)
+        self.assertEqual(str(outcome[0]), "invalid go-e snapshot")
+
+    def test_deep_input_rejected_before_json_without_raw_echo(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "deep.json"
+            path.write_bytes(b"[" * 65 + b'"DO-NOT-EXPOSE"' + b"]" * 65)
+            with mock.patch("reconcile.json.loads",
+                            side_effect=AssertionError("JSON parser called")):
+                with self.assertRaisesRegex(ValueError, "^invalid go-e snapshot$") \
+                        as caught:
+                    load_goe_snapshot(path)
+            self.assertNotIn("DO-NOT-EXPOSE", str(caught.exception))
 
 
 class GoeWire(unittest.TestCase):
