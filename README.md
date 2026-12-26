@@ -120,7 +120,8 @@ cave-smart-home-mcp --config examples/synthetic.json --idm-snapshot examples/idm
 With this flag the server also exposes `idm_observations`. Its bounded
 projection reports exact kW and `fresh`, `stale`, `unavailable`, or
 `unsupported` quality; every non-fresh observation suppresses the value.
-Malformed fixtures stop startup without echoing raw content. The fixture is
-independent of planner inputs and cannot issue or trigger a reconciliation
-proposal. See [IDM adapter contract](docs/idm-adapter-contract.md) for source
+Non-regular, oversized, deeply nested or malformed fixtures stop startup
+without echoing raw content. The fixture is independent of planner inputs and
+cannot issue or trigger a reconciliation proposal. See
+[IDM adapter contract](docs/idm-adapter-contract.md) for source
 pins and evidence limits. Native heat-pump controls remain authoritative.

@@ -1,11 +1,16 @@
 """Bounded synthetic IDM read-only MCP projection and fail-closed tests."""
 import copy
 import json
+import os
 from pathlib import Path
+import stat
 import subprocess
 import sys
 import tempfile
+import threading
+from types import SimpleNamespace
 import unittest
+from unittest import mock
 
 from idm_reference import MAX_FIXTURE_BYTES, load_idm_snapshot, project_snapshot
 
@@ -122,50 +127,82 @@ class IdmProjection(unittest.TestCase):
 
 
 class IdmFileAdmission(unittest.TestCase):
-    def test_exact_file_bound_oversize_and_strict_json(self):
+    def test_regular_file_exact_bound_and_strict_json(self):
         content = FIXTURE.read_bytes()
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "snapshot.json"
             path.write_bytes(content + b" " * (MAX_FIXTURE_BYTES - len(content)))
+            self.assertEqual(path.stat().st_size, MAX_FIXTURE_BYTES)
             self.assertEqual(load_idm_snapshot(path), expected())
             path.write_bytes(content + b" " * (MAX_FIXTURE_BYTES + 1 - len(content)))
-            with self.assertRaises(ValueError):
+            with self.assertRaisesRegex(
+                    ValueError, "^configuration exceeds 524288-byte size bound$"):
                 load_idm_snapshot(path)
             path.write_text(FIXTURE.read_text().replace(
                 '"ttl_s": 10', '"ttl_s": 10, "ttl_s": 10'))
-            with self.assertRaises(ValueError):
+            with self.assertRaisesRegex(ValueError, "^duplicate JSON field$"):
                 load_idm_snapshot(path)
             path.write_text(FIXTURE.read_text().replace('"3.2500"', 'NaN'))
-            with self.assertRaises(ValueError):
+            with self.assertRaisesRegex(ValueError, "^invalid nonfinite JSON number$"):
                 load_idm_snapshot(path)
             path.write_bytes(FIXTURE.read_text().encode("utf-16"))
             with self.assertRaises(UnicodeError):
                 load_idm_snapshot(path)
+            path.write_text('{"private":"DO-NOT-EXPOSE"')
+            with self.assertRaises(ValueError) as caught:
+                load_idm_snapshot(path)
+            self.assertNotIn("DO-NOT-EXPOSE", str(caught.exception))
 
     def test_actual_read_is_bounded_before_decode(self):
-        class Stream:
+        class Reader:
             def __init__(self):
                 self.limits = []
+                self.reads = 0
             def __enter__(self):
                 return self
             def __exit__(self, *args):
                 return False
             def read(self, limit):
                 self.limits.append(limit)
+                self.reads += 1
                 return b"not-json"
 
-        class Input:
-            def __init__(self):
-                self.stream = Stream()
-            def open(self, mode):
-                if mode != "rb":
-                    raise AssertionError(mode)
-                return self.stream
+        reader = Reader()
+        fake_stat = SimpleNamespace(st_mode=stat.S_IFREG, st_size=1)
+        with mock.patch("reconcile.os.open", return_value=123), \
+             mock.patch("reconcile.os.fstat", return_value=fake_stat), \
+             mock.patch("reconcile.os.fdopen", return_value=reader):
+            with self.assertRaises(ValueError):
+                load_idm_snapshot(Path("synthetic.json"))
+        self.assertEqual(reader.limits, [MAX_FIXTURE_BYTES + 1])
+        self.assertEqual(reader.reads, 1)
 
-        source = Input()
-        with self.assertRaises(ValueError):
-            load_idm_snapshot(source)
-        self.assertEqual(source.stream.limits, [MAX_FIXTURE_BYTES + 1])
+    def test_nonregular_input_rejected_without_blocking_read(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fifo = Path(tmp) / "snapshot.fifo"
+            os.mkfifo(fifo)
+            outcome = []
+
+            def call():
+                try:
+                    load_idm_snapshot(fifo)
+                except ValueError as error:
+                    outcome.append(error)
+
+            thread = threading.Thread(target=call, daemon=True)
+            thread.start()
+            thread.join(5)
+            self.assertFalse(thread.is_alive(), "IDM admission blocked on FIFO")
+        self.assertEqual(len(outcome), 1)
+        self.assertEqual(str(outcome[0]), "configuration is not a regular file")
+
+    def test_nesting_beyond_limit_rejected_before_json(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "deep.json"
+            path.write_bytes(b"[" * 65 + b"]" * 65)
+            with self.assertRaisesRegex(
+                    ValueError, "^configuration exceeds nesting bound$"):
+                load_idm_snapshot(path)
 
 
 class IdmWire(unittest.TestCase):
@@ -222,19 +259,32 @@ class IdmWire(unittest.TestCase):
                                      expected(quality, None)["observation"])
                     self.assertNotIn("PRIVATE-MALFORMED", json.dumps(replies))
 
-    def test_invalid_snapshot_stops_before_service_without_raw_echo(self):
+    def test_invalid_admission_stops_before_service_without_raw_echo(self):
+        payloads = (
+            ("malformed", b'{"private":"DO-NOT-EXPOSE"'),
+            ("oversize", b'"' + b"x" * (MAX_FIXTURE_BYTES + 1) + b'"'),
+            ("deep", b"[" * 65 + b'"DO-NOT-EXPOSE"' + b"]" * 65),
+            ("duplicate", b'{"schema_version":1,"schema_version":1,'
+                          b'"private":"DO-NOT-EXPOSE"}'),
+            ("invalid_utf8", b'\xffDO-NOT-EXPOSE'),
+        )
         with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "bad.json"
-            path.write_text('{"private":"DO-NOT-EXPOSE"}')
-            proc = subprocess.run(
-                PYTHON + [str(ROOT / "mcp_reference.py"), "--config", str(CONFIG),
-                          "--idm-snapshot", str(path)],
-                input="", text=True, capture_output=True, timeout=5)
-            self.assertEqual(proc.returncode, 2)
-            self.assertEqual(proc.stdout, "")
-            self.assertEqual(proc.stderr,
-                             "cave-smart-home: invalid or unreadable configuration\n")
-            self.assertNotIn("DO-NOT-EXPOSE", proc.stdout + proc.stderr)
+            for name, payload in payloads:
+                path = Path(tmp) / (name + ".json")
+                path.write_bytes(payload)
+                with self.subTest(name=name):
+                    proc = subprocess.run(
+                        PYTHON + [str(ROOT / "mcp_reference.py"),
+                                  "--config", str(CONFIG),
+                                  "--idm-snapshot", str(path)],
+                        input="", text=True, capture_output=True, timeout=5)
+                    self.assertEqual(proc.returncode, 2)
+                    self.assertEqual(proc.stdout, "")
+                    self.assertEqual(
+                        proc.stderr,
+                        "cave-smart-home: invalid or unreadable configuration\n")
+                    self.assertNotIn("DO-NOT-EXPOSE", proc.stdout + proc.stderr)
+                    self.assertNotIn("x" * 32, proc.stdout + proc.stderr)
 
 
 if __name__ == "__main__":

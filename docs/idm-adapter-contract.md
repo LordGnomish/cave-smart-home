@@ -100,10 +100,16 @@ hidden by freshness. No other heat-pump state is inferred from power.
 
 ## Bounded admission and read-only MCP projection
 
-`load_idm_snapshot` performs one binary read of at most 512 KiB + 1 before
-UTF-8 or JSON decoding. It rejects oversize input, non-UTF-8 input, duplicate
-JSON keys and nonfinite JSON constants. Startup errors are data-free; raw
-fixture/config content is not echoed.
+`load_idm_snapshot` and the config loader reuse the same bounded JSON file
+admission helper, parameterized to retain this adapter's 512 KiB limit. Only
+regular files are accepted, using non-blocking open so a FIFO or other
+non-regular input fails before any read. A regular file receives one binary
+read of at most 512 KiB + 1; actual bytes, not metadata, enforce the limit.
+A linear pre-decode scan rejects more than 64 JSON container levels before
+UTF-8 or JSON parsing. Oversize, deeply nested, malformed, non-UTF-8,
+duplicate-key and nonfinite inputs are rejected with data-free startup errors;
+raw fixture/config content is not echoed. Config-loader and other adapter
+behavior is unchanged.
 
 The optional `--idm-snapshot` stdio flag adds only the no-argument, read-only
 `idm_observations` tool. Without the flag that tool is unavailable. Its small

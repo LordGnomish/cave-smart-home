@@ -6,12 +6,11 @@ Freshness is a synthetic caller-supplied TTL, not an IDM firmware contract.
 """
 from __future__ import annotations
 
-import json
 from pathlib import Path
 import re
 
 from adapter_envelope import validated_freshness
-from reconcile import _strict_object
+from reconcile import _read_json_file
 
 SCHEMA_VERSION = 1
 SOURCE_REVISION = "812584_Rev.11"
@@ -137,13 +136,4 @@ def project_snapshot(snapshot):
 
 def load_idm_snapshot(path: Path):
     """Read a bounded synthetic fixture and return its read-only projection."""
-    def invalid_constant(_):
-        raise ValueError("invalid nonfinite JSON number")
-
-    with path.open("rb") as stream:
-        content = stream.read(MAX_FIXTURE_BYTES + 1)
-    _require(len(content) <= MAX_FIXTURE_BYTES)
-    snapshot = json.loads(content.decode("utf-8"),
-                          object_pairs_hook=_strict_object,
-                          parse_constant=invalid_constant)
-    return project_snapshot(snapshot)
+    return project_snapshot(_read_json_file(path, MAX_FIXTURE_BYTES))
