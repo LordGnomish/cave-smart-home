@@ -125,3 +125,24 @@ without echoing raw content. The fixture is independent of planner inputs and
 cannot issue or trigger a reconciliation proposal. See
 [IDM adapter contract](docs/idm-adapter-contract.md) for source
 pins and evidence limits. Native heat-pump controls remain authoritative.
+
+## Zehnder local-interface research
+
+The optional Zehnder decoder projects the already-supported synthetic
+ComfoConnect PRO zone 1 CO2 observation through the existing stdio MCP
+reference. It does not connect to a ventilation unit, decode raw Modbus, infer
+air quality or occupancy, or send commands. Start the fixture service with:
+
+```sh
+cave-smart-home-mcp --config examples/synthetic.json --zehnder-snapshot examples/zehnder-snapshot.synthetic.json
+```
+
+With this flag the server also exposes `zehnder_observations`. Its bounded
+projection reports exact integer ppm and `fresh`, `stale`, `unavailable`, or
+`unsupported` quality; every non-fresh observation suppresses the value.
+Non-regular, oversized, deeply nested or malformed fixtures stop startup
+without echoing raw content. Snapshot time is synthetic, not real-time
+freshness. The fixture is independent of planner inputs and cannot issue or
+trigger a reconciliation proposal. See
+[Zehnder adapter contract](docs/zehnder-adapter-contract.md) for source pins
+and evidence limits. Native ventilation controls remain authoritative.
