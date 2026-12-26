@@ -1,17 +1,16 @@
 """Synthetic go-e local API v2 decoder and read-only MCP contract tests."""
 import copy
 import json
-import os
 from pathlib import Path
 import stat
 import subprocess
 import sys
 import tempfile
-import threading
 from types import SimpleNamespace
 import unittest
 from unittest import mock
 
+from tests.admission_support import assert_fifo_rejected
 from goe_reference import (
     MAX_FIXTURE_BYTES,
     MAX_RESPONSE_KEYS,
@@ -376,23 +375,7 @@ class GoeFileAdmission(unittest.TestCase):
         self.assertEqual(reader.reads, 1)
 
     def test_nonregular_input_rejected_without_blocking_read(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            fifo = Path(tmp) / "snapshot.fifo"
-            os.mkfifo(fifo)
-            outcome = []
-
-            def call():
-                try:
-                    load_goe_snapshot(fifo)
-                except ValueError as error:
-                    outcome.append(error)
-
-            thread = threading.Thread(target=call, daemon=True)
-            thread.start()
-            thread.join(5)
-            self.assertFalse(thread.is_alive(), "go-e admission blocked on FIFO")
-        self.assertEqual(len(outcome), 1)
-        self.assertEqual(str(outcome[0]), "invalid go-e snapshot")
+        assert_fifo_rejected(self, load_goe_snapshot, "invalid go-e snapshot", "go-e")
 
     def test_deep_input_rejected_before_json_without_raw_echo(self):
         with tempfile.TemporaryDirectory() as tmp:

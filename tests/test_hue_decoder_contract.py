@@ -7,13 +7,12 @@ surfaces as a false ("off") state. Production code is unchanged.
 """
 import copy
 import json
-import os
 from pathlib import Path
 import tempfile
-import threading
 import unittest
 from unittest import mock
 
+from tests.admission_support import assert_fifo_rejected
 from hue_reference import MAX_FIXTURE_BYTES, MAX_RESOURCES, decode_snapshot, load_hue_snapshot
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -386,23 +385,7 @@ class HueFileAdmission(unittest.TestCase):
                         self.fail("truncated encoded JSON unexpectedly parsed")
 
     def test_nonregular_input_rejected_without_blocking_read(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            fifo = Path(tmp) / "snapshot.fifo"
-            os.mkfifo(fifo)
-            outcome = []
-
-            def call():
-                try:
-                    load_hue_snapshot(fifo)
-                except ValueError as error:
-                    outcome.append(error)
-
-            thread = threading.Thread(target=call, daemon=True)
-            thread.start()
-            thread.join(5)
-            self.assertFalse(thread.is_alive(), "Hue admission blocked on FIFO")
-        self.assertEqual(len(outcome), 1)
-        self.assertEqual(str(outcome[0]), "invalid Hue snapshot")
+        assert_fifo_rejected(self, load_hue_snapshot, "invalid Hue snapshot", "Hue")
 
     def test_oversize_input_rejected_before_json_without_raw_echo(self):
         content = FIXTURE.read_bytes() + b'"DO-NOT-EXPOSE"'

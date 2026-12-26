@@ -1,14 +1,13 @@
 """Bounded synthetic Zehnder read-only MCP projection and fail-closed tests."""
 import copy
 import json
-import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
-import threading
 import unittest
 
+from tests.admission_support import assert_fifo_rejected
 from zehnder_reference import (
     MAX_FIXTURE_BYTES,
     load_zehnder_snapshot,
@@ -276,23 +275,8 @@ class ZehnderFileAdmission(unittest.TestCase):
             self.assertNotIn("DO-NOT-EXPOSE", str(caught.exception))
 
     def test_nonregular_input_rejected_without_blocking_read(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            fifo = Path(tmp) / "snapshot.fifo"
-            os.mkfifo(fifo)
-            outcome = []
-
-            def call():
-                try:
-                    load_zehnder_snapshot(fifo)
-                except ValueError as error:
-                    outcome.append(error)
-
-            thread = threading.Thread(target=call, daemon=True)
-            thread.start()
-            thread.join(5)
-            self.assertFalse(thread.is_alive(), "Zehnder admission blocked on FIFO")
-        self.assertEqual(len(outcome), 1)
-        self.assertEqual(str(outcome[0]), "configuration is not a regular file")
+        assert_fifo_rejected(
+            self, load_zehnder_snapshot, "configuration is not a regular file", "Zehnder")
 
     def test_nesting_beyond_limit_rejected_before_json(self):
         with tempfile.TemporaryDirectory() as tmp:
