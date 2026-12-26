@@ -46,7 +46,9 @@ def _valid_timestamp(value):
     if _TIMESTAMP.fullmatch(value) is None:
         return False
     try:
-        datetime.fromisoformat(value[:-1] + "+00:00" if value.endswith("Z") else value)
+        # %f accepts 1-6 digits consistently on every supported Python version.
+        format_string = "%Y-%m-%dT%H:%M:%S.%f%z" if "." in value else "%Y-%m-%dT%H:%M:%S%z"
+        datetime.strptime(value, format_string)
     except ValueError:
         return False
     return True
