@@ -75,7 +75,7 @@ def evaluate(resource: Any, now: int, generation: int, duplicates: set[str]) -> 
         return decision("converged", "noop")
     result = decision("safe-drift", "proposal-only")
     result.update({
-        "controller": owner,
+        "controller": owner, "desired": resource["desired"],
         "expected_observed": resource["observed"],
         "expected_revision": resource["revision"],
         "config_generation": generation,
@@ -100,7 +100,7 @@ def plan(config: dict) -> list[dict]:
             counts[r["id"]] = counts.get(r["id"], 0) + 1
     duplicates = {k for k, n in counts.items() if n > 1}
     return sorted(
-        (evaluate(r, config["now_s"], generation, duplicates) for r in resources),
+        (evaluate(r, config["now_s"], config["generation"], duplicates) for r in resources),
         key=lambda r: json.dumps(r, sort_keys=True),
     )
 
