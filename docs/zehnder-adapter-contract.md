@@ -104,15 +104,34 @@ Missing, invalid, unsupported and stale observations never become zero.
 Invalid values retain `invalid` even when stale. No air-quality, occupancy,
 health, ventilation-demand or control decision is inferred from the value.
 
-## Integration boundary
+## Bounded admission and read-only MCP projection
 
-The implementation is standard-library Python only, deterministic and does
-not mutate its input. It has no network, discovery, retry, polling,
-credentials, MCP tool, planner edge, actuation or writes. Package registration
-only makes the independent module importable; it does not add a runtime
-integration.
+`load_zehnder_snapshot` reuses the config loader's bounded JSON admission with
+an independent 512 KiB parameter. Only regular files are accepted, using
+non-blocking open so FIFO/nonregular input fails before any read. One binary
+read enforces actual bytes, and the existing linear scan rejects more than 64
+JSON container levels before UTF-8 or JSON parsing. Oversize, deeply nested,
+malformed, non-UTF-8, duplicate-key and nonfinite inputs fail with data-free
+startup errors; raw fixture/config content is not echoed.
+
+The optional `--zehnder-snapshot` stdio flag adds only the no-argument,
+read-only `zehnder_observations` tool. Without the flag it is unavailable. The
+projection contains schema/source/revisions, synthetic timestamps, and one
+observation with fixed gateway/family/table/address/name/access/type/unit,
+`quality` and `value`. Quality is `fresh` for a fresh available integer ppm,
+`stale` for expired input, `unavailable` for missing/invalid input, and
+`unsupported` for unsupported metadata or representations. Every non-fresh
+quality has `value: null` and fixed supported metadata rather than raw input.
+
+Malformed envelopes reject startup. No air-quality, occupancy, health,
+ventilation-demand or control state is inferred. There is no raw field/config
+projection, planner edge, action tool, network, discovery, retry, polling,
+credentials, actuation or writes. Snapshot as-of/TTL semantics are simulation
+only, not real-time freshness. The public fixture is independent of the
+external planner config; private deployment configuration remains external
+and unchanged.
 
 Tests use fictional structured values and establish only this synthetic
-contract. They are not native Rattle proof, official Zehnder certification,
-hardware validation, firmware verification or permission for live device
-access. Public hosted CI remains unchanged.
+contract and read-only MCP projection. They are not native Rattle proof,
+official Zehnder certification, hardware validation, firmware verification or
+permission for live device access. Public hosted CI remains unchanged.
