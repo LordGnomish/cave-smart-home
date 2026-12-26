@@ -60,3 +60,16 @@ rattle_binary(
     srcs = ["src/judo_main.rt"],
     deps = [":judo_status", "@rattle//library/std"],
 )
+
+rattle_library(
+    name = "zehnder_quality",
+    root = "src/zehnder_quality.rt",
+    srcs = ["src/zehnder_quality.rt"],
+    deps = ["@rattle//library/std"],
+)
+
+rattle_test(
+    name = "zehnder_quality_test",
+    size = "small",
+    crate = ":zehnder_quality",
+)
