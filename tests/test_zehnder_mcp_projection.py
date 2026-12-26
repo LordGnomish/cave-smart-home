@@ -25,6 +25,38 @@ def snapshot():
     return json.loads(FIXTURE.read_text())
 
 
+def expected_filter_days(quality="fresh", value=30):
+    return {
+        "quality": quality,
+        "value": value,
+        "gateway": "ComfoConnect PRO",
+        "device_family": "ComfoAirQ/Flex",
+        "table": "input registers",
+        "address": 0x001A,
+        "name": "Filter days remaining",
+        "access": "R",
+        "type": "ushort",
+        "unit": "days",
+        "note": "warning",
+    }
+
+
+def expected_filter_dirty(quality="fresh", value=False):
+    return {
+        "quality": quality,
+        "value": value,
+        "gateway": "ComfoConnect PRO",
+        "device_family": "ComfoAirQ/Flex",
+        "table": "discrete inputs",
+        "address": 0x0004,
+        "name": "Filter dirty",
+        "access": "R",
+        "type": "bool",
+        "unit": None,
+        "note": "alarm",
+    }
+
+
 def expected(quality="fresh", value=450):
     return {
         "schema_version": 1,
@@ -47,6 +79,8 @@ def expected(quality="fresh", value=450):
             "type": "ushort",
             "unit": "ppm",
         },
+        "filter_days_remaining": expected_filter_days(),
+        "filter_dirty": expected_filter_dirty(),
     }
 
 
@@ -110,6 +144,34 @@ class ZehnderProjection(unittest.TestCase):
                 self.assertEqual(projected["observation"],
                                  expected(quality, None)["observation"])
                 self.assertNotIn("air_quality", projected["observation"])
+
+    def test_filter_projection_absence_stale_and_unsupported_without_inference(self):
+        absent = snapshot()
+        del absent["filter_days_remaining"]
+        del absent["filter_dirty"]
+        stale = snapshot()
+        stale["as_of_s"] = 110
+        unsupported = snapshot()
+        unsupported["filter_days_remaining"]["address"] = 0x0004
+        unsupported["filter_dirty"]["address"] = 0x001A
+        invalid = snapshot()
+        invalid["filter_days_remaining"]["value"] = -1
+        invalid["filter_dirty"]["value"] = 0
+        for name, raw, days_quality, dirty_quality in (
+                ("absent", absent, "unavailable", "unavailable"),
+                ("stale", stale, "stale", "stale"),
+                ("unsupported", unsupported, "unsupported", "unsupported"),
+                ("invalid", invalid, "unavailable", "unsupported")):
+            with self.subTest(name=name):
+                projected = project_snapshot(raw)
+                self.assertEqual(projected["filter_days_remaining"],
+                                 expected_filter_days(days_quality, None))
+                self.assertEqual(projected["filter_dirty"],
+                                 expected_filter_dirty(dirty_quality, None))
+                encoded = json.dumps(projected)
+                self.assertNotIn("reset", encoded)
+                self.assertNotIn("expiry", encoded)
+                self.assertNotIn("measured_dirt", encoded)
 
     def test_malformed_envelope_fails_closed_with_adapter_error(self):
         wrong_schema = snapshot()
@@ -227,6 +289,25 @@ class ZehnderWire(unittest.TestCase):
                     projected = replies[2]["result"]["structuredContent"]
                     self.assertEqual(projected["observation"],
                                      expected(quality, None)["observation"])
+
+    def test_wire_optional_filter_absence_is_unavailable_without_new_tool(self):
+        raw = snapshot()
+        del raw["filter_days_remaining"]
+        del raw["filter_dirty"]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "absent.json"
+            path.write_text(json.dumps(raw))
+            replies = run_wire(["--zehnder-snapshot", str(path)])
+        tools = {tool["name"] for tool in replies[1]["result"]["tools"]}
+        self.assertEqual(tools, {"reconcile_preview", "desired_state", "zehnder_observations"})
+        projected = replies[2]["result"]["structuredContent"]
+        self.assertEqual(projected["observation"], expected()["observation"])
+        self.assertEqual(projected["filter_days_remaining"],
+                         expected_filter_days("unavailable", None))
+        self.assertEqual(projected["filter_dirty"],
+                         expected_filter_dirty("unavailable", None))
+        self.assertEqual(replies[5]["result"]["content"][0]["text"],
+                         run_wire([])[5]["result"]["content"][0]["text"])
 
     def test_malformed_snapshot_stops_before_service_without_raw_echo(self):
         with tempfile.TemporaryDirectory() as tmp:
