@@ -67,17 +67,22 @@ mapping, device writer or actuator is implemented.
 
 `load_hue_snapshot` reuses the shared bounded regular-file JSON admission with
 an independent 512 KiB parameter. Non-blocking open rejects FIFO/nonregular
-input before any read, one binary read enforces actual bytes, and the existing
-linear scan rejects more than 64 container levels before JSON parsing. Shared
-regular-file/size/depth failures retain `invalid Hue snapshot`; duplicate,
-nonfinite, malformed, encoding and decoder errors are unchanged.
+input before any read, and one binary read enforces actual bytes before
+decoding. Hue identifies the encoding with the same `json.detect_encoding`
+and `surrogatepass` behavior as the established `json.loads` byte path, then
+a linear scan of the decoded logical characters rejects more than 64 container
+levels before full JSON parsing. Escapes and structural-looking characters
+inside strings do not affect depth. Shared regular-file/size/depth failures
+retain `invalid Hue snapshot`; duplicate, nonfinite, malformed, encoding and
+decoder errors are unchanged.
 
-The helper's default UTF-8 decoding and every other caller remain unchanged.
-Hue alone passes the admitted bytes through to `json.loads`, preserving its
-pre-existing input/encoding contract: UTF-8 with or without BOM and UTF-16 or
-UTF-32 in either endianness, with or without BOM, are accepted exactly as
-before. Oversize, deeply nested, malformed, duplicate-key, nonfinite and
-invalid-encoding inputs never echo raw fixture content.
+The helper's raw-byte scan, default UTF-8 decoding and every other caller
+remain unchanged. Hue alone uses the established standard-library encoding
+detection with no guessed fallback, preserving its pre-existing input contract:
+UTF-8 with or without BOM and UTF-16 or UTF-32 in either endianness, with or
+without BOM, are accepted exactly as before. Oversize, deeply nested,
+malformed, duplicate-key, nonfinite and invalid-encoding inputs never echo raw
+fixture content.
 
 The optional MCP tool `hue_observations` returns the configured
 normalized snapshot, accepts no arguments and is annotated read-only.

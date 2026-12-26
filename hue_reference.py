@@ -1,6 +1,7 @@
 """Research decoder for synthetic Hue CLIP v2 collection snapshots; no network I/O."""
 from __future__ import annotations
 
+import json
 import math
 import re
 from pathlib import Path
@@ -167,11 +168,16 @@ def decode_snapshot(snapshot):
             "entities": sorted(entities, key=lambda e: e["id"])}
 
 
+def _decode_json_bytes(content: bytes) -> str:
+    """Match the established json.loads byte-decoding contract exactly."""
+    return content.decode(json.detect_encoding(content), "surrogatepass")
+
+
 def load_hue_snapshot(path: Path):
     """Use shared admission while preserving json.loads byte encodings."""
     try:
         snapshot = _read_json_file(
-            path, MAX_FIXTURE_BYTES, decode_bytes=lambda content: content)
+            path, MAX_FIXTURE_BYTES, decode_bytes=_decode_json_bytes)
     except ValueError as error:
         if str(error) in {
                 "configuration is not a regular file",
