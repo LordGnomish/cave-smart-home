@@ -20,3 +20,16 @@ rattle_binary(
     srcs = ["src/shadow_main.rt"],
     deps = [":reconciliation_policy", "@rattle//library/std"],
 )
+
+rattle_library(
+    name = "judo_status",
+    root = "src/judo_status.rt",
+    srcs = ["src/judo_status.rt"],
+    deps = ["@rattle//library/std"],
+)
+
+rattle_test(
+    name = "judo_status_test",
+    size = "small",
+    crate = ":judo_status",
+)

@@ -1,0 +1,341 @@
+{
+  "schema_version": 1,
+  "scope": "Synthetic OEM ZEWA i-SAFE read-only status classification; no safe/physical valve assertion, no commands",
+  "source": "https://www.judo.eu/fileadmin/Dokumente/Downloads/Smart_Home/JUDO_REST_API_JUDO_Kommandos.xlsx",
+  "source_sha256": "4cf2de88325299d3e95295ec82e4014edc6f2177c316e8497addcd89b6d649b5",
+  "arguments": [
+    "device_type",
+    "status_length",
+    "status_word_le",
+    "fresh_poll",
+    "validated_response",
+    "busy"
+  ],
+  "expected_fields": [
+    "status_class_0_no_known_alert_1_alert_2_unknown",
+    "literal_leakage",
+    "reported_open_valid"
+  ],
+  "cases": [
+    {
+      "id": "nominal_zero",
+      "args": [
+        68,
+        4,
+        0,
+        true,
+        true,
+        false
+      ],
+      "expected": [
+        0,
+        false,
+        false
+      ]
+    },
+    {
+      "id": "oem_holiday_open",
+      "args": [
+        68,
+        4,
+        16388,
+        true,
+        true,
+        false
+      ],
+      "expected": [
+        0,
+        false,
+        true
+      ]
+    },
+    {
+      "id": "duration_close",
+      "args": [
+        68,
+        4,
+        32,
+        true,
+        true,
+        false
+      ],
+      "expected": [
+        1,
+        false,
+        false
+      ]
+    },
+    {
+      "id": "literal_leak",
+      "args": [
+        68,
+        4,
+        64,
+        true,
+        true,
+        false
+      ],
+      "expected": [
+        1,
+        true,
+        false
+      ]
+    },
+    {
+      "id": "volume_limit",
+      "args": [
+        68,
+        4,
+        8,
+        true,
+        true,
+        false
+      ],
+      "expected": [
+        1,
+        false,
+        false
+      ]
+    },
+    {
+      "id": "flow_limit",
+      "args": [
+        68,
+        4,
+        16,
+        true,
+        true,
+        false
+      ],
+      "expected": [
+        1,
+        false,
+        false
+      ]
+    },
+    {
+      "id": "microleak_alert",
+      "args": [
+        68,
+        4,
+        256,
+        true,
+        true,
+        false
+      ],
+      "expected": [
+        1,
+        false,
+        false
+      ]
+    },
+    {
+      "id": "concurrent_duration_leak",
+      "args": [
+        68,
+        4,
+        96,
+        true,
+        true,
+        false
+      ],
+      "expected": [
+        1,
+        true,
+        false
+      ]
+    },
+    {
+      "id": "manual_closure",
+      "args": [
+        68,
+        4,
+        2,
+        true,
+        true,
+        false
+      ],
+      "expected": [
+        0,
+        false,
+        false
+      ]
+    },
+    {
+      "id": "busy",
+      "args": [
+        68,
+        4,
+        64,
+        true,
+        true,
+        true
+      ],
+      "expected": [
+        2,
+        false,
+        false
+      ]
+    },
+    {
+      "id": "stale",
+      "args": [
+        68,
+        4,
+        64,
+        false,
+        true,
+        false
+      ],
+      "expected": [
+        2,
+        false,
+        false
+      ]
+    },
+    {
+      "id": "bad_upstream",
+      "args": [
+        68,
+        4,
+        64,
+        true,
+        false,
+        false
+      ],
+      "expected": [
+        2,
+        false,
+        false
+      ]
+    },
+    {
+      "id": "wrong_type",
+      "args": [
+        67,
+        4,
+        64,
+        true,
+        true,
+        false
+      ],
+      "expected": [
+        2,
+        false,
+        false
+      ]
+    },
+    {
+      "id": "short",
+      "args": [
+        68,
+        3,
+        64,
+        true,
+        true,
+        false
+      ],
+      "expected": [
+        2,
+        false,
+        false
+      ]
+    },
+    {
+      "id": "long",
+      "args": [
+        68,
+        5,
+        64,
+        true,
+        true,
+        false
+      ],
+      "expected": [
+        2,
+        false,
+        false
+      ]
+    },
+    {
+      "id": "unknown_bit",
+      "args": [
+        68,
+        4,
+        512,
+        true,
+        true,
+        false
+      ],
+      "expected": [
+        2,
+        false,
+        false
+      ]
+    },
+    {
+      "id": "unknown_with_leak",
+      "args": [
+        68,
+        4,
+        576,
+        true,
+        true,
+        false
+      ],
+      "expected": [
+        1,
+        true,
+        false
+      ]
+    },
+    {
+      "id": "unknown_with_reported_open",
+      "args": [
+        68,
+        4,
+        16896,
+        true,
+        true,
+        false
+      ],
+      "expected": [
+        2,
+        false,
+        false
+      ]
+    },
+    {
+      "id": "reported_open_with_alert",
+      "args": [
+        68,
+        4,
+        16416,
+        true,
+        true,
+        false
+      ],
+      "expected": [
+        1,
+        false,
+        true
+      ]
+    },
+    {
+      "id": "all_bits",
+      "args": [
+        68,
+        4,
+        4294967295,
+        true,
+        true,
+        false
+      ],
+      "expected": [
+        1,
+        true,
+        false
+      ]
+    }
+  ]
+}
