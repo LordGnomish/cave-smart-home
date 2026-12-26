@@ -3,8 +3,8 @@
 ## Scope and authoritative current evidence
 
 This is a **read-only, structured-value reference** for synthetic Zehnder
-ComfoAirQ/Flex CO2 and optional filter-maintenance observations through
-ComfoConnect PRO. It is not a Modbus
+ComfoAirQ/Flex CO2, optional filter-maintenance and optional temperature
+observations through ComfoConnect PRO. It is not a Modbus
 transport, raw-frame decoder, device profile, firmware compatibility claim,
 control interface or live telemetry connection. No household configuration,
 credentials or device was accessed.
@@ -27,15 +27,18 @@ Primary current source retrieved 2026-12-26:
    | Device family | Table | Address | Field | Unit | Access | Data type | Note |
    |---|---|---|---|---|---|---|---|
    | ComfoAirQ/Flex | input registers | 0x0012 | CO2 sensor zone 1 | ppm | R | ushort | — |
+   | ComfoAirQ/Flex | input registers | 0x000B | Outdoor temperature | °C*10 | R | short | — |
+   | ComfoAirQ/Flex | input registers | 0x000C | Supply temperature | °C*10 | R | short | — |
    | ComfoAirQ/Flex | input registers | 0x001A | Filter days remaining | days | R | ushort | warning |
    | ComfoAirQ/Flex | discrete inputs | 0x0004 | Filter dirty | — | R | bool | alarm |
 
    The following page states that input registers are **16 bits, read-only**,
    discrete inputs are **1 bit, read-only**, function code 4 is
-   `ReadInputRegister`, and function code 2 is `ReadDiscreteInputs`. The two
-   register values are therefore decoded as unsigned 16-bit integers without
-   scaling, and the discrete value is decoded as a boolean. No wire decoding is
-   implemented by this reference.
+   `ReadInputRegister`, and function code 2 is `ReadDiscreteInputs`. Register
+   values are decoded according to their exact `ushort` or `short` types, and
+   the discrete value is decoded as a boolean. Temperature `°C*10` is retained
+   as signed integer tenths with explicit scale `0.1°C`, never a float. No wire
+   decoding is implemented by this reference.
 
 An older official Zehnder Latvia
 [`ComfoConnect-PRO-Installer-manual.pdf`](https://zehnder.lv/wp-content/uploads/2024/12/ComfoConnect-PRO-Installer-manual.pdf),
@@ -53,8 +56,9 @@ MBAP/PDU framing, raw register reads, discovery, polling, retries or exception
 handling. It does not infer a firmware compatibility matrix, sensor presence,
 trustworthy freshness or support for individual ComfoAir Q model numbers from
 the family-level table. Filter values do not establish sensor presence,
-measured dirt, a replacement interval or a reset/expiry policy. Those
-capabilities remain on HOLD pending separate authoritative evidence, review
+measured dirt, a replacement interval or a reset/expiry policy. Temperature
+values do not establish sensor presence, airflow or heat-recovery efficiency.
+Those capabilities remain on HOLD pending separate authoritative evidence, review
 and explicit authorization.
 
 All coils, holding registers, write function codes and control behavior are
@@ -73,9 +77,10 @@ The accepted object has exactly these keys:
 - `ttl_s`: positive integer TTL no greater than 2^63−1;
 - `field`: either `None` for a missing field or an object containing the exact
   metadata below and optionally `value`.
-- Optional `filter_days_remaining` and `filter_dirty`: each may be absent or
-  `None`, or an object containing its exact metadata below and optionally
-  `value`. Absence and `None` produce an explicit missing observation.
+- Optional `filter_days_remaining`, `filter_dirty`, `outdoor_temperature` and
+  `supply_temperature`: each may be absent or `None`, or an object containing
+  its exact metadata below and optionally `value`. Absence and `None` produce
+  an explicit missing observation.
 
 Required CO2 field metadata is `gateway="ComfoConnect PRO"`,
 `device_family="ComfoAirQ/Flex"`, `table="input registers"`, integer
@@ -92,6 +97,13 @@ keys, wrong timestamp types and invalid time ordering reject the snapshot.
 `address=0x0004`, `name="Filter dirty"`, `type="bool"`, `unit=null` and
 `note="alarm"`. These are distinct rows: the remaining-days value is not a
 flag, and the discrete flag is not a day count or measured dirt.
+
+`outdoor_temperature` requires `table="input registers"`, integer
+`address=0x000B`, `name="Outdoor temperature"`, `type="short"`, `unit="°C*10"`
+and `scale="0.1°C"`. `supply_temperature` requires the same except integer
+`address=0x000C` and `name="Supply temperature"`. Both retain
+`access="R"` and the common gateway/family. Address, type, unit or scale
+mismatches are `unsupported`, never silently remapped.
 
 Freshness is the synthetic rule `as_of_s - captured_s < ttl_s`; it is not a
 Zehnder protocol and does not prove that a real observation is current.
@@ -135,6 +147,18 @@ may coexist with any representable day count. No threshold, warning policy,
 remaining-lifetime calculation, sensor presence, measured dirt, reset or
 maintenance action is inferred.
 
+Temperature values are exact Python integers from **−32768 through 32767**,
+the representation bounds of the documented signed 16-bit `short`, not an
+asserted physical temperature range. The projected integer is the register
+value in signed tenths, with `unit="°C*10"` and `scale="0.1°C"`; for example,
+`-155` represents −15.5°C and `0` represents 0.0°C. No float conversion,
+rounding or canonicalization through binary floating point occurs. Negative,
+zero and boundary values are preserved. Out-of-range integers are `invalid`;
+floats, booleans, strings, null and containers are `unsupported`. No sentinel,
+sensor presence, airflow, heat-recovery efficiency or control decision is
+inferred. Both temperature observations use the same optional absence, quality
+and stale/null rules as the other fields.
+
 ## Bounded admission and read-only MCP projection
 
 `load_zehnder_snapshot` reuses the config loader's bounded JSON admission with
@@ -148,18 +172,21 @@ startup errors; raw fixture/config content is not echoed.
 The optional `--zehnder-snapshot` stdio flag adds only the no-argument,
 read-only `zehnder_observations` tool. Without the flag it is unavailable. The
 projection contains schema/source/revisions, synthetic timestamps, the CO2
-observation, and the `filter_days_remaining` and `filter_dirty` observations.
-Each has fixed gateway/family/table/address/name/access/type/unit plus `quality`
-and `value`; filter observations also retain their documented `note`. Quality
+observation, filter observations, and the `outdoor_temperature` and
+`supply_temperature` observations. Each has fixed
+gateway/family/table/address/name/access/type/unit plus `quality` and `value`;
+filter observations retain their documented `note`, and temperature
+observations retain explicit `scale`. Quality
 is `fresh` for a fresh available value, `stale` for expired input,
 `unavailable` for missing/invalid input, and `unsupported` for unsupported
 metadata or representations. Every non-fresh quality has `value: null` and
-fixed supported metadata rather than raw input. Optional filter absence is
+fixed supported metadata rather than raw input. Optional field absence is
 therefore explicit and never becomes zero or false.
 
 Malformed envelopes reject startup. No air-quality, occupancy, health,
-ventilation-demand, filter expiry, dirt measurement or control state is
-inferred. There is no raw field/config projection, filter reset, planner edge,
+ventilation-demand, filter expiry, dirt measurement, airflow, heat-recovery
+efficiency or control state is inferred. There is no raw field/config
+projection, filter reset, planner edge,
 action tool, network, discovery, retry, polling,
 credentials, actuation or writes. Snapshot as-of/TTL semantics are simulation
 only, not real-time freshness. The public fixture is independent of the

@@ -77,6 +77,30 @@ def maintenance_snapshot():
     return raw
 
 
+def temperature(value, address, name, **metadata):
+    result = {
+        "gateway": "ComfoConnect PRO",
+        "device_family": "ComfoAirQ/Flex",
+        "table": "input registers",
+        "address": address,
+        "name": name,
+        "access": "R",
+        "type": "short",
+        "unit": "°C*10",
+        "scale": "0.1°C",
+        "value": value,
+    }
+    result.update(metadata)
+    return result
+
+
+def temperature_snapshot():
+    raw = maintenance_snapshot()
+    raw["outdoor_temperature"] = temperature(-155, 0x000B, "Outdoor temperature")
+    raw["supply_temperature"] = temperature(205, 0x000C, "Supply temperature")
+    return raw
+
+
 class ZehnderDecoderContractTests(unittest.TestCase):
     def test_available_exact_model_field_type_unit_access_and_revision(self):
         raw = snapshot()
@@ -367,6 +391,150 @@ class ZehnderFilterMaintenanceTests(unittest.TestCase):
                         decode_snapshot(raw)
         raw = maintenance_snapshot()
         raw["filter_warning"] = True
+        with self.assertRaisesRegex(ValueError, "^invalid Zehnder snapshot$"):
+            decode_snapshot(raw)
+
+
+class ZehnderTemperatureTests(unittest.TestCase):
+    def test_exact_signed_tenths_metadata_and_existing_observations(self):
+        raw = temperature_snapshot()
+        original = copy.deepcopy(raw)
+        decoded = decode_snapshot(raw)
+        self.assertEqual(raw, original)
+        self.assertEqual(decoded["observation"]["value"], 450)
+        self.assertEqual(decoded["filter_days_remaining"]["value"], 30)
+        self.assertIs(decoded["filter_dirty"]["value"], False)
+        self.assertEqual(decoded["outdoor_temperature"], {
+            "quality": "available",
+            "value": -155,
+            "gateway": "ComfoConnect PRO",
+            "device_family": "ComfoAirQ/Flex",
+            "table": "input registers",
+            "address": 0x000B,
+            "name": "Outdoor temperature",
+            "access": "R",
+            "type": "short",
+            "unit": "°C*10",
+            "scale": "0.1°C",
+        })
+        self.assertEqual(decoded["supply_temperature"], {
+            "quality": "available",
+            "value": 205,
+            "gateway": "ComfoConnect PRO",
+            "device_family": "ComfoAirQ/Flex",
+            "table": "input registers",
+            "address": 0x000C,
+            "name": "Supply temperature",
+            "access": "R",
+            "type": "short",
+            "unit": "°C*10",
+            "scale": "0.1°C",
+        })
+        self.assertIs(type(decoded["outdoor_temperature"]["value"]), int)
+        self.assertIs(type(decoded["supply_temperature"]["value"]), int)
+
+    def test_negative_zero_and_signed_short_boundaries_without_sentinel(self):
+        for key in ("outdoor_temperature", "supply_temperature"):
+            for value in (-32768, -155, 0, 205, 32767):
+                raw = temperature_snapshot()
+                raw[key]["value"] = value
+                observation = decode_snapshot(raw)[key]
+                with self.subTest(key=key, value=value):
+                    self.assertEqual(observation["quality"], "available")
+                    self.assertEqual(observation["value"], value)
+                    self.assertIs(type(observation["value"]), int)
+            for value in (-32769, 32768, 10**10000, -(10**10000)):
+                raw = temperature_snapshot()
+                raw[key]["value"] = value
+                observation = decode_snapshot(raw)[key]
+                with self.subTest(key=key, invalid=value):
+                    self.assertEqual(observation["quality"], "invalid")
+                    self.assertIsNone(observation["value"])
+            for value in (-155.0, 205.0, True, "-155", None, [], {}):
+                raw = temperature_snapshot()
+                raw[key]["value"] = value
+                observation = decode_snapshot(raw)[key]
+                with self.subTest(key=key, unsupported=value):
+                    self.assertEqual(observation["quality"], "unsupported")
+                    self.assertIsNone(observation["value"])
+
+    def test_optional_temperature_absence_and_stale_suppression(self):
+        for key in ("outdoor_temperature", "supply_temperature"):
+            for variant in ("absent", "null", "no_value"):
+                raw = temperature_snapshot()
+                if variant == "absent":
+                    del raw[key]
+                elif variant == "null":
+                    raw[key] = None
+                else:
+                    del raw[key]["value"]
+                observation = decode_snapshot(raw)[key]
+                with self.subTest(key=key, variant=variant):
+                    self.assertEqual(observation["quality"], "missing")
+                    self.assertIsNone(observation["value"])
+        raw = temperature_snapshot()
+        raw["as_of_s"] = 109
+        self.assertEqual(decode_snapshot(raw)["outdoor_temperature"]["quality"],
+                         "available")
+        raw["as_of_s"] = 110
+        decoded = decode_snapshot(raw)
+        for key in ("outdoor_temperature", "supply_temperature"):
+            with self.subTest(key=key, stale=True):
+                self.assertEqual(decoded[key]["quality"], "stale")
+                self.assertIsNone(decoded[key]["value"])
+        raw["outdoor_temperature"]["value"] = -32769
+        self.assertEqual(decode_snapshot(raw)["outdoor_temperature"]["quality"],
+                         "invalid")
+
+    def test_temperature_metadata_never_remaps_or_changes_scale(self):
+        cases = (
+            ("outdoor_temperature", {"address": 0x000C}),
+            ("outdoor_temperature", {"address": 11.0}),
+            ("outdoor_temperature", {"name": "Supply temperature"}),
+            ("outdoor_temperature", {"type": "ushort"}),
+            ("outdoor_temperature", {"unit": "°C"}),
+            ("outdoor_temperature", {"scale": "1°C"}),
+            ("supply_temperature", {"address": 0x000B}),
+            ("supply_temperature", {"address": True}),
+            ("supply_temperature", {"name": "Outdoor temperature"}),
+            ("supply_temperature", {"table": "holding registers"}),
+            ("supply_temperature", {"access": "R/W"}),
+            ("supply_temperature", {"scale": 0.1}),
+        )
+        for key, metadata in cases:
+            raw = temperature_snapshot()
+            raw[key].update(metadata)
+            observation = decode_snapshot(raw)[key]
+            with self.subTest(key=key, metadata=metadata):
+                self.assertEqual(observation["quality"], "unsupported")
+                self.assertIsNone(observation["value"])
+                self.assertEqual(observation["address"],
+                                 0x000B if key == "outdoor_temperature" else 0x000C)
+                self.assertEqual(observation["unit"], "°C*10")
+                self.assertEqual(observation["scale"], "0.1°C")
+
+    def test_temperature_fields_are_independent_not_derived(self):
+        raw = temperature_snapshot()
+        raw["outdoor_temperature"]["value"] = 0
+        raw["supply_temperature"]["value"] = -32768
+        decoded = decode_snapshot(raw)
+        self.assertEqual(decoded["outdoor_temperature"]["value"], 0)
+        self.assertEqual(decoded["supply_temperature"]["value"], -32768)
+        self.assertNotIn("airflow", decoded)
+        self.assertNotIn("heat_recovery_efficiency", decoded)
+        raw["outdoor_temperature"]["value"] = 32767
+        raw["supply_temperature"]["value"] = 0
+        decoded = decode_snapshot(raw)
+        self.assertEqual(decoded["outdoor_temperature"]["value"], 32767)
+        self.assertEqual(decoded["supply_temperature"]["value"], 0)
+        for key in ("outdoor_temperature", "supply_temperature"):
+            raw = temperature_snapshot()
+            raw[key] = []
+            with self.subTest(key=key, malformed=True):
+                with self.assertRaisesRegex(ValueError, "^invalid Zehnder snapshot$"):
+                    decode_snapshot(raw)
+        raw = temperature_snapshot()
+        raw["efficiency"] = 1
         with self.assertRaisesRegex(ValueError, "^invalid Zehnder snapshot$"):
             decode_snapshot(raw)
 
