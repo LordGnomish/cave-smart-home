@@ -1,17 +1,16 @@
 """Bounded synthetic IDM read-only MCP projection and fail-closed tests."""
 import copy
 import json
-import os
 from pathlib import Path
 import stat
 import subprocess
 import sys
 import tempfile
-import threading
 from types import SimpleNamespace
 import unittest
 from unittest import mock
 
+from tests.admission_support import assert_fifo_rejected
 from idm_reference import MAX_FIXTURE_BYTES, load_idm_snapshot, project_snapshot
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -178,23 +177,8 @@ class IdmFileAdmission(unittest.TestCase):
         self.assertEqual(reader.reads, 1)
 
     def test_nonregular_input_rejected_without_blocking_read(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            fifo = Path(tmp) / "snapshot.fifo"
-            os.mkfifo(fifo)
-            outcome = []
-
-            def call():
-                try:
-                    load_idm_snapshot(fifo)
-                except ValueError as error:
-                    outcome.append(error)
-
-            thread = threading.Thread(target=call, daemon=True)
-            thread.start()
-            thread.join(5)
-            self.assertFalse(thread.is_alive(), "IDM admission blocked on FIFO")
-        self.assertEqual(len(outcome), 1)
-        self.assertEqual(str(outcome[0]), "configuration is not a regular file")
+        assert_fifo_rejected(
+            self, load_idm_snapshot, "configuration is not a regular file", "IDM")
 
     def test_nesting_beyond_limit_rejected_before_json(self):
         with tempfile.TemporaryDirectory() as tmp:
