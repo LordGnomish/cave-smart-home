@@ -149,8 +149,31 @@ def _check_nesting(content: bytes) -> None:
             depth -= 1
 
 
-def _read_json_file(path: Path, max_bytes: int):
-    """Read regular-file JSON with bounded bytes and pre-decode nesting checks."""
+def _check_nesting_text(content: str) -> None:
+    """Apply the nesting bound to decoded JSON logical characters."""
+    depth = 0
+    in_string = False
+    escaped = False
+    for char in content:
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+        elif char == '"':
+            in_string = True
+        elif char == "{" or char == "[":
+            depth += 1
+            if depth > MAX_NESTING:
+                raise ValueError("configuration exceeds nesting bound")
+        elif char == "}" or char == "]":
+            depth -= 1
+
+
+def _read_json_file(path: Path, max_bytes: int, decode_bytes=None):
+    """Read bounded regular-file JSON, with optional established byte decoding."""
     fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
     try:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
@@ -163,8 +186,13 @@ def _read_json_file(path: Path, max_bytes: int):
         content = stream.read(max_bytes + 1)
     if len(content) > max_bytes:
         raise ValueError(f"configuration exceeds {max_bytes}-byte size bound")
-    _check_nesting(content)
-    return json.loads(content.decode("utf-8"), object_pairs_hook=_strict_object,
+    if decode_bytes is None:
+        _check_nesting(content)
+        content = content.decode("utf-8")
+    else:
+        content = decode_bytes(content)
+        _check_nesting_text(content)
+    return json.loads(content, object_pairs_hook=_strict_object,
                       parse_constant=_reject_constant)
 
 

@@ -7,7 +7,7 @@ import re
 from pathlib import Path
 from uuid import UUID
 
-from reconcile import _strict_object
+from reconcile import _read_json_file
 
 MAX_FIXTURE_BYTES = 524_288
 MAX_RESOURCES = 1024
@@ -168,11 +168,21 @@ def decode_snapshot(snapshot):
             "entities": sorted(entities, key=lambda e: e["id"])}
 
 
+def _decode_json_bytes(content: bytes) -> str:
+    """Match the established json.loads byte-decoding contract exactly."""
+    return content.decode(json.detect_encoding(content), "surrogatepass")
+
+
 def load_hue_snapshot(path: Path):
-    # Reject duplicate JSON keys; don't leak source data in errors.
-    def invalid_constant(_):
-        raise ValueError("invalid nonfinite JSON number")
-    with path.open("rb") as stream:
-        content = stream.read(MAX_FIXTURE_BYTES + 1)
-    require(len(content) <= MAX_FIXTURE_BYTES)
-    return decode_snapshot(json.loads(content, object_pairs_hook=_strict_object, parse_constant=invalid_constant))
+    """Use shared admission while preserving json.loads byte encodings."""
+    try:
+        snapshot = _read_json_file(
+            path, MAX_FIXTURE_BYTES, decode_bytes=_decode_json_bytes)
+    except ValueError as error:
+        if str(error) in {
+                "configuration is not a regular file",
+                "configuration exceeds 524288-byte size bound",
+                "configuration exceeds nesting bound"}:
+            raise ValueError("invalid Hue snapshot") from None
+        raise
+    return decode_snapshot(snapshot)
