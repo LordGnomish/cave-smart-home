@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Cave Smart Home research snapshot v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "generation", "now_s", "resources"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "generation": {"type": "integer", "minimum": 0},
+    "now_s": {"type": "integer", "minimum": 0},
+    "resources": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id","domain","owner","desired","observed","observed_s","ttl_s","revision","hold","pending","gates","gates_s"],
+        "properties": {
+          "id": {"type":"string","maxLength":64,"pattern":"^(window|light|energy)\\.[A-Za-z0-9._-]+$"},
+          "domain": {"enum":["HA","energy"]},
+          "owner": {"enum":["HA","energy"]},
+          "desired": {"type":"string"},
+          "observed": {"type":"string"},
+          "observed_s": {"type":"integer","minimum":0},
+          "ttl_s": {"type":"integer","minimum":1},
+          "revision":{"type":"integer","minimum":0},
+          "hold":{"type":"boolean"},
+          "pending":{"type":"boolean"},
+          "gates":{"type":"object","additionalProperties":{"type":"boolean"}},
+          "gates_s":{"type":"integer","minimum":0}
+        },
+        "allOf": [
+          {"if":{"properties":{"id":{"pattern":"^window\\."}}},"then":{"properties":{"domain":{"const":"HA"},"owner":{"const":"HA"},"desired":{"enum":["open","closed"]},"observed":{"enum":["open","closed"]},"gates":{"required":["weather_safe","daylight"],"additionalProperties":false,"properties":{"weather_safe":{"type":"boolean"},"daylight":{"type":"boolean"}}}}}},
+          {"if":{"properties":{"id":{"pattern":"^light\\."}}},"then":{"properties":{"domain":{"const":"HA"},"owner":{"const":"HA"},"desired":{"enum":["on","off"]},"observed":{"enum":["on","off"]},"gates":{"maxProperties":0}}}},
+          {"if":{"properties":{"id":{"pattern":"^energy\\."}}},"then":{"properties":{"domain":{"const":"energy"},"owner":{"const":"energy"},"desired":{"const":"observe"},"observed":{"const":"observe"},"gates":{"maxProperties":0}}}}
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,20 @@
+#![targets("x86_64-linux")]
+
+/// Candidate Rattle research source. Compiler verification is not claimed.
+/// Pure control policy only; no device I/O.
+#[total]
+pub fn may_propose(
+    owned: bool, fresh: bool, hold: bool, safe: bool,
+    drift: bool, outstanding: bool
+) -> bool
+    ensures exact { result ≡ (owned && fresh && !hold && safe && drift && !outstanding) }
+{
+    return owned && fresh && !hold && safe && drift && !outstanding;
+}
+
+#[total]
+pub fn fresh_age(age_seconds: u32, ttl_seconds: u32) -> bool
+    ensures exact { result ≡ (ltb age_seconds ttl_seconds) }
+{
+    return age_seconds < ttl_seconds;
+}

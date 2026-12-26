@@ -1,0 +1,110 @@
+"""Minimal synthetic-only stdio MCP research adapter. No sockets or actuators."""
+import argparse
+import json
+import sys
+from pathlib import Path
+from hue_reference import load_hue_snapshot
+from reconcile import load_config, plan, _strict_object
+
+TOOLS = [
+    {"name": "reconcile_preview", "description": "Dry-run synthetic desired-state reconciliation.",
+     "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+     "annotations": {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False}},
+    {"name": "desired_state", "description": "Read configured simulation desired state (not live state).",
+     "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+     "annotations": {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False}},
+]
+
+
+HUE_TOOL = {"name": "hue_observations", "description": "Read normalized Hue v2 synthetic observations at snapshot as-of time.",
+            "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+            "annotations": {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False}}
+
+
+def response(msg: dict, config: dict, hue: dict | None = None) -> dict | None:
+    if type(msg) is not dict or msg.get("jsonrpc") != "2.0" or type(msg.get("method")) is not str:
+        return {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "invalid request"}}
+    if "id" not in msg:
+        return None
+    if type(msg["id"]) not in (str, int):
+        return {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "invalid ID"}}
+    base = {"jsonrpc": "2.0", "id": msg["id"]}
+    method, params = msg.get("method"), msg.get("params", {})
+
+    def error(code, message):
+        return {**base, "error": {"code": code, "message": message}}
+
+    if method == "initialize":
+        if type(params) is not dict or params.get("protocolVersion") != "2025-11-25":
+            return error(-32602, "unsupported protocol version")
+        result = {"protocolVersion": "2025-11-25", "capabilities": {"tools": {}},
+                  "serverInfo": {"name": "cave-smart-home-simulator", "version": "0.2.0"}}
+    elif method == "ping":
+        result = {}
+    elif method == "tools/list":
+        result = {"tools": TOOLS + ([HUE_TOOL] if hue is not None else [])}
+    elif method == "tools/call":
+        if type(params) is not dict or params.get("arguments", {}) != {}:
+            return error(-32602, "arguments not accepted")
+        name = params.get("name")
+        if name == "reconcile_preview":
+            data = plan(config)
+        elif name == "desired_state":
+            data = {"schema_version": config["schema_version"], "generation": config["generation"],
+                    "resources": [{k: r[k] for k in ("id", "domain", "owner", "desired")} for r in config["resources"]]}
+        elif name == "hue_observations" and hue is not None:
+            data = hue
+        else:
+            return error(-32601, "tool unavailable")
+        result = {"content": [{"type": "text", "text": json.dumps(data, sort_keys=True)}]}
+        if type(data) is dict:
+            result["structuredContent"] = data
+    else:
+        return error(-32601, "method unavailable")
+    return {**base, "result": result}
+
+
+def main():
+    parser = argparse.ArgumentParser(description="cave-smart-home read-only simulation MCP")
+    parser.add_argument("--config", type=Path, required=True, help="external versioned JSON simulation snapshot")
+    parser.add_argument("--hue-snapshot", type=Path, help="optional synthetic Hue v2 resource collection")
+    args = parser.parse_args()
+    try:
+        config = load_config(args.config)
+        hue = load_hue_snapshot(args.hue_snapshot) if args.hue_snapshot is not None else None
+    except (OSError, ValueError, UnicodeError, AttributeError, KeyError, TypeError, RecursionError):
+        parser.exit(2, "cave-smart-home: invalid or unreadable configuration\n")
+    initialized = ready = False
+    def reject_constant(_):
+        raise ValueError("nonfinite value")
+    while True:
+        line = sys.stdin.buffer.readline(65537)
+        if not line or len(line) > 65536:
+            break
+        try:
+            msg = json.loads(line, object_pairs_hook=_strict_object, parse_constant=reject_constant)
+            if (type(msg) is dict and msg.get("jsonrpc") == "2.0"
+                    and type(msg.get("method")) is str
+                    and ("id" not in msg or type(msg["id"]) in (str, int))):
+                method = msg.get("method")
+                if "id" not in msg and method == "notifications/initialized" and initialized:
+                    ready = True
+                    continue
+                if method in ("tools/list", "tools/call") and not ready and "id" in msg:
+                    reply = {"jsonrpc": "2.0", "id": msg["id"], "error": {"code": -32000, "message": "initialize first"}}
+                elif method == "initialize" and initialized and "id" in msg:
+                    reply = {"jsonrpc": "2.0", "id": msg["id"], "error": {"code": -32600, "message": "already initialized"}}
+                else:
+                    reply = response(msg, config, hue)
+                    if method == "initialize" and reply is not None and "result" in reply:
+                        initialized = True
+            else:
+                reply = response(msg, config, hue)
+        except (ValueError, KeyError, TypeError, RecursionError):
+            reply = {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "invalid input"}}
+        if reply is not None:
+            print(json.dumps(reply, separators=(",", ":")), flush=True)
+
+
+if __name__ == "__main__":
+    main()

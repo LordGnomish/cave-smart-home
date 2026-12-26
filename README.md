@@ -1,0 +1,78 @@
+# cave-smart-home
+
+Research prototype for a declarative, local-first smart-home coordinator. It
+explores whether Rattle can express a small, deterministic reconciliation
+policy. Home Assistant and the separate energy domain remain the integration
+boundary; this repository does not replace them or control equipment.
+
+## Try it (Python 3.10+)
+```sh
+python3 reconcile.py --config examples/synthetic.json
+python3 -m unittest discover -s tests -v
+```
+
+The Python reference uses only synthetic JSON fixtures, no dependencies,
+network access, credentials, or device commands. The sample preview proposes
+reconciling a manually closed synthetic window back to its desired open
+state, only when freshness, weather, daylight, owner and pending-operation
+gates all allow it. It does not execute proposals.
+
+Install the independent Python research product (not a Rattle binary):
+```sh
+python3 -m pip install .
+cave-smart-home --config /path/to/private/snapshot.json
+cave-smart-home-mcp --config /path/to/private/snapshot.json
+```
+
+The example is not a default deployment config. Both entry points require
+an explicit, external JSON path. The [v1 JSON Schema](examples/config.schema.json)
+documents structural fields; the loader also checks unique IDs and
+controller ownership, and fails without echoing raw config values.
+Private homelab-iac owns actual household configuration and passes it at
+deployment; this public product never imports homelab-iac or requires
+evcc-rattle to be installed. The current schema is a simulation snapshot
+(desired state plus synthetic observations), not an authorized live-device profile.
+
+Run `python3 mcp_reference.py --config examples/synthetic.json` for line-delimited JSON-RPC stdio. The
+minimal MCP reference exposes two read-only fixture tools,
+`desired_state` and `reconcile_preview`. Local AI can inspect the policy,
+but cannot set desired state, bypass a hold, or command an actuator. It is
+not an authenticated production MCP service or certified protocol implementation.
+
+The architecture starts with ChatGPT/Dot as the external AI host where an
+authorized MCP integration exists; later a local model can consume the same
+contract. No model or cloud service is required for reconciliation.
+Connectivity to a private home endpoint is not provided by this prototype.
+
+## Rattle status
+
+`src/reconciler.rt` contains candidate pure functions and contracts
+for research. **Not compiled or formally verified.** The Python reference
+tests demonstrate reference behavior, not Rattle equivalence. Do not infer
+production safety from them. Toolchain version, syntax, proof discharge, ABI
+and conformance remain to be established.
+
+## Boundaries and rollout
+
+See [architecture](docs/architecture.md). No live integration, deployment,
+actuation, credentials or public endpoint is implemented. No reliance on
+Internet, AI or cloud services for existing device safety loops.
+
+## Hue local-interface research
+
+The optional Hue v2 decoder reads a synthetic resource-collection snapshot;
+it does not connect to a bridge, authenticate, discover devices, or send
+commands. Start the read-only MCP fixture service with:
+
+```sh
+cave-smart-home-mcp --config examples/synthetic.json --hue-snapshot examples/hue-snapshot.synthetic.json
+```
+
+With this flag the server also exposes `hue_observations`. It normalizes
+lights, rooms, zones and grouped lights, reports availability and snapshot
+freshness, suppresses unavailable/unknown/stale light state, and exposes
+no mutation tools. The snapshot time is a synthetic as-of time, not live
+wall-clock telemetry. See [Hue adapter contract](docs/hue-adapter-contract.md)
+for supported fields, evidence limits, and next gates. The fixture is
+independent of planner inputs and cannot issue or trigger a reconciliation
+proposal. Existing HA/native controls remain authoritative.

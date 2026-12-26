@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cave-smart-home"
+version = "0.2.0"
+description = "Independent declarative smart-home research simulator"
+requires-python = ">=3.10"
+dependencies = []
+readme = "README.md"
+
+[project.scripts]
+cave-smart-home = "reconcile:main"
+cave-smart-home-mcp = "mcp_reference:main"
+
+[tool.setuptools]
+py-modules = ["reconcile", "mcp_reference", "hue_reference"]
