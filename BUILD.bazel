@@ -53,3 +53,10 @@ rattle_binary(
     srcs = ["src/hue_main.rt"],
     deps = [":hue_observation", "@rattle//library/std"],
 )
+
+rattle_binary(
+    name = "judo_shadow",
+    root = "src/judo_main.rt",
+    srcs = ["src/judo_main.rt"],
+    deps = [":judo_status", "@rattle//library/std"],
+)
