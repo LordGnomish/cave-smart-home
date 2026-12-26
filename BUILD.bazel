@@ -73,3 +73,10 @@ rattle_test(
     size = "small",
     crate = ":zehnder_quality",
 )
+
+rattle_binary(
+    name = "zehnder_shadow",
+    root = "src/zehnder_main.rt",
+    srcs = ["src/zehnder_main.rt"],
+    deps = [":zehnder_quality", "@rattle//library/std"],
+)
