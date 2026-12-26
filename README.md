@@ -105,3 +105,23 @@ mutation tools. The snapshot time is synthetic, not live telemetry. See
 source pin, firmware matrix, omitted ambiguous fields, and evidence limits.
 The fixtures are independent of planner inputs and cannot issue or trigger a
 reconciliation proposal. Native charger and energy controls remain authoritative.
+
+## IDM local-interface research
+
+The optional IDM Navigator decoder projects one already-supported synthetic
+4122 heat-pump power observation through the existing stdio MCP reference. It
+does not connect to a heat pump, decode raw Modbus, infer operating state, or
+send commands. Start the read-only fixture service with:
+
+```sh
+cave-smart-home-mcp --config examples/synthetic.json --idm-snapshot examples/idm-snapshot.synthetic.json
+```
+
+With this flag the server also exposes `idm_observations`. Its bounded
+projection reports exact kW and `fresh`, `stale`, `unavailable`, or
+`unsupported` quality; every non-fresh observation suppresses the value.
+Non-regular, oversized, deeply nested or malformed fixtures stop startup
+without echoing raw content. The fixture is independent of planner inputs and
+cannot issue or trigger a reconciliation proposal. See
+[IDM adapter contract](docs/idm-adapter-contract.md) for source
+pins and evidence limits. Native heat-pump controls remain authoritative.

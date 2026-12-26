@@ -98,14 +98,39 @@ Missing, invalid, unsupported and stale observations never become zero.
 Malformed numeric values retain `invalid` even when stale rather than being
 hidden by freshness. No other heat-pump state is inferred from power.
 
-## Integration boundary
+## Bounded admission and read-only MCP projection
 
-The implementation is standard-library Python only, with deterministic
-output and no network, discovery, retry, polling, credentials, MCP tool,
-planner edge, actuation or writes. Package registration only makes the
-independent module importable; it does not add a runtime integration.
+`load_idm_snapshot` and the config loader reuse the same bounded JSON file
+admission helper, parameterized to retain this adapter's 512 KiB limit. Only
+regular files are accepted, using non-blocking open so a FIFO or other
+non-regular input fails before any read. A regular file receives one binary
+read of at most 512 KiB + 1; actual bytes, not metadata, enforce the limit.
+A linear pre-decode scan rejects more than 64 JSON container levels before
+UTF-8 or JSON parsing. Oversize, deeply nested, malformed, non-UTF-8,
+duplicate-key and nonfinite inputs are rejected with data-free startup errors;
+raw fixture/config content is not echoed. Config-loader and other adapter
+behavior is unchanged.
+
+The optional `--idm-snapshot` stdio flag adds only the no-argument, read-only
+`idm_observations` tool. Without the flag that tool is unavailable. Its small
+uniform projection contains only schema/source/revision, synthetic timestamps,
+and one observation with fixed address/type/access/unit, `quality` and `value`.
+Projection quality is:
+
+- `fresh`: the decoder's fresh `available` value, preserving canonical decimal
+  text and exact kW;
+- `stale`: expired input, with `value: null`;
+- `unavailable`: decoder `missing` or `invalid`, with `value: null`;
+- `unsupported`: unsupported source metadata or representation, with
+  `value: null`.
+
+Malformed envelopes reject startup. Non-fresh input never exposes a value or
+inferred heat-pump state. There is no raw field/config projection, planner
+edge, action tool, network, discovery, retry, polling, credentials, actuation
+or writes. The public fixture is independent of the external planner config;
+private deployment configuration remains external and unchanged.
 
 Tests use fictional structured values and establish only this synthetic
-contract. They are not native Rattle proof, official IDM certification,
-hardware validation, or permission for live device access. Public hosted CI
-remains unchanged.
+contract and read-only MCP projection. They are not native Rattle proof,
+official IDM certification, hardware validation, or permission for live device
+access. Public hosted CI remains unchanged.
