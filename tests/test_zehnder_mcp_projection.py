@@ -57,6 +57,38 @@ def expected_filter_dirty(quality="fresh", value=False):
     }
 
 
+def expected_outdoor_temperature(quality="fresh", value=-155):
+    return {
+        "quality": quality,
+        "value": value,
+        "gateway": "ComfoConnect PRO",
+        "device_family": "ComfoAirQ/Flex",
+        "table": "input registers",
+        "address": 0x000B,
+        "name": "Outdoor temperature",
+        "access": "R",
+        "type": "short",
+        "unit": "°C*10",
+        "scale": "0.1°C",
+    }
+
+
+def expected_supply_temperature(quality="fresh", value=205):
+    return {
+        "quality": quality,
+        "value": value,
+        "gateway": "ComfoConnect PRO",
+        "device_family": "ComfoAirQ/Flex",
+        "table": "input registers",
+        "address": 0x000C,
+        "name": "Supply temperature",
+        "access": "R",
+        "type": "short",
+        "unit": "°C*10",
+        "scale": "0.1°C",
+    }
+
+
 def expected(quality="fresh", value=450):
     return {
         "schema_version": 1,
@@ -81,6 +113,8 @@ def expected(quality="fresh", value=450):
         },
         "filter_days_remaining": expected_filter_days(),
         "filter_dirty": expected_filter_dirty(),
+        "outdoor_temperature": expected_outdoor_temperature(),
+        "supply_temperature": expected_supply_temperature(),
     }
 
 
@@ -172,6 +206,32 @@ class ZehnderProjection(unittest.TestCase):
                 self.assertNotIn("reset", encoded)
                 self.assertNotIn("expiry", encoded)
                 self.assertNotIn("measured_dirt", encoded)
+
+    def test_temperature_projection_absence_stale_and_invalid(self):
+        absent = snapshot()
+        del absent["outdoor_temperature"]
+        del absent["supply_temperature"]
+        stale = snapshot()
+        stale["as_of_s"] = 110
+        unsupported = snapshot()
+        unsupported["outdoor_temperature"]["address"] = 0x000C
+        unsupported["supply_temperature"]["value"] = 205.0
+        invalid = snapshot()
+        invalid["outdoor_temperature"]["value"] = -32769
+        invalid["supply_temperature"]["value"] = 32768
+        for name, raw, outdoor_quality, supply_quality in (
+                ("absent", absent, "unavailable", "unavailable"),
+                ("stale", stale, "stale", "stale"),
+                ("unsupported", unsupported, "unsupported", "unsupported"),
+                ("invalid", invalid, "unavailable", "unavailable")):
+            with self.subTest(name=name):
+                projected = project_snapshot(raw)
+                self.assertEqual(projected["outdoor_temperature"],
+                                 expected_outdoor_temperature(outdoor_quality, None))
+                self.assertEqual(projected["supply_temperature"],
+                                 expected_supply_temperature(supply_quality, None))
+                self.assertNotIn("heat_recovery_efficiency", projected)
+                self.assertNotIn("airflow", projected)
 
     def test_malformed_envelope_fails_closed_with_adapter_error(self):
         wrong_schema = snapshot()
@@ -306,6 +366,26 @@ class ZehnderWire(unittest.TestCase):
                          expected_filter_days("unavailable", None))
         self.assertEqual(projected["filter_dirty"],
                          expected_filter_dirty("unavailable", None))
+        self.assertEqual(replies[5]["result"]["content"][0]["text"],
+                         run_wire([])[5]["result"]["content"][0]["text"])
+
+    def test_wire_optional_temperature_absence_is_unavailable_without_new_tool(self):
+        raw = snapshot()
+        del raw["outdoor_temperature"]
+        del raw["supply_temperature"]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "absent-temperature.json"
+            path.write_text(json.dumps(raw))
+            replies = run_wire(["--zehnder-snapshot", str(path)])
+        tools = {tool["name"] for tool in replies[1]["result"]["tools"]}
+        self.assertEqual(tools, {"reconcile_preview", "desired_state", "zehnder_observations"})
+        projected = replies[2]["result"]["structuredContent"]
+        self.assertEqual(projected["outdoor_temperature"],
+                         expected_outdoor_temperature("unavailable", None))
+        self.assertEqual(projected["supply_temperature"],
+                         expected_supply_temperature("unavailable", None))
+        self.assertEqual(projected["filter_days_remaining"], expected_filter_days())
+        self.assertEqual(projected["filter_dirty"], expected_filter_dirty())
         self.assertEqual(replies[5]["result"]["content"][0]["text"],
                          run_wire([])[5]["result"]["content"][0]["text"])
 

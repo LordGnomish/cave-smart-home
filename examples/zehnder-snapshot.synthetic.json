@@ -38,5 +38,29 @@
     "unit": null,
     "note": "alarm",
     "value": false
+  },
+  "outdoor_temperature": {
+    "gateway": "ComfoConnect PRO",
+    "device_family": "ComfoAirQ/Flex",
+    "table": "input registers",
+    "address": 11,
+    "name": "Outdoor temperature",
+    "access": "R",
+    "type": "short",
+    "unit": "°C*10",
+    "scale": "0.1°C",
+    "value": -155
+  },
+  "supply_temperature": {
+    "gateway": "ComfoConnect PRO",
+    "device_family": "ComfoAirQ/Flex",
+    "table": "input registers",
+    "address": 12,
+    "name": "Supply temperature",
+    "access": "R",
+    "type": "short",
+    "unit": "°C*10",
+    "scale": "0.1°C",
+    "value": 205
   }
 }

@@ -1,6 +1,6 @@
 """Synthetic Zehnder ComfoAirQ/Flex decoded-value contract; no device or wire I/O.
 
-Only official ComfoConnect PRO CO2 and filter-maintenance fields are accepted.
+Only official ComfoConnect PRO CO2, filter and temperature fields are accepted.
 The decoder handles already decoded integers/booleans, never Modbus bytes.
 Freshness is a synthetic caller-supplied TTL, not a Zehnder firmware contract.
 """
@@ -25,6 +25,8 @@ FIELD_UNIT = "ppm"
 MAX_TIME_S = 2**63 - 1
 MAX_FIXTURE_BYTES = 524_288
 MAX_VALUE = 2**16 - 1
+MIN_SHORT = -(2**15)
+MAX_SHORT = 2**15 - 1
 _EXPECTED_METADATA = {
     "gateway": GATEWAY,
     "device_family": DEVICE_FAMILY,
@@ -57,6 +59,30 @@ _FILTER_DIRTY_METADATA = {
     "type": "bool",
     "unit": None,
     "note": "alarm",
+}
+_TEMPERATURE_FIELDS = ("outdoor_temperature", "supply_temperature")
+_OPTIONAL_FIELDS = _FILTER_FIELDS + _TEMPERATURE_FIELDS
+_OUTDOOR_TEMPERATURE_METADATA = {
+    "gateway": GATEWAY,
+    "device_family": DEVICE_FAMILY,
+    "table": "input registers",
+    "address": 0x000B,
+    "name": "Outdoor temperature",
+    "access": "R",
+    "type": "short",
+    "unit": "°C*10",
+    "scale": "0.1°C",
+}
+_SUPPLY_TEMPERATURE_METADATA = {
+    "gateway": GATEWAY,
+    "device_family": DEVICE_FAMILY,
+    "table": "input registers",
+    "address": 0x000C,
+    "name": "Supply temperature",
+    "access": "R",
+    "type": "short",
+    "unit": "°C*10",
+    "scale": "0.1°C",
 }
 
 
@@ -97,7 +123,8 @@ def _maintenance_observation(metadata, quality, fresh, value=None):
     return result
 
 
-def _decode_maintenance(field, fresh, metadata, is_flag=False):
+def _decode_maintenance(field, fresh, metadata, is_flag=False,
+                        minimum=0, maximum=MAX_VALUE):
     if field is None:
         return _maintenance_observation(metadata, "missing", fresh)
     _require(type(field) is dict)
@@ -113,17 +140,17 @@ def _decode_maintenance(field, fresh, metadata, is_flag=False):
             return _maintenance_observation(metadata, "unsupported", fresh)
     elif type(value) is not int:
         return _maintenance_observation(metadata, "unsupported", fresh)
-    elif not 0 <= value <= MAX_VALUE:
+    elif not minimum <= value <= maximum:
         return _maintenance_observation(metadata, "invalid", fresh)
     return _maintenance_observation(metadata, "available", fresh, value)
 
 
 def decode_snapshot(snapshot):
-    """Decode bounded structured CO2 and optional filter-maintenance values."""
+    """Decode bounded structured CO2, filter and temperature values."""
     core = snapshot
     if type(snapshot) is dict:
         core = {key: value for key, value in snapshot.items()
-                if key not in _FILTER_FIELDS}
+                if key not in _OPTIONAL_FIELDS}
     fresh = validated_freshness(core, _require)
 
     field = snapshot["field"]
@@ -157,6 +184,12 @@ def decode_snapshot(snapshot):
         snapshot.get("filter_days_remaining"), fresh, _FILTER_DAYS_METADATA)
     result["filter_dirty"] = _decode_maintenance(
         snapshot.get("filter_dirty"), fresh, _FILTER_DIRTY_METADATA, is_flag=True)
+    result["outdoor_temperature"] = _decode_maintenance(
+        snapshot.get("outdoor_temperature"), fresh, _OUTDOOR_TEMPERATURE_METADATA,
+        minimum=MIN_SHORT, maximum=MAX_SHORT)
+    result["supply_temperature"] = _decode_maintenance(
+        snapshot.get("supply_temperature"), fresh, _SUPPLY_TEMPERATURE_METADATA,
+        minimum=MIN_SHORT, maximum=MAX_SHORT)
     return result
 
 
@@ -178,7 +211,7 @@ def _project_maintenance(observation):
 
 
 def project_snapshot(snapshot):
-    """Project decoded CO2 and optional filter observations for read-only MCP."""
+    """Project decoded CO2, filter and temperature observations for read-only MCP."""
     decoded = decode_snapshot(snapshot)
     observation = decoded["observation"]
     source_quality = observation["quality"]
@@ -210,7 +243,7 @@ def project_snapshot(snapshot):
             "unit": FIELD_UNIT,
         },
     }
-    for key in _FILTER_FIELDS:
+    for key in _OPTIONAL_FIELDS:
         result[key] = _project_maintenance(decoded[key])
     return result
 
