@@ -1,4 +1,4 @@
-load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+load("@rattle//bazel:rules.bzl", "rattle_binary", "rattle_library", "rattle_test")
 
 rattle_library(
     name = "reconciliation_policy",
@@ -11,4 +11,12 @@ rattle_test(
     name = "reconciliation_policy_test",
     size = "small",
     crate = ":reconciliation_policy",
+)
+
+# Standalone read-only reconciliation proposal executable; no device transport.
+rattle_binary(
+    name = "home_shadow",
+    root = "src/shadow_main.rt",
+    srcs = ["src/shadow_main.rt"],
+    deps = [":reconciliation_policy", "@rattle//library/std"],
 )
