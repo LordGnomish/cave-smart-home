@@ -33,3 +33,16 @@ rattle_test(
     size = "small",
     crate = ":judo_status",
 )
+
+rattle_library(
+    name = "hue_observation",
+    root = "src/hue_observation.rt",
+    srcs = ["src/hue_observation.rt"],
+    deps = ["@rattle//library/std"],
+)
+
+rattle_test(
+    name = "hue_observation_test",
+    size = "small",
+    crate = ":hue_observation",
+)
