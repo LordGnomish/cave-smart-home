@@ -37,52 +37,63 @@ _EXPECTED_METADATA = {
     "type": FIELD_TYPE,
     "unit": FIELD_UNIT,
 }
-_FILTER_FIELDS = ("filter_days_remaining", "filter_dirty")
-_FILTER_DAYS_METADATA = {
-    "gateway": GATEWAY,
-    "device_family": DEVICE_FAMILY,
-    "table": "input registers",
-    "address": 0x001A,
-    "name": "Filter days remaining",
-    "access": "R",
-    "type": "ushort",
-    "unit": "days",
-    "note": "warning",
-}
-_FILTER_DIRTY_METADATA = {
-    "gateway": GATEWAY,
-    "device_family": DEVICE_FAMILY,
-    "table": "discrete inputs",
-    "address": 0x0004,
-    "name": "Filter dirty",
-    "access": "R",
-    "type": "bool",
-    "unit": None,
-    "note": "alarm",
-}
-_TEMPERATURE_FIELDS = ("outdoor_temperature", "supply_temperature")
-_OPTIONAL_FIELDS = _FILTER_FIELDS + _TEMPERATURE_FIELDS
-_OUTDOOR_TEMPERATURE_METADATA = {
-    "gateway": GATEWAY,
-    "device_family": DEVICE_FAMILY,
-    "table": "input registers",
-    "address": 0x000B,
-    "name": "Outdoor temperature",
-    "access": "R",
-    "type": "short",
-    "unit": "°C*10",
-    "scale": "0.1°C",
-}
-_SUPPLY_TEMPERATURE_METADATA = {
-    "gateway": GATEWAY,
-    "device_family": DEVICE_FAMILY,
-    "table": "input registers",
-    "address": 0x000C,
-    "name": "Supply temperature",
-    "access": "R",
-    "type": "short",
-    "unit": "°C*10",
-    "scale": "0.1°C",
+
+
+def _scalar_descriptor(metadata, is_flag=False, minimum=0, maximum=MAX_VALUE):
+    """Return decoding semantics for one optional scalar field."""
+    return {
+        "metadata": metadata,
+        "is_flag": is_flag,
+        "minimum": minimum,
+        "maximum": maximum,
+    }
+
+
+_OPTIONAL_FIELDS = {
+    "filter_days_remaining": _scalar_descriptor({
+        "gateway": GATEWAY,
+        "device_family": DEVICE_FAMILY,
+        "table": "input registers",
+        "address": 0x001A,
+        "name": "Filter days remaining",
+        "access": "R",
+        "type": "ushort",
+        "unit": "days",
+        "note": "warning",
+    }),
+    "filter_dirty": _scalar_descriptor({
+        "gateway": GATEWAY,
+        "device_family": DEVICE_FAMILY,
+        "table": "discrete inputs",
+        "address": 0x0004,
+        "name": "Filter dirty",
+        "access": "R",
+        "type": "bool",
+        "unit": None,
+        "note": "alarm",
+    }, is_flag=True),
+    "outdoor_temperature": _scalar_descriptor({
+        "gateway": GATEWAY,
+        "device_family": DEVICE_FAMILY,
+        "table": "input registers",
+        "address": 0x000B,
+        "name": "Outdoor temperature",
+        "access": "R",
+        "type": "short",
+        "unit": "°C*10",
+        "scale": "0.1°C",
+    }, minimum=MIN_SHORT, maximum=MAX_SHORT),
+    "supply_temperature": _scalar_descriptor({
+        "gateway": GATEWAY,
+        "device_family": DEVICE_FAMILY,
+        "table": "input registers",
+        "address": 0x000C,
+        "name": "Supply temperature",
+        "access": "R",
+        "type": "short",
+        "unit": "°C*10",
+        "scale": "0.1°C",
+    }, minimum=MIN_SHORT, maximum=MAX_SHORT),
 }
 
 
@@ -114,7 +125,7 @@ def _observation(quality, fresh, value=None):
     }
 
 
-def _maintenance_observation(metadata, quality, fresh, value=None):
+def _optional_observation(metadata, quality, fresh, value=None):
     result = {
         "quality": "stale" if quality == "available" and not fresh else quality,
         "value": value if quality == "available" and fresh else None,
@@ -123,26 +134,26 @@ def _maintenance_observation(metadata, quality, fresh, value=None):
     return result
 
 
-def _decode_maintenance(field, fresh, metadata, is_flag=False,
-                        minimum=0, maximum=MAX_VALUE):
+def _decode_optional_scalar(field, fresh, descriptor):
+    metadata = descriptor["metadata"]
     if field is None:
-        return _maintenance_observation(metadata, "missing", fresh)
+        return _optional_observation(metadata, "missing", fresh)
     _require(type(field) is dict)
     metadata_keys = set(metadata)
     _require(metadata_keys <= set(field) and set(field) <= metadata_keys | {"value"})
     if not _metadata_supported(field, metadata):
-        return _maintenance_observation(metadata, "unsupported", fresh)
+        return _optional_observation(metadata, "unsupported", fresh)
     if "value" not in field:
-        return _maintenance_observation(metadata, "missing", fresh)
+        return _optional_observation(metadata, "missing", fresh)
     value = field["value"]
-    if is_flag:
+    if descriptor["is_flag"]:
         if type(value) is not bool:
-            return _maintenance_observation(metadata, "unsupported", fresh)
+            return _optional_observation(metadata, "unsupported", fresh)
     elif type(value) is not int:
-        return _maintenance_observation(metadata, "unsupported", fresh)
-    elif not minimum <= value <= maximum:
-        return _maintenance_observation(metadata, "invalid", fresh)
-    return _maintenance_observation(metadata, "available", fresh, value)
+        return _optional_observation(metadata, "unsupported", fresh)
+    elif not descriptor["minimum"] <= value <= descriptor["maximum"]:
+        return _optional_observation(metadata, "invalid", fresh)
+    return _optional_observation(metadata, "available", fresh, value)
 
 
 def decode_snapshot(snapshot):
@@ -180,20 +191,12 @@ def decode_snapshot(snapshot):
         "fresh": fresh,
         "observation": observation,
     }
-    result["filter_days_remaining"] = _decode_maintenance(
-        snapshot.get("filter_days_remaining"), fresh, _FILTER_DAYS_METADATA)
-    result["filter_dirty"] = _decode_maintenance(
-        snapshot.get("filter_dirty"), fresh, _FILTER_DIRTY_METADATA, is_flag=True)
-    result["outdoor_temperature"] = _decode_maintenance(
-        snapshot.get("outdoor_temperature"), fresh, _OUTDOOR_TEMPERATURE_METADATA,
-        minimum=MIN_SHORT, maximum=MAX_SHORT)
-    result["supply_temperature"] = _decode_maintenance(
-        snapshot.get("supply_temperature"), fresh, _SUPPLY_TEMPERATURE_METADATA,
-        minimum=MIN_SHORT, maximum=MAX_SHORT)
+    for key, descriptor in _OPTIONAL_FIELDS.items():
+        result[key] = _decode_optional_scalar(snapshot.get(key), fresh, descriptor)
     return result
 
 
-def _project_maintenance(observation):
+def _project_optional_scalar(observation):
     source_quality = observation["quality"]
     if source_quality == "available":
         quality = "fresh"
@@ -244,7 +247,7 @@ def project_snapshot(snapshot):
         },
     }
     for key in _OPTIONAL_FIELDS:
-        result[key] = _project_maintenance(decoded[key])
+        result[key] = _project_optional_scalar(decoded[key])
     return result
 
 
