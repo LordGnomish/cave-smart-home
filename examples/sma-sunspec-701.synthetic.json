@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "synthetic": true,
+  "device": "sma-demo",
+  "unit_id": 126,
+  "captured_s": 3000,
+  "as_of_s": 3004,
+  "ttl_s": 20,
+  "points": [
+    {"name": "ID", "offset": 0, "value": 701},
+    {"name": "L", "offset": 1, "value": 153},
+    {"name": "St", "offset": 3, "value": 1},
+    {"name": "W", "offset": 10, "value": -1250},
+    {"name": "A", "offset": 14, "value": 550},
+    {"name": "Hz", "offset": 17, "value": 50000},
+    {"name": "TotWhInj", "offset": 19, "value": 123456},
+    {"name": "TotWhAbs", "offset": 23, "value": 4567},
+    {"name": "A_SF", "offset": 113, "value": -2},
+    {"name": "Hz_SF", "offset": 115, "value": -3},
+    {"name": "W_SF", "offset": 116, "value": -1},
+    {"name": "TotWh_SF", "offset": 120, "value": 0}
+  ]
+}
