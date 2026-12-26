@@ -10,6 +10,8 @@
     "now_s": {"type": "integer", "minimum": 0},
     "resources": {
       "type": "array",
+      "maxItems": 1024,
+      "description": "Proposed contract: loaders reject more than 1024 top-level resources; config files are also capped at 1 MiB (1048576 bytes) before parsing.",
       "items": {
         "type": "object",
         "additionalProperties": false,
