@@ -4,6 +4,7 @@ import json
 import sys
 from pathlib import Path
 from goe_reference import load_goe_snapshot
+from homeassistant_reference import load_homeassistant_snapshot
 from hue_reference import load_hue_snapshot
 from idm_reference import load_idm_snapshot
 from reconcile import load_config, plan, _strict_object
@@ -52,11 +53,14 @@ IDM_TOOL = {"name": "idm_observations", "description": "Read one bounded IDM Nav
 ZEHNDER_TOOL = {"name": "zehnder_observations", "description": "Read one bounded Zehnder zone 1 CO2 synthetic telemetry projection.",
                 "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
                 "annotations": {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False}}
+HOME_ASSISTANT_TOOL = {"name": "homeassistant_observation", "description": "Read one bounded synthetic Home Assistant resource-status observation.",
+                       "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+                       "annotations": {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False}}
 
 
 def response(msg: dict, config: dict, hue: dict | None = None,
              goe: dict | None = None, idm: dict | None = None,
-             zehnder: dict | None = None) -> dict | None:
+             zehnder: dict | None = None, homeassistant: dict | None = None) -> dict | None:
     if type(msg) is not dict or msg.get("jsonrpc") != "2.0" or type(msg.get("method")) is not str:
         return {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "invalid request"}}
     if "id" not in msg:
@@ -80,7 +84,8 @@ def response(msg: dict, config: dict, hue: dict | None = None,
         result = {"tools": TOOLS + ([HUE_TOOL] if hue is not None else [])
                   + ([GOE_TOOL] if goe is not None else [])
                   + ([IDM_TOOL] if idm is not None else [])
-                  + ([ZEHNDER_TOOL] if zehnder is not None else [])}
+                  + ([ZEHNDER_TOOL] if zehnder is not None else [])
+                  + ([HOME_ASSISTANT_TOOL] if homeassistant is not None else [])}
     elif method == "tools/call":
         if type(params) is not dict or params.get("arguments", {}) != {}:
             return error(-32602, "arguments not accepted")
@@ -98,6 +103,8 @@ def response(msg: dict, config: dict, hue: dict | None = None,
             data = idm
         elif name == "zehnder_observations" and zehnder is not None:
             data = zehnder
+        elif name == "homeassistant_observation" and homeassistant is not None:
+            data = homeassistant
         else:
             return error(-32601, "tool unavailable")
         result = {"content": [{"type": "text", "text": json.dumps(data, sort_keys=True)}]}
@@ -115,6 +122,7 @@ def main():
     parser.add_argument("--goe-snapshot", type=Path, help="optional synthetic go-e local API v2 status object")
     parser.add_argument("--idm-snapshot", type=Path, help="optional synthetic IDM Navigator decoded-value snapshot")
     parser.add_argument("--zehnder-snapshot", type=Path, help="optional synthetic Zehnder zone 1 CO2 decoded-value snapshot")
+    parser.add_argument("--homeassistant-snapshot", type=Path, help="optional synthetic Home Assistant state observation snapshot")
     args = parser.parse_args()
     try:
         config = load_config(args.config)
@@ -122,6 +130,7 @@ def main():
         goe = load_goe_snapshot(args.goe_snapshot) if args.goe_snapshot is not None else None
         idm = load_idm_snapshot(args.idm_snapshot) if args.idm_snapshot is not None else None
         zehnder = load_zehnder_snapshot(args.zehnder_snapshot) if args.zehnder_snapshot is not None else None
+        homeassistant = load_homeassistant_snapshot(args.homeassistant_snapshot) if args.homeassistant_snapshot is not None else None
     except (OSError, ValueError, UnicodeError, AttributeError, KeyError, TypeError, RecursionError):
         parser.exit(2, "cave-smart-home: invalid or unreadable configuration\n")
     initialized = ready = False
@@ -146,11 +155,11 @@ def main():
                 elif method == "initialize" and initialized and "id" in msg:
                     reply = {"jsonrpc": "2.0", "id": msg["id"], "error": {"code": -32600, "message": "already initialized"}}
                 else:
-                    reply = response(msg, config, hue, goe, idm, zehnder)
+                    reply = response(msg, config, hue, goe, idm, zehnder, homeassistant)
                     if method == "initialize" and reply is not None and "result" in reply:
                         initialized = True
             else:
-                reply = response(msg, config, hue, goe, idm, zehnder)
+                reply = response(msg, config, hue, goe, idm, zehnder, homeassistant)
         except (ValueError, KeyError, TypeError, RecursionError):
             reply = {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "invalid input"}}
         if reply is not None:

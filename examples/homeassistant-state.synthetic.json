@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "synthetic": true,
+  "captured_s": 1798278400,
+  "as_of_s": 1798278405,
+  "ttl_s": 30,
+  "resource_id": "light.demo",
+  "state": {
+    "entity_id": "sensor.demo_resource_status",
+    "state": "on",
+    "attributes": {
+      "synthetic_fixture": true
+    },
+    "last_changed": "2026-12-26T08:00:00.000000+00:00",
+    "last_reported": "2026-12-26T09:46:39.000000+00:00",
+    "last_updated": "2026-12-26T09:46:39.000000+00:00",
+    "context": {
+      "id": "synthetic-context",
+      "parent_id": null,
+      "user_id": null
+    }
+  }
+}

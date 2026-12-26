@@ -146,3 +146,23 @@ freshness. The fixture is independent of planner inputs and cannot issue or
 trigger a reconciliation proposal. See
 [Zehnder adapter contract](docs/zehnder-adapter-contract.md) for source pins
 and evidence limits. Native ventilation controls remain authoritative.
+
+## Home Assistant observation research
+
+The optional Home Assistant decoder projects one explicitly bound synthetic
+entity state into an opaque existing-resource observation. It does not connect
+to Home Assistant, authenticate, discover entities, subscribe to events, infer
+device-domain semantics, or call actions. Start the fixture service with:
+
+```sh
+cave-smart-home-mcp --config examples/synthetic.json --homeassistant-snapshot examples/homeassistant-state.synthetic.json
+```
+
+With this flag the server also exposes `homeassistant_observation`. Freshness
+uses only the synthetic collection envelope; HA `last_changed`, `last_updated`,
+and `last_reported` never become collection time. Missing, unknown,
+unavailable, and stale observations suppress the value. The fixture is
+independent of planner inputs and cannot issue or trigger a reconciliation
+proposal. See [Home Assistant adapter contract](docs/homeassistant-adapter-contract.md)
+for official source semantics, bounds, and evidence limits. Cave remains
+standalone and HA/native controls remain authoritative.
