@@ -4,6 +4,8 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
+import stat
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +18,9 @@ REQUIRED = {
     "id", "domain", "owner", "desired", "observed", "observed_s",
     "ttl_s", "revision", "hold", "pending", "gates", "gates_s",
 }
+# Proposed external-input contract: reject before parsing, without echoing raw data.
+MAX_CONFIG_BYTES = 1024 * 1024
+MAX_RESOURCES = 1024
 
 
 def integer(value: Any) -> bool:
@@ -86,6 +91,8 @@ def plan(config: dict) -> list[dict]:
             or type(config["resources"]) is not list):
         raise ValueError("invalid fixture")
     resources = config["resources"]
+    if len(resources) > MAX_RESOURCES:
+        raise ValueError("configuration exceeds 1024-resource bound")
     counts: dict[str, int] = {}
     for r in resources:
         if type(r) is dict and valid_id(r.get("id")):
@@ -107,8 +114,30 @@ def _strict_object(pairs: list[tuple[str, Any]]) -> dict:
 
 
 def load_config(path: Path) -> dict:
-    """Load an operator-provided simulation snapshot; validate without echoing values."""
-    config = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_strict_object)
+    """Load an operator-provided simulation snapshot; validate without echoing values.
+
+    Enforces the proposed external-input contract before parsing: only regular
+    files are accepted (opened non-blocking so non-regular input fails instead
+    of hanging), the file is read as bytes with a single read of at most
+    MAX_CONFIG_BYTES + 1, and input over the byte bound is rejected from the
+    bytes actually read — never from size metadata — before UTF-8 decoding or
+    JSON parsing. The MAX_RESOURCES count bound is enforced by plan(), so file
+    and in-memory plans are checked identically. Both bounds raise ValueError
+    with a fixed, data-free message.
+    """
+    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ValueError("configuration is not a regular file")
+        stream = os.fdopen(fd, "rb")
+    except BaseException:
+        os.close(fd)
+        raise
+    with stream:
+        content = stream.read(MAX_CONFIG_BYTES + 1)
+    if len(content) > MAX_CONFIG_BYTES:
+        raise ValueError("configuration exceeds 1048576-byte size bound")
+    config = json.loads(content.decode("utf-8"), object_pairs_hook=_strict_object)
     decisions = plan(config)
     invalid = {
         "invalid-resource", "unknown-resource-kind", "duplicate-owner",
