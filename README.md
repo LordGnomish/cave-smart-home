@@ -86,14 +86,15 @@ proposal. Existing HA/native controls remain authoritative.
 
 ## go-e local-interface research
 
-The optional go-e local API v2 decoder reads a synthetic selective status
-snapshot for the documented Home+ WiFi interface and exact firmware tables
-59.4, 60.2, 60.3 and 60.4. It does not connect to a charger, authenticate,
-discover devices, infer vehicle state, or send commands. Start the read-only
-MCP fixture service with:
+The optional go-e local API v2 decoder reads synthetic selective status
+snapshots for the documented Home+ WiFi interface at firmware tables 59.4,
+60.2, 60.3 and 60.4, plus a narrowly documented Gemini/V4 fixture at 59.4
+only. It does not connect to a charger, authenticate, discover devices, infer
+vehicle state, or send commands. Start the read-only MCP fixture service with:
 
 ```sh
 cave-smart-home-mcp --config examples/synthetic.json --goe-snapshot examples/goe-status.synthetic.json
+cave-smart-home-mcp --config examples/synthetic.json --goe-snapshot examples/goe-status-gemini-v4.synthetic.json
 ```
 
 With this flag the server also exposes `goe_observations`. It normalizes only
@@ -102,5 +103,5 @@ units and per-observation quality, suppresses stale values, and exposes no
 mutation tools. The snapshot time is synthetic, not live telemetry. See
 [go-e adapter contract](docs/goe-adapter-contract.md) for the exact official
 source pin, firmware matrix, omitted ambiguous fields, and evidence limits.
-The fixture is independent of planner inputs and cannot issue or trigger a
+The fixtures are independent of planner inputs and cannot issue or trigger a
 reconciliation proposal. Native charger and energy controls remain authoritative.

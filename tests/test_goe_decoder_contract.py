@@ -16,6 +16,7 @@ from goe_reference import (
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / "examples/goe-status.synthetic.json"
+GEMINI_V4_FIXTURE = ROOT / "examples/goe-status-gemini-v4.synthetic.json"
 CONFIG = ROOT / "examples/synthetic.json"
 
 
@@ -239,6 +240,86 @@ class GoeDecoder(unittest.TestCase):
         self.assertEqual(self.decoded(reversed_snapshot), expected)
 
 
+class GoeGeminiV4Decoder(unittest.TestCase):
+    def setUp(self):
+        self.raw = json.loads(GEMINI_V4_FIXTURE.read_text())
+        self.response = self.raw["response"]
+
+    def test_gemini_v4_59_4_fixture_normalizes_only_documented_subset(self):
+        decoded = decode_snapshot(self.raw)
+        self.assertEqual(decoded["model"], "go-e Charger Gemini (V4)")
+        self.assertEqual(decoded["firmware"], "59.4")
+        self.assertEqual(decoded["variant"],
+                         {"nominal_power_kw": 22, "max_current_a": 32})
+        observations = decoded["observations"]
+        self.assertEqual(observations["total_energy"],
+                         {"quality": "available", "value": 654321, "unit": "Wh"})
+        self.assertEqual(observations["since_connection_energy"],
+                         {"quality": "available", "value": 789.25, "unit": "Wh"})
+        self.assertEqual(observations["grid_power"],
+                         {"quality": "available", "value": 800.0, "unit": "W"})
+        self.assertEqual(observations["pv_power"],
+                         {"quality": "available", "value": 0.0, "unit": "W"})
+        self.assertEqual(observations["battery_power"],
+                         {"quality": "unavailable", "value": None, "unit": "W"})
+        self.assertEqual(observations["cable_current_limit"],
+                         {"quality": "available", "value": 22, "unit": "A"})
+        self.assertEqual(observations["allowed_charge_current"],
+                         {"quality": "unavailable", "value": None, "unit": "A"})
+        self.assertEqual(observations["charge_permission"],
+                         {"quality": "available", "value": False})
+        self.assertEqual(observations["adapter_16a_used"],
+                         {"quality": "available", "value": True})
+        self.assertEqual(observations["charger_reported_car_state"],
+                         {"quality": "available", "value": "idle", "code": 1})
+
+    def test_gemini_v4_rejects_other_firmware_and_unverified_model_labels(self):
+        for firmware in ("59.3", "60.2", "60.3", "60.4", "latest"):
+            snapshot = copy.deepcopy(self.raw)
+            snapshot["response"]["fwv"] = firmware
+            with self.subTest(firmware=firmware), self.assertRaises(ValueError):
+                decode_snapshot(snapshot)
+        for model in ("go-eCharger_V4", "Gemini", "go-e Charger Gemini",
+                      "go-e Charger Gemini flex (V4)",
+                      "go-e Charger Gemini 2.0 (V5)", "go-eCharger_V5"):
+            snapshot = copy.deepcopy(self.raw)
+            snapshot["model"] = model
+            with self.subTest(model=model), self.assertRaises(ValueError):
+                decode_snapshot(snapshot)
+
+    def test_ocpp_model_value_does_not_define_local_typ_or_broaden_fields(self):
+        self.response.update({
+            "typ": "go-eCharger_V4",
+            "nrg": [230.0] * 16,
+            "err": 0,
+        })
+        decoded = decode_snapshot(self.raw)
+        self.assertEqual(decoded["model"], "go-e Charger Gemini (V4)")
+        encoded = json.dumps(decoded)
+        for key in ("typ", "nrg", "err", "go-eCharger_V4"):
+            self.assertNotIn(key, encoded)
+        self.assertNotIn("charger_total_power", decoded["observations"])
+        self.assertNotIn("charger_error", decoded["observations"])
+
+    def test_gemini_v4_retains_59_4_unknown_null_and_missing_semantics(self):
+        self.response["car"] = 6
+        self.assertEqual(decode_snapshot(self.raw)["observations"]
+                         ["charger_reported_car_state"],
+                         {"quality": "unknown", "value": None, "code": 6})
+        self.response["car"] = None
+        self.assertEqual(decode_snapshot(self.raw)["observations"]
+                         ["charger_reported_car_state"],
+                         {"quality": "unavailable", "value": None})
+        self.response.pop("car")
+        self.assertEqual(decode_snapshot(self.raw)["observations"]
+                         ["charger_reported_car_state"],
+                         {"quality": "missing", "value": None})
+        self.response.pop("cbl")
+        self.assertEqual(decode_snapshot(self.raw)["observations"]
+                         ["cable_current_limit"],
+                         {"quality": "missing", "value": None, "unit": "A"})
+
+
 class GoeFileAdmission(unittest.TestCase):
     def test_exact_file_bound_and_oversize(self):
         content = FIXTURE.read_bytes()
@@ -328,6 +409,19 @@ class GoeWire(unittest.TestCase):
         self.assertEqual(replies[2]["result"]["structuredContent"], load_goe_snapshot(FIXTURE))
         self.assertEqual(json.loads(replies[2]["result"]["content"][0]["text"]),
                          load_goe_snapshot(FIXTURE))
+        self.assertIn("error", replies[3])
+        self.assertIn("error", replies[4])
+
+    def test_gemini_v4_fixture_uses_same_read_only_tool(self):
+        replies = self.run_wire(["--goe-snapshot", str(GEMINI_V4_FIXTURE)])
+        tool = next(tool for tool in replies[1]["result"]["tools"]
+                    if tool["name"] == "goe_observations")
+        self.assertTrue(tool["annotations"]["readOnlyHint"])
+        self.assertFalse(tool["annotations"]["destructiveHint"])
+        data = replies[2]["result"]["structuredContent"]
+        self.assertEqual(data, load_goe_snapshot(GEMINI_V4_FIXTURE))
+        self.assertEqual(data["model"], "go-e Charger Gemini (V4)")
+        self.assertEqual(data["firmware"], "59.4")
         self.assertIn("error", replies[3])
         self.assertIn("error", replies[4])
 

@@ -12,7 +12,12 @@ MAX_FIXTURE_BYTES = 524_288
 MAX_RESPONSE_KEYS = 128
 MAX_SYNTHETIC_TIME_S = 2**63 - 1
 SUPPORTED_MODEL = "go-eCharger Home+"
+GEMINI_V4_MODEL = "go-e Charger Gemini (V4)"
 SUPPORTED_FIRMWARES = ("59.4", "60.2", "60.3", "60.4")
+MODEL_FIRMWARES = {
+    SUPPORTED_MODEL: SUPPORTED_FIRMWARES,
+    GEMINI_V4_MODEL: ("59.4",),
+}
 VARIANTS = {11: (11, 16), 22: (22, 32)}
 CAR_STATES = {
     0: "unknown_or_error",
@@ -124,7 +129,7 @@ def decode_snapshot(snapshot):
     require(raw["synthetic"] is True)
     require(type(raw["charger"]) is str
             and re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,62}", raw["charger"]))
-    require(raw["model"] == SUPPORTED_MODEL)
+    require(type(raw["model"]) is str and raw["model"] in MODEL_FIRMWARES)
     for key in ("captured_s", "as_of_s", "ttl_s"):
         integer(raw[key])
     require(raw["ttl_s"] > 0 and raw["captured_s"] <= raw["as_of_s"])
@@ -133,7 +138,7 @@ def decode_snapshot(snapshot):
     response = obj(raw["response"])
     require(len(response) <= MAX_RESPONSE_KEYS)
     firmware = response.get("fwv")
-    require(type(firmware) is str and firmware in SUPPORTED_FIRMWARES)
+    require(type(firmware) is str and firmware in MODEL_FIRMWARES[raw["model"]])
     variant = response.get("var")
     require(type(variant) is int and variant in VARIANTS)
 
@@ -182,7 +187,7 @@ def decode_snapshot(snapshot):
         "source": "go-e-local-api-v2-simulation",
         "synthetic": True,
         "charger": raw["charger"],
-        "model": SUPPORTED_MODEL,
+        "model": raw["model"],
         "firmware": firmware,
         "variant": {"nominal_power_kw": power_kw, "max_current_a": max_current_a},
         "captured_s": raw["captured_s"],
