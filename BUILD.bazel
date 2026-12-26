@@ -46,3 +46,10 @@ rattle_test(
     size = "small",
     crate = ":hue_observation",
 )
+
+rattle_binary(
+    name = "hue_shadow",
+    root = "src/hue_main.rt",
+    srcs = ["src/hue_main.rt"],
+    deps = [":hue_observation", "@rattle//library/std"],
+)
