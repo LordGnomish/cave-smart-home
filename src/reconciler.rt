@@ -7,7 +7,7 @@ pub fn may_propose(
     owned: bool, fresh: bool, hold: bool, safe: bool,
     drift: bool, outstanding: bool
 ) -> bool
-    ensures exact { result ≡ (owned && fresh && !hold && safe && drift && !outstanding) }
+    ensures exact { result ≡ (owned && fresh && not hold && safe && drift && not outstanding) }
 {
     return owned && fresh && !hold && safe && drift && !outstanding;
 }
