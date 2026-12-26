@@ -18,3 +18,83 @@ pub fn fresh_age(age_seconds: u32, ttl_seconds: u32) -> bool
 {
     return age_seconds < ttl_seconds;
 }
+
+#[test]
+fn common_all_true() {
+    assert!(may_propose(true, true, false, true, true, false));
+}
+
+#[test]
+fn common_neg_owned() {
+    assert!(!may_propose(false, true, false, true, true, false));
+}
+
+#[test]
+fn common_neg_fresh() {
+    assert!(!may_propose(true, false, false, true, true, false));
+}
+
+#[test]
+fn common_neg_hold() {
+    assert!(!may_propose(true, true, true, true, true, false));
+}
+
+#[test]
+fn common_neg_safe() {
+    assert!(!may_propose(true, true, false, false, true, false));
+}
+
+#[test]
+fn common_neg_drift() {
+    assert!(!may_propose(true, true, false, true, false, false));
+}
+
+#[test]
+fn common_neg_outstanding() {
+    assert!(!may_propose(true, true, false, true, true, true));
+}
+
+#[test]
+fn common_held_and_outstanding() {
+    assert!(!may_propose(true, true, true, true, true, true));
+}
+
+#[test]
+fn common_all_false() {
+    assert!(!may_propose(false, false, true, false, false, true));
+}
+
+#[test]
+fn common_age_zero() {
+    assert!(fresh_age(0, 300));
+}
+
+#[test]
+fn common_age_below_ttl() {
+    assert!(fresh_age(299, 300));
+}
+
+#[test]
+fn common_age_equal_ttl() {
+    assert!(!fresh_age(300, 300));
+}
+
+#[test]
+fn common_ttl_zero() {
+    assert!(!fresh_age(0, 0));
+}
+
+#[test]
+fn common_u32max_ttl_small_age() {
+    assert!(fresh_age(1, 4294967295));
+}
+
+#[test]
+fn common_u32max_age() {
+    assert!(!fresh_age(4294967295, 4294967295));
+}
+
+#[test]
+fn common_u32max_age_short_ttl() {
+    assert!(!fresh_age(4294967295, 1));
+}
