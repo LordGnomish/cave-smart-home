@@ -28,6 +28,13 @@ The example is not a default deployment config. Both entry points require
 an explicit, external JSON path. The [v1 JSON Schema](examples/config.schema.json)
 documents structural fields; the loader also checks unique IDs and
 controller ownership, and fails without echoing raw config values.
+As a proposed external-input contract, the loader accepts only regular files,
+reads at most 1048576 bytes + 1 in a single bounded binary read, and rejects
+config files over 1 MiB from the bytes actually read — before UTF-8 decode or
+JSON parse, without relying on file-size metadata (a file that grows past its
+reported size is still rejected). Plans with more than 1024 top-level
+resources are rejected by the same check for files and in-memory plans; all
+bounds fail deterministically with data-free errors.
 Private homelab-iac owns actual household configuration and passes it at
 deployment; this public product never imports homelab-iac or requires
 evcc-rattle to be installed. The current schema is a simulation snapshot
