@@ -63,8 +63,12 @@ The outer object has exactly:
   `as_of_s - captured_s < ttl_s`;
 - `resource_id`: an existing config-style resource identifier, explicitly
   bound by the fixture rather than inferred from the HA entity domain;
+- `expected_entity_id`: the explicitly configured HA entity identity expected
+  for this resource, using the same official syntax bound as a returned entity;
 - `state`: `null` for an absent observation, or one canonical state object
-  with exactly the seven official fields listed above.
+  with exactly the seven official fields listed above. A nonnull returned
+  `entity_id` must exactly equal `expected_entity_id`; any mismatch is rejected
+  rather than remapped by domain or name similarity.
 
 For a non-null state object:
 
@@ -87,6 +91,9 @@ nesting, malformed JSON, and nonregular files. Errors do not echo raw values.
 The read-only projection contains one `resource_status`:
 
 - `id`: the explicitly configured `resource_id`;
+- `expected_entity_id`: the configured entity expectation, always retained;
+- `source_entity_id`: the exactly matched returned entity identity, or JSON
+  `null` when the state object is absent and no returned provenance exists;
 - `observed`: the unchanged opaque HA state text only when quality is `fresh`;
   otherwise JSON `null`, meaning unknown;
 - `observed_s`: exactly outer `captured_s`;
@@ -98,8 +105,11 @@ validation; it never derives planner intent or a device-domain mapping.
 A normal state is fresh only inside the strict synthetic TTL boundary. A stale
 normal state has quality `stale` and unknown value. An absent state object or
 exact HA state `unknown`/`unavailable` has quality `unavailable` and unknown
-value, including when the collection envelope itself is fresh. Invalid shapes
-are rejected rather than converted into a plausible value.
+value, including when the collection envelope itself is fresh. Unknown,
+unavailable, and stale nonnull states retain `source_entity_id`; an absent
+state retains only `expected_entity_id` and has no returned-source claim.
+Invalid shapes and entity-identity mismatches are rejected rather than
+converted into a plausible value.
 
 `last_changed`, `last_updated`, and `last_reported` never become `observed_s`,
 never extend the TTL, and never make an old collection fresh. In particular,
@@ -112,8 +122,12 @@ collector and makes no live-freshness claim.
 
 When `--homeassistant-snapshot` is explicitly supplied, the existing synthetic
 MCP server adds only `homeassistant_observation`, with read-only,
-non-destructive, idempotent, closed-world annotations and no arguments. Without
-the option the tool is absent. No action or mutation method is added.
+non-destructive, idempotent, closed-world annotations and no arguments. During
+this optional startup path, `resource_id` must exactly match a resource in the
+already loaded synthetic planner config; nonexistent/foreign identifiers stop
+startup. This checks existence only and infers no owner or domain mapping.
+Without the option the tool is absent and no binding check occurs. No action
+or mutation method is added.
 
 ## Explicit non-goals
 

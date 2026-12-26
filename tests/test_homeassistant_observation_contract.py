@@ -15,7 +15,7 @@ from homeassistant_reference import (
     load_homeassistant_snapshot,
     project_snapshot,
 )
-from mcp_reference import HOME_ASSISTANT_TOOL, response
+from mcp_reference import HOME_ASSISTANT_TOOL, response, validate_homeassistant_resource
 from reconcile import load_fixture
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -47,6 +47,7 @@ def snapshot(value="on", **changes):
         "as_of_s": 1798278405,
         "ttl_s": 30,
         "resource_id": "light.demo",
+        "expected_entity_id": "sensor.demo_resource_status",
         "state": state(value),
     }
     result.update(changes)
@@ -72,6 +73,8 @@ class HomeAssistantDecoderTests(unittest.TestCase):
             "ttl_s": raw["ttl_s"],
             "resource_status": {
                 "id": "light.demo",
+                "expected_entity_id": "sensor.demo_resource_status",
+                "source_entity_id": "sensor.demo_resource_status",
                 "quality": "fresh",
                 "observed": "on",
                 "observed_s": raw["captured_s"],
@@ -84,28 +87,50 @@ class HomeAssistantDecoderTests(unittest.TestCase):
     def test_no_entity_domain_or_state_semantics_are_inferred(self):
         for value in ("opening", "0", "false", "", "Unknown", "UNAVAILABLE", "9" * 255):
             with self.subTest(value=value):
-                raw = snapshot(value, resource_id="window.explicit_binding")
+                raw = snapshot(value, resource_id="window.explicit_binding",
+                               expected_entity_id="sensor.unrelated_domain")
                 raw["state"]["entity_id"] = "sensor.unrelated_domain"
                 status = project_snapshot(raw)["resource_status"]
                 self.assertEqual(status["observed"], value)
                 self.assertEqual(status["id"], "window.explicit_binding")
+                self.assertEqual(status["expected_entity_id"], "sensor.unrelated_domain")
+                self.assertEqual(status["source_entity_id"], "sensor.unrelated_domain")
 
     def test_absent_state_is_unknown_even_when_collection_is_fresh(self):
         decoded = decode_snapshot(snapshot(state=None))
         self.assertEqual(decoded["resource_status"], {
-            "id": "light.demo", "quality": "missing", "observed": None,
+            "id": "light.demo",
+            "expected_entity_id": "sensor.demo_resource_status",
+            "source_entity_id": None,
+            "quality": "missing", "observed": None,
             "observed_s": 1798278400,
         })
         projected = project_snapshot(snapshot(state=None))["resource_status"]
         self.assertEqual(projected["quality"], "unavailable")
+        self.assertEqual(projected["expected_entity_id"], "sensor.demo_resource_status")
+        self.assertIsNone(projected["source_entity_id"])
         self.assertIsNone(projected["observed"])
+        with self.assertRaises(ValueError):
+            decode_snapshot(snapshot(state=None, expected_entity_id="invalid"))
 
     def test_ha_unknown_and_unavailable_never_project_current_values(self):
         for value in ("unknown", "unavailable"):
             with self.subTest(value=value):
                 status = project_snapshot(snapshot(value))["resource_status"]
                 self.assertEqual(status["quality"], "unavailable")
+                self.assertEqual(status["expected_entity_id"], "sensor.demo_resource_status")
+                self.assertEqual(status["source_entity_id"], "sensor.demo_resource_status")
                 self.assertIsNone(status["observed"])
+
+    def test_returned_entity_mismatch_is_rejected_without_identity_echo(self):
+        for returned in ("sensor.other_entity", "light.demo_resource_status"):
+            with self.subTest(returned=returned):
+                raw = snapshot()
+                raw["state"]["entity_id"] = returned
+                with self.assertRaises(ValueError) as caught:
+                    decode_snapshot(raw)
+                self.assertEqual(str(caught.exception), "invalid Home Assistant snapshot")
+                self.assertNotIn(returned, str(caught.exception))
 
     def test_strict_stale_boundary_suppresses_value(self):
         raw = snapshot()
@@ -117,7 +142,10 @@ class HomeAssistantDecoderTests(unittest.TestCase):
         self.assertEqual(decoded["resource_status"]["quality"], "stale")
         status = project_snapshot(raw)["resource_status"]
         self.assertEqual(status, {
-            "id": "light.demo", "quality": "stale", "observed": None,
+            "id": "light.demo",
+            "expected_entity_id": "sensor.demo_resource_status",
+            "source_entity_id": "sensor.demo_resource_status",
+            "quality": "stale", "observed": None,
             "observed_s": raw["captured_s"],
         })
 
@@ -202,7 +230,7 @@ class HomeAssistantDecoderTests(unittest.TestCase):
                     decode_snapshot(raw)
 
     def test_entity_id_boundaries_and_official_slug_form(self):
-        raw = snapshot()
+        raw = snapshot(expected_entity_id="d." + "a" * 253)
         raw["state"]["entity_id"] = "d." + "a" * 253
         self.assertEqual(project_snapshot(raw)["resource_status"]["quality"], "fresh")
         invalid = (
@@ -212,7 +240,7 @@ class HomeAssistantDecoderTests(unittest.TestCase):
         )
         for value in invalid:
             with self.subTest(value=value):
-                raw = snapshot()
+                raw = snapshot(expected_entity_id=value)
                 raw["state"]["entity_id"] = value
                 with self.assertRaises(ValueError):
                     decode_snapshot(raw)
@@ -249,6 +277,9 @@ class HomeAssistantDecoderTests(unittest.TestCase):
         cases.append(raw)
         raw = snapshot()
         del raw["ttl_s"]
+        cases.append(raw)
+        raw = snapshot()
+        del raw["expected_entity_id"]
         cases.append(raw)
         for index, raw in enumerate(cases):
             with self.subTest(index=index):
@@ -359,6 +390,35 @@ class HomeAssistantMcpTests(unittest.TestCase):
             "name": "call_service", "arguments": {},
         }), self.config, homeassistant=self.projected)
         self.assertEqual(action["error"], {"code": -32601, "message": "tool unavailable"})
+
+    def test_mcp_rejects_resource_missing_from_loaded_synthetic_config(self):
+        validate_homeassistant_resource(self.config, self.projected)
+        raw = snapshot(resource_id="sensor.foreign")
+        foreign = project_snapshot(raw)
+        with self.assertRaises(ValueError) as caught:
+            validate_homeassistant_resource(self.config, foreign)
+        self.assertEqual(str(caught.exception), "unknown Home Assistant resource binding")
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "foreign.json"
+            path.write_text(json.dumps(raw), encoding="utf-8")
+            completed = subprocess.run(
+                [sys.executable, "mcp_reference.py", "--config",
+                 str(ROOT / "examples" / "synthetic.json"),
+                 "--homeassistant-snapshot", str(path)],
+                cwd=ROOT, capture_output=True, text=True, timeout=10, check=False,
+            )
+        self.assertEqual(completed.returncode, 2)
+        self.assertNotIn("sensor.foreign", completed.stdout + completed.stderr)
+
+    def test_mcp_accepts_explicit_valid_cross_domain_binding(self):
+        raw = snapshot(resource_id="window.demo",
+                       expected_entity_id="sensor.unrelated_domain")
+        raw["state"]["entity_id"] = "sensor.unrelated_domain"
+        projected = project_snapshot(raw)
+        validate_homeassistant_resource(self.config, projected)
+        self.assertEqual(projected["resource_status"]["id"], "window.demo")
+        self.assertEqual(projected["resource_status"]["source_entity_id"],
+                         "sensor.unrelated_domain")
 
     def test_planner_preview_is_unchanged_by_optional_bridge(self):
         baseline = response(rpc("tools/call", {

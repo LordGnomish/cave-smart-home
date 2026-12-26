@@ -58,6 +58,13 @@ HOME_ASSISTANT_TOOL = {"name": "homeassistant_observation", "description": "Read
                        "annotations": {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False}}
 
 
+def validate_homeassistant_resource(config: dict, observation: dict) -> None:
+    """Require the optional observation's resource in the loaded synthetic config."""
+    resource_id = observation["resource_status"]["id"]
+    if all(resource["id"] != resource_id for resource in config["resources"]):
+        raise ValueError("unknown Home Assistant resource binding")
+
+
 def response(msg: dict, config: dict, hue: dict | None = None,
              goe: dict | None = None, idm: dict | None = None,
              zehnder: dict | None = None, homeassistant: dict | None = None) -> dict | None:
@@ -131,6 +138,8 @@ def main():
         idm = load_idm_snapshot(args.idm_snapshot) if args.idm_snapshot is not None else None
         zehnder = load_zehnder_snapshot(args.zehnder_snapshot) if args.zehnder_snapshot is not None else None
         homeassistant = load_homeassistant_snapshot(args.homeassistant_snapshot) if args.homeassistant_snapshot is not None else None
+        if homeassistant is not None:
+            validate_homeassistant_resource(config, homeassistant)
     except (OSError, ValueError, UnicodeError, AttributeError, KeyError, TypeError, RecursionError):
         parser.exit(2, "cave-smart-home: invalid or unreadable configuration\n")
     initialized = ready = False

@@ -2,7 +2,8 @@
 
 The input is one canonical state object as returned by REST GET /api/states/
 <entity_id> or WebSocket get_states, wrapped in Cave's explicit collection
-envelope. HA source timestamps are validated but never used as collection time.
+and expected-entity binding envelope. Returned entity identity must match the
+expectation exactly. HA source timestamps are never used as collection time.
 Entity domains, attributes, and state values have no device-specific meaning.
 """
 from __future__ import annotations
@@ -40,6 +41,11 @@ def _require(condition):
         raise ValueError("invalid Home Assistant snapshot")
 
 
+def _valid_entity_id(value):
+    return (type(value) is str and len(value) <= MAX_ENTITY_ID_CHARS
+            and _ENTITY_ID.fullmatch(value) is not None)
+
+
 def _valid_timestamp(value):
     if type(value) is not str or len(value) > MAX_TIMESTAMP_CHARS:
         return False
@@ -57,22 +63,26 @@ def _valid_timestamp(value):
 def decode_snapshot(snapshot):
     """Decode one opaque resource status with explicit collection freshness."""
     _require(type(snapshot) is dict)
-    _require(set(snapshot) == {*_ENVELOPE_KEYS, "resource_id", "state"})
+    _require(set(snapshot) == {*_ENVELOPE_KEYS, "resource_id", "expected_entity_id", "state"})
     envelope = {key: snapshot[key] for key in _ENVELOPE_KEYS}
     envelope["field"] = snapshot["state"]
     fresh = validated_freshness(envelope, _require)
     resource_id = snapshot["resource_id"]
     _require(type(resource_id) is str and valid_id(resource_id)
              and bool(resource_id.split(".", 1)[0]))
+    expected_entity_id = snapshot["expected_entity_id"]
+    _require(_valid_entity_id(expected_entity_id))
 
     state = snapshot["state"]
     if state is None:
         quality = "missing"
+        source_entity_id = None
     else:
         _require(type(state) is dict and set(state) == _STATE_KEYS)
         entity_id = state["entity_id"]
-        _require(type(entity_id) is str and len(entity_id) <= MAX_ENTITY_ID_CHARS
-                 and _ENTITY_ID.fullmatch(entity_id) is not None)
+        _require(_valid_entity_id(entity_id))
+        _require(entity_id == expected_entity_id)
+        source_entity_id = entity_id
         _require(type(state["attributes"]) is dict)
         _require(type(state["context"]) is dict)
         _require(all(_valid_timestamp(state[key])
@@ -92,6 +102,8 @@ def decode_snapshot(snapshot):
         "fresh": fresh,
         "resource_status": {
             "id": resource_id,
+            "expected_entity_id": expected_entity_id,
+            "source_entity_id": source_entity_id,
             "quality": quality,
             "observed": state["state"] if quality == "available" else None,
             "observed_s": snapshot["captured_s"],
@@ -119,6 +131,8 @@ def project_snapshot(snapshot):
         "ttl_s": snapshot["ttl_s"],
         "resource_status": {
             "id": status["id"],
+            "expected_entity_id": status["expected_entity_id"],
+            "source_entity_id": status["source_entity_id"],
             "quality": quality,
             "observed": status["observed"] if quality == "fresh" else None,
             "observed_s": status["observed_s"],

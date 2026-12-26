@@ -5,6 +5,7 @@
   "as_of_s": 1798278405,
   "ttl_s": 30,
   "resource_id": "light.demo",
+  "expected_entity_id": "sensor.demo_resource_status",
   "state": {
     "entity_id": "sensor.demo_resource_status",
     "state": "on",

@@ -150,9 +150,12 @@ and evidence limits. Native ventilation controls remain authoritative.
 ## Home Assistant observation research
 
 The optional Home Assistant decoder projects one explicitly bound synthetic
-entity state into an opaque existing-resource observation. It does not connect
-to Home Assistant, authenticate, discover entities, subscribe to events, infer
-device-domain semantics, or call actions. Start the fixture service with:
+entity state into an opaque existing-resource observation. The configured
+`expected_entity_id` must exactly match any returned entity, provenance is
+preserved, and optional MCP startup requires the resource in its loaded
+synthetic config. It does not connect to Home Assistant, authenticate, discover
+entities, subscribe to events, infer device-domain semantics, or call actions.
+Start the fixture service with:
 
 ```sh
 cave-smart-home-mcp --config examples/synthetic.json --homeassistant-snapshot examples/homeassistant-state.synthetic.json
