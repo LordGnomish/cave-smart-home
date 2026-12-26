@@ -21,6 +21,7 @@ REQUIRED = {
 # Proposed external-input contract: reject before parsing, without echoing raw data.
 MAX_CONFIG_BYTES = 1024 * 1024
 MAX_RESOURCES = 1024
+MAX_NESTING = 64
 
 
 def integer(value: Any) -> bool:
@@ -117,6 +118,37 @@ def _reject_constant(_: str) -> None:
     raise ValueError("invalid nonfinite JSON number")
 
 
+def _check_nesting(content: bytes) -> None:
+    """Linear pre-decode admission bound: at most MAX_NESTING container levels.
+
+    Scans raw bytes once, tracking string state so braces and brackets inside
+    JSON strings (including escaped quotes and backslashes) never count. This
+    is an admission bound, not a syntax parser: unbalanced or malformed input
+    that fits the bound is left to json.loads. Deterministic on every
+    interpreter, independent of the decoder's recursion guard. Raises
+    ValueError with a fixed, data-free message on excess depth.
+    """
+    depth = 0
+    in_string = False
+    escaped = False
+    for byte in content:
+        if in_string:
+            if escaped:
+                escaped = False
+            elif byte == 0x5C:  # backslash
+                escaped = True
+            elif byte == 0x22:  # quote
+                in_string = False
+        elif byte == 0x22:
+            in_string = True
+        elif byte == 0x7B or byte == 0x5B:  # { or [
+            depth += 1
+            if depth > MAX_NESTING:
+                raise ValueError("configuration exceeds nesting bound")
+        elif byte == 0x7D or byte == 0x5D:  # } or ]
+            depth -= 1
+
+
 def load_config(path: Path) -> dict:
     """Load an operator-provided simulation snapshot; validate without echoing values.
 
@@ -128,10 +160,12 @@ def load_config(path: Path) -> dict:
     JSON parsing. The MAX_RESOURCES count bound is enforced by plan(), so file
     and in-memory plans are checked identically. Both bounds raise ValueError
     with a fixed, data-free message. Non-finite numeric constants are rejected
-    at parse time via parse_constant, and nesting deep enough to overflow the
-    decoder's recursion guard is converted to a fixed, data-free ValueError,
-    so both failure modes surface as deterministic redacted rejections at
-    every entry point (CLI and MCP startup alike).
+    at parse time via parse_constant. A separate linear pre-decode scan
+    (_check_nesting) enforces a documented bound of at most MAX_NESTING (64)
+    JSON container levels, ignoring string contents, so deeply nested input is
+    rejected deterministically on every interpreter — before UTF-8 decoding or
+    JSON parsing — with a fixed, data-free message at every entry point (CLI
+    and MCP startup alike).
     """
     fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
     try:
@@ -145,11 +179,9 @@ def load_config(path: Path) -> dict:
         content = stream.read(MAX_CONFIG_BYTES + 1)
     if len(content) > MAX_CONFIG_BYTES:
         raise ValueError("configuration exceeds 1048576-byte size bound")
-    try:
-        config = json.loads(content.decode("utf-8"), object_pairs_hook=_strict_object,
-                            parse_constant=_reject_constant)
-    except RecursionError:
-        raise ValueError("configuration exceeds nesting bound") from None
+    _check_nesting(content)
+    config = json.loads(content.decode("utf-8"), object_pairs_hook=_strict_object,
+                        parse_constant=_reject_constant)
     decisions = plan(config)
     invalid = {
         "invalid-resource", "unknown-resource-kind", "duplicate-owner",
