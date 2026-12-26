@@ -36,6 +36,47 @@ def snapshot(value=450, **metadata):
     }
 
 
+def filter_days(value=30, **metadata):
+    result = {
+        "gateway": "ComfoConnect PRO",
+        "device_family": "ComfoAirQ/Flex",
+        "table": "input registers",
+        "address": 0x001A,
+        "name": "Filter days remaining",
+        "access": "R",
+        "type": "ushort",
+        "unit": "days",
+        "note": "warning",
+        "value": value,
+    }
+    result.update(metadata)
+    return result
+
+
+def filter_dirty(value=False, **metadata):
+    result = {
+        "gateway": "ComfoConnect PRO",
+        "device_family": "ComfoAirQ/Flex",
+        "table": "discrete inputs",
+        "address": 0x0004,
+        "name": "Filter dirty",
+        "access": "R",
+        "type": "bool",
+        "unit": None,
+        "note": "alarm",
+        "value": value,
+    }
+    result.update(metadata)
+    return result
+
+
+def maintenance_snapshot():
+    raw = snapshot()
+    raw["filter_days_remaining"] = filter_days()
+    raw["filter_dirty"] = filter_dirty()
+    return raw
+
+
 class ZehnderDecoderContractTests(unittest.TestCase):
     def test_available_exact_model_field_type_unit_access_and_revision(self):
         raw = snapshot()
@@ -161,6 +202,173 @@ class ZehnderDecoderContractTests(unittest.TestCase):
                     decode_snapshot(copy.deepcopy(raw))
         with self.assertRaises(ValueError):
             decode_snapshot([])
+
+
+class ZehnderFilterMaintenanceTests(unittest.TestCase):
+    def test_exact_documented_fields_and_co2_are_independent(self):
+        raw = maintenance_snapshot()
+        original = copy.deepcopy(raw)
+        decoded = decode_snapshot(raw)
+        self.assertEqual(raw, original)
+        self.assertEqual(decoded["observation"]["value"], 450)
+        self.assertEqual(decoded["filter_days_remaining"], {
+            "quality": "available",
+            "value": 30,
+            "gateway": "ComfoConnect PRO",
+            "device_family": "ComfoAirQ/Flex",
+            "table": "input registers",
+            "address": 0x001A,
+            "name": "Filter days remaining",
+            "access": "R",
+            "type": "ushort",
+            "unit": "days",
+            "note": "warning",
+        })
+        self.assertEqual(decoded["filter_dirty"], {
+            "quality": "available",
+            "value": False,
+            "gateway": "ComfoConnect PRO",
+            "device_family": "ComfoAirQ/Flex",
+            "table": "discrete inputs",
+            "address": 0x0004,
+            "name": "Filter dirty",
+            "access": "R",
+            "type": "bool",
+            "unit": None,
+            "note": "alarm",
+        })
+        self.assertIs(decoded["filter_dirty"]["value"], False)
+
+    def test_optional_absence_and_missing_values_are_explicit(self):
+        for key in ("filter_days_remaining", "filter_dirty"):
+            for variant in ("absent", "null", "no_value"):
+                raw = maintenance_snapshot()
+                if variant == "absent":
+                    del raw[key]
+                elif variant == "null":
+                    raw[key] = None
+                else:
+                    del raw[key]["value"]
+                observation = decode_snapshot(raw)[key]
+                with self.subTest(key=key, variant=variant):
+                    self.assertEqual(observation["quality"], "missing")
+                    self.assertIsNone(observation["value"])
+                    self.assertNotEqual(observation["value"], 0)
+                    self.assertNotEqual(observation["value"], False)
+
+    def test_strict_filter_representations_without_range_or_sentinel_guesses(self):
+        for value in (0, 30, 65535):
+            raw = maintenance_snapshot()
+            raw["filter_days_remaining"]["value"] = value
+            observation = decode_snapshot(raw)["filter_days_remaining"]
+            with self.subTest(days=value):
+                self.assertEqual(observation["quality"], "available")
+                self.assertEqual(observation["value"], value)
+        for value in (-1, 65536, 10**10000, -(10**10000)):
+            raw = maintenance_snapshot()
+            raw["filter_days_remaining"]["value"] = value
+            observation = decode_snapshot(raw)["filter_days_remaining"]
+            with self.subTest(invalid_days=value):
+                self.assertEqual(observation["quality"], "invalid")
+                self.assertIsNone(observation["value"])
+        for value in (30.0, True, "30", None, [], {}):
+            raw = maintenance_snapshot()
+            raw["filter_days_remaining"]["value"] = value
+            observation = decode_snapshot(raw)["filter_days_remaining"]
+            with self.subTest(unsupported_days=value):
+                self.assertEqual(observation["quality"], "unsupported")
+                self.assertIsNone(observation["value"])
+        for value in (False, True):
+            raw = maintenance_snapshot()
+            raw["filter_dirty"]["value"] = value
+            observation = decode_snapshot(raw)["filter_dirty"]
+            with self.subTest(flag=value):
+                self.assertEqual(observation["quality"], "available")
+                self.assertIs(observation["value"], value)
+        for value in (0, 1, 0.0, 1.0, "false", None, [], {}):
+            raw = maintenance_snapshot()
+            raw["filter_dirty"]["value"] = value
+            observation = decode_snapshot(raw)["filter_dirty"]
+            with self.subTest(unsupported_flag=value):
+                self.assertEqual(observation["quality"], "unsupported")
+                self.assertIsNone(observation["value"])
+
+    def test_no_expiry_warning_or_dirt_inference_between_fields(self):
+        raw = maintenance_snapshot()
+        raw["filter_days_remaining"]["value"] = 0
+        raw["filter_dirty"]["value"] = False
+        decoded = decode_snapshot(raw)
+        self.assertEqual(decoded["filter_days_remaining"]["value"], 0)
+        self.assertIs(decoded["filter_dirty"]["value"], False)
+        raw["filter_days_remaining"]["value"] = 65535
+        raw["filter_dirty"]["value"] = True
+        decoded = decode_snapshot(raw)
+        self.assertEqual(decoded["filter_days_remaining"]["value"], 65535)
+        self.assertIs(decoded["filter_dirty"]["value"], True)
+
+    def test_filter_stale_boundary_and_nonfresh_value_suppression(self):
+        raw = maintenance_snapshot()
+        raw["as_of_s"] = 109
+        decoded = decode_snapshot(raw)
+        self.assertEqual(decoded["filter_days_remaining"]["quality"], "available")
+        self.assertEqual(decoded["filter_dirty"]["quality"], "available")
+        raw["as_of_s"] = 110
+        decoded = decode_snapshot(raw)
+        for key in ("filter_days_remaining", "filter_dirty"):
+            with self.subTest(key=key):
+                self.assertEqual(decoded[key]["quality"], "stale")
+                self.assertIsNone(decoded[key]["value"])
+        raw["filter_days_remaining"]["value"] = -1
+        raw["filter_dirty"]["value"] = 0
+        decoded = decode_snapshot(raw)
+        self.assertEqual(decoded["filter_days_remaining"]["quality"], "invalid")
+        self.assertEqual(decoded["filter_dirty"]["quality"], "unsupported")
+
+    def test_filter_metadata_mismatch_never_remaps_fields(self):
+        cases = (
+            ("filter_days_remaining", {"address": 0x0004}),
+            ("filter_days_remaining", {"address": 26.0}),
+            ("filter_days_remaining", {"table": "discrete inputs"}),
+            ("filter_days_remaining", {"type": "bool"}),
+            ("filter_days_remaining", {"unit": None}),
+            ("filter_days_remaining", {"note": "alarm"}),
+            ("filter_dirty", {"address": 0x001A}),
+            ("filter_dirty", {"address": True}),
+            ("filter_dirty", {"table": "input registers"}),
+            ("filter_dirty", {"type": "ushort"}),
+            ("filter_dirty", {"unit": "days"}),
+            ("filter_dirty", {"name": "Filter days remaining"}),
+            ("filter_dirty", {"note": "warning"}),
+        )
+        for key, metadata in cases:
+            raw = maintenance_snapshot()
+            raw[key].update(metadata)
+            observation = decode_snapshot(raw)[key]
+            with self.subTest(key=key, metadata=metadata):
+                self.assertEqual(observation["quality"], "unsupported")
+                self.assertIsNone(observation["value"])
+                self.assertEqual(observation["address"],
+                                 0x001A if key == "filter_days_remaining" else 0x0004)
+                self.assertEqual(observation["note"],
+                                 "warning" if key == "filter_days_remaining" else "alarm")
+
+    def test_filter_envelope_and_field_shape_fail_closed(self):
+        for key in ("filter_days_remaining", "filter_dirty"):
+            for variant in ("list", "missing_metadata", "extra_key"):
+                raw = maintenance_snapshot()
+                if variant == "list":
+                    raw[key] = []
+                elif variant == "missing_metadata":
+                    del raw[key]["unit"]
+                else:
+                    raw[key]["scaling"] = 1
+                with self.subTest(key=key, variant=variant):
+                    with self.assertRaisesRegex(ValueError, "^invalid Zehnder snapshot$"):
+                        decode_snapshot(raw)
+        raw = maintenance_snapshot()
+        raw["filter_warning"] = True
+        with self.assertRaisesRegex(ValueError, "^invalid Zehnder snapshot$"):
+            decode_snapshot(raw)
 
 
 if __name__ == "__main__":

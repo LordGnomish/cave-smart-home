@@ -1,7 +1,7 @@
 """Synthetic Zehnder ComfoAirQ/Flex decoded-value contract; no device or wire I/O.
 
-Only the official ComfoConnect PRO CO2 sensor zone 1 input register is accepted.
-The decoder handles an already decoded unsigned integer, never Modbus bytes.
+Only official ComfoConnect PRO CO2 and filter-maintenance fields are accepted.
+The decoder handles already decoded integers/booleans, never Modbus bytes.
 Freshness is a synthetic caller-supplied TTL, not a Zehnder firmware contract.
 """
 from __future__ import annotations
@@ -35,6 +35,29 @@ _EXPECTED_METADATA = {
     "type": FIELD_TYPE,
     "unit": FIELD_UNIT,
 }
+_FILTER_FIELDS = ("filter_days_remaining", "filter_dirty")
+_FILTER_DAYS_METADATA = {
+    "gateway": GATEWAY,
+    "device_family": DEVICE_FAMILY,
+    "table": "input registers",
+    "address": 0x001A,
+    "name": "Filter days remaining",
+    "access": "R",
+    "type": "ushort",
+    "unit": "days",
+    "note": "warning",
+}
+_FILTER_DIRTY_METADATA = {
+    "gateway": GATEWAY,
+    "device_family": DEVICE_FAMILY,
+    "table": "discrete inputs",
+    "address": 0x0004,
+    "name": "Filter dirty",
+    "access": "R",
+    "type": "bool",
+    "unit": None,
+    "note": "alarm",
+}
 
 
 def _require(condition):
@@ -42,8 +65,8 @@ def _require(condition):
         raise ValueError("invalid Zehnder snapshot")
 
 
-def _metadata_supported(field):
-    for key, expected in _EXPECTED_METADATA.items():
+def _metadata_supported(field, expected_metadata=_EXPECTED_METADATA):
+    for key, expected in expected_metadata.items():
         value = field[key]
         if type(value) is not type(expected) or value != expected:
             return False
@@ -65,9 +88,43 @@ def _observation(quality, fresh, value=None):
     }
 
 
+def _maintenance_observation(metadata, quality, fresh, value=None):
+    result = {
+        "quality": "stale" if quality == "available" and not fresh else quality,
+        "value": value if quality == "available" and fresh else None,
+    }
+    result.update(metadata)
+    return result
+
+
+def _decode_maintenance(field, fresh, metadata, is_flag=False):
+    if field is None:
+        return _maintenance_observation(metadata, "missing", fresh)
+    _require(type(field) is dict)
+    metadata_keys = set(metadata)
+    _require(metadata_keys <= set(field) and set(field) <= metadata_keys | {"value"})
+    if not _metadata_supported(field, metadata):
+        return _maintenance_observation(metadata, "unsupported", fresh)
+    if "value" not in field:
+        return _maintenance_observation(metadata, "missing", fresh)
+    value = field["value"]
+    if is_flag:
+        if type(value) is not bool:
+            return _maintenance_observation(metadata, "unsupported", fresh)
+    elif type(value) is not int:
+        return _maintenance_observation(metadata, "unsupported", fresh)
+    elif not 0 <= value <= MAX_VALUE:
+        return _maintenance_observation(metadata, "invalid", fresh)
+    return _maintenance_observation(metadata, "available", fresh, value)
+
+
 def decode_snapshot(snapshot):
-    """Decode one bounded structured CO2 value with explicit quality and unit."""
-    fresh = validated_freshness(snapshot, _require)
+    """Decode bounded structured CO2 and optional filter-maintenance values."""
+    core = snapshot
+    if type(snapshot) is dict:
+        core = {key: value for key, value in snapshot.items()
+                if key not in _FILTER_FIELDS}
+    fresh = validated_freshness(core, _require)
 
     field = snapshot["field"]
     if field is None:
@@ -88,7 +145,7 @@ def decode_snapshot(snapshot):
                 observation = _observation("invalid", fresh)
             else:
                 observation = _observation("available", fresh, value)
-    return {
+    result = {
         "schema_version": SCHEMA_VERSION,
         "synthetic": True,
         "source_revision": SOURCE_REVISION,
@@ -96,10 +153,32 @@ def decode_snapshot(snapshot):
         "fresh": fresh,
         "observation": observation,
     }
+    result["filter_days_remaining"] = _decode_maintenance(
+        snapshot.get("filter_days_remaining"), fresh, _FILTER_DAYS_METADATA)
+    result["filter_dirty"] = _decode_maintenance(
+        snapshot.get("filter_dirty"), fresh, _FILTER_DIRTY_METADATA, is_flag=True)
+    return result
+
+
+def _project_maintenance(observation):
+    source_quality = observation["quality"]
+    if source_quality == "available":
+        quality = "fresh"
+    elif source_quality in ("stale", "unsupported"):
+        quality = source_quality
+    else:
+        quality = "unavailable"
+    result = {
+        "quality": quality,
+        "value": observation["value"] if quality == "fresh" else None,
+    }
+    result.update({key: value for key, value in observation.items()
+                   if key not in {"quality", "value"}})
+    return result
 
 
 def project_snapshot(snapshot):
-    """Project one decoded zone 1 CO2 observation for read-only MCP."""
+    """Project decoded CO2 and optional filter observations for read-only MCP."""
     decoded = decode_snapshot(snapshot)
     observation = decoded["observation"]
     source_quality = observation["quality"]
@@ -109,7 +188,7 @@ def project_snapshot(snapshot):
         quality = source_quality
     else:
         quality = "unavailable"
-    return {
+    result = {
         "schema_version": SCHEMA_VERSION,
         "source": "zehnder-comfoairq-co2-zone1-simulation",
         "synthetic": True,
@@ -131,6 +210,9 @@ def project_snapshot(snapshot):
             "unit": FIELD_UNIT,
         },
     }
+    for key in _FILTER_FIELDS:
+        result[key] = _project_maintenance(decoded[key])
+    return result
 
 
 def load_zehnder_snapshot(path: Path):
