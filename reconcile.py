@@ -149,8 +149,8 @@ def _check_nesting(content: bytes) -> None:
             depth -= 1
 
 
-def _read_json_file(path: Path, max_bytes: int):
-    """Read regular-file JSON with bounded bytes and pre-decode nesting checks."""
+def _read_json_file(path: Path, max_bytes: int, decode_bytes=None):
+    """Read bounded regular-file JSON, with optional established byte decoding."""
     fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
     try:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
@@ -164,7 +164,8 @@ def _read_json_file(path: Path, max_bytes: int):
     if len(content) > max_bytes:
         raise ValueError(f"configuration exceeds {max_bytes}-byte size bound")
     _check_nesting(content)
-    return json.loads(content.decode("utf-8"), object_pairs_hook=_strict_object,
+    content = content.decode("utf-8") if decode_bytes is None else decode_bytes(content)
+    return json.loads(content, object_pairs_hook=_strict_object,
                       parse_constant=_reject_constant)
 
 

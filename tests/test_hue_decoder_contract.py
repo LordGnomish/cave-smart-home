@@ -7,11 +7,14 @@ surfaces as a false ("off") state. Production code is unchanged.
 """
 import copy
 import json
+import os
 from pathlib import Path
 import tempfile
+import threading
 import unittest
+from unittest import mock
 
-from hue_reference import MAX_RESOURCES, decode_snapshot, load_hue_snapshot
+from hue_reference import MAX_FIXTURE_BYTES, MAX_RESOURCES, decode_snapshot, load_hue_snapshot
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / "examples/hue-snapshot.synthetic.json"
@@ -43,7 +46,7 @@ class DecoderCase(unittest.TestCase):
         light = self.entity(self.decoded(snapshot), "000002")
         self.assertEqual(light["capabilities"], ["on"])
         self.assertEqual(light["state"], {"on": True})
-        self.assertNotIn("brightness_percent", light["state"])
+        self.assertNotIn("brightness_percent", json.dumps(light))
 
     def test_missing_required_fields_rejected(self):
         def missing_light_on(e):
@@ -293,6 +296,74 @@ class DecoderCase(unittest.TestCase):
             path.write_bytes(b" " * (512 * 1024 + 1))
             with self.assertRaises(ValueError):
                 load_hue_snapshot(path)
+
+
+class HueFileAdmission(unittest.TestCase):
+    def test_regular_file_exact_bound_and_supported_encodings(self):
+        content = FIXTURE.read_bytes()
+        text = FIXTURE.read_text()
+        expected = load_hue_snapshot(FIXTURE)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "snapshot.json"
+            path.write_bytes(content + b" " * (MAX_FIXTURE_BYTES - len(content)))
+            self.assertEqual(path.stat().st_size, MAX_FIXTURE_BYTES)
+            self.assertEqual(load_hue_snapshot(path), expected)
+            for encoding in ("utf-8", "utf-8-sig", "utf-16", "utf-16-le",
+                             "utf-16-be", "utf-32", "utf-32-le", "utf-32-be"):
+                with self.subTest(encoding=encoding):
+                    path.write_bytes(text.encode(encoding))
+                    self.assertEqual(load_hue_snapshot(path), expected)
+
+    def test_nonregular_input_rejected_without_blocking_read(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fifo = Path(tmp) / "snapshot.fifo"
+            os.mkfifo(fifo)
+            outcome = []
+
+            def call():
+                try:
+                    load_hue_snapshot(fifo)
+                except ValueError as error:
+                    outcome.append(error)
+
+            thread = threading.Thread(target=call, daemon=True)
+            thread.start()
+            thread.join(5)
+            self.assertFalse(thread.is_alive(), "Hue admission blocked on FIFO")
+        self.assertEqual(len(outcome), 1)
+        self.assertEqual(str(outcome[0]), "invalid Hue snapshot")
+
+    def test_oversize_input_rejected_before_json_without_raw_echo(self):
+        content = FIXTURE.read_bytes() + b'"DO-NOT-EXPOSE"'
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "oversize.json"
+            path.write_bytes(content + b" " * (MAX_FIXTURE_BYTES - len(content) + 1))
+            self.assertEqual(path.stat().st_size, MAX_FIXTURE_BYTES + 1)
+            with mock.patch("reconcile.json.loads",
+                            side_effect=AssertionError("JSON parser called")):
+                with self.assertRaisesRegex(ValueError, "^invalid Hue snapshot$") \
+                        as caught:
+                    load_hue_snapshot(path)
+            self.assertNotIn("DO-NOT-EXPOSE", str(caught.exception))
+
+    def test_deep_input_rejected_before_json_without_raw_echo(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "deep.json"
+            path.write_bytes(b"[" * 65 + b'"DO-NOT-EXPOSE"' + b"]" * 65)
+            with mock.patch("reconcile.json.loads",
+                            side_effect=AssertionError("JSON parser called")):
+                with self.assertRaisesRegex(ValueError, "^invalid Hue snapshot$") \
+                        as caught:
+                    load_hue_snapshot(path)
+            self.assertNotIn("DO-NOT-EXPOSE", str(caught.exception))
+
+    def test_malformed_input_error_unchanged_without_raw_echo(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "malformed.json"
+            path.write_bytes(b'{"response": "DO-NOT-EXPOSE"')
+            with self.assertRaises(json.JSONDecodeError) as caught:
+                load_hue_snapshot(path)
+            self.assertNotIn("DO-NOT-EXPOSE", str(caught.exception))
 
 
 if __name__ == "__main__":
