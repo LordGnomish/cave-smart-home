@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "synthetic": true,
+  "captured_s": 100,
+  "as_of_s": 105,
+  "ttl_s": 10,
+  "field": {
+    "address": 4122,
+    "type": "FLOAT",
+    "access": "RO",
+    "unit": "kW",
+    "value": "3.2500"
+  }
+}
