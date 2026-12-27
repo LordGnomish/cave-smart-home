@@ -119,3 +119,15 @@ rattle_binary(
     srcs = ["src/zehnder_loopback.rt"],
     deps = [":zehnder_envelope", "@rattle//library/std"],
 )
+
+rattle_library(
+    name = "snapshot_gate",
+    root = "src/snapshot_gate.rt",
+    srcs = ["src/snapshot_gate.rt"],
+    deps = ["@rattle//library/std"],
+)
+rattle_test(
+    name = "snapshot_gate_test",
+    size = "small",
+    crate = ":snapshot_gate",
+)

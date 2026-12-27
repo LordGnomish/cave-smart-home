@@ -1,0 +1,562 @@
+{
+  "schema": "coherent-snapshot-v1",
+  "scope": "pure per-loop admission, candidate revision only, external identity/cursor CAS",
+  "baseline": {
+    "context": "SnapshotContext {loop_id:1,registry:2,config:3,clock:4,now:1000,revision:5,request_revision:5,skew:20,verified:true,checkpoint:true,count:2,obs_count:2}",
+    "channels": [
+      "SnapshotSpec {channel:1,source:10,device:21,profile:30,epoch:40,last_seq:80,ttl:100}",
+      "SnapshotSpec {channel:2,source:10,device:22,profile:30,epoch:40,last_seq:90,ttl:100}"
+    ],
+    "observations": [
+      "SnapshotObs {channel:1,source:10,device:21,profile:30,epoch:40,seq:81,loop_id:1,registry:2,config:3,clock:4,captured:990,quality:0,verified:true}",
+      "SnapshotObs {channel:2,source:10,device:22,profile:30,epoch:40,seq:91,loop_id:1,registry:2,config:3,clock:4,captured:985,quality:0,verified:true}"
+    ]
+  },
+  "cases": [
+    {
+      "name": "baseline",
+      "mutations": [],
+      "expected": {
+        "code": 0,
+        "next_revision": 6
+      }
+    },
+    {
+      "name": "unverified_context",
+      "mutations": [
+        "c.verified=false"
+      ],
+      "expected": {
+        "code": 4,
+        "next_revision": 0
+      }
+    },
+    {
+      "name": "lost_checkpoint",
+      "mutations": [
+        "c.checkpoint=false"
+      ],
+      "expected": {
+        "code": 4,
+        "next_revision": 0
+      }
+    },
+    {
+      "name": "loop_zero",
+      "mutations": [
+        "c.loop_id=0"
+      ],
+      "expected": {
+        "code": 2,
+        "next_revision": 0
+      }
+    },
+    {
+      "name": "registry_zero",
+      "mutations": [
+        "c.registry=0"
+      ],
+      "expected": {
+        "code": 2,
+        "next_revision": 0
+      }
+    },
+    {
+      "name": "config_zero",
+      "mutations": [
+        "c.config=0"
+      ],
+      "expected": {
+        "code": 2,
+        "next_revision": 0
+      }
+    },
+    {
+      "name": "clock_zero",
+      "mutations": [
+        "c.clock=0"
+      ],
+      "expected": {
+        "code": 2,
+        "next_revision": 0
+      }
+    },
+    {
+      "name": "revision_mismatch",
+      "mutations": [
+        "c.request_revision=4"
+      ],
+      "expected": {
+        "code": 10,
+        "next_revision": 0
+      }
+    },
+    {
+      "name": "revision_exhausted",
+      "mutations": [
+        "c.revision=18446744073709551615",
+        "c.request_revision=18446744073709551615"
+      ],
+      "expected": {
+        "code": 10,
+        "next_revision": 0
+      }
+    },
+    {
+      "name": "zero_required",
+      "mutations": [
+        "c.count=0",
+        "c.obs_count=0"
+      ],
+      "expected": {
+        "code": 2,
+        "next_revision": 0
+      }
+    },
+    {
+      "name": "too_many",
+      "mutations": [
+        "c.count=17",
+        "c.obs_count=17"
+      ],
+      "expected": {
+        "code": 2,
+        "next_revision": 0
+      }
+    },
+    {
+      "name": "missing",
+      "mutations": [
+        "c.obs_count=1"
+      ],
+      "expected": {
+        "code": 3,
+        "next_revision": 0
+      }
+    },
+    {
+      "name": "extra",
+      "mutations": [
+        "c.obs_count=3"
+      ],
+      "expected": {
+        "code": 3,
+        "next_revision": 0
+      }
+    },
+    {
+      "name": "duplicate_spec",
+      "mutations": [
+        "s[1].channel=1"
+      ],
+      "expected": {
+        "code": 2,
+        "next_revision": 0
+      }
+    },
+    {
+      "name": "out_of_order_spec",
+      "mutations": [
+        "s[0].channel=3"
+      ],
+      "expected": {
+        "code": 2,
+        "next_revision": 0
+      }
+    },
+    {
+      "name": "duplicate_observation",
+      "mutations": [
+        "o[1].channel=1"
+      ],
+      "expected": {
+        "code": 3,
+        "next_revision": 0
+      }
+    },
+    {
+      "name": "unexpected_observation",
+      "mutations": [
+        "o[1].channel=8"
+      ],
+      "expected": {
+        "code": 3,
+        "next_revision": 0
+      }
+    },
+    {
+      "name": "unverified_observation",
+      "mutations": [
+        "o[1].verified=false"
+      ],
+      "expected": {
+        "code": 4,
+        "next_revision": 0
+      }
+    },
+    {
+      "name": "source_mismatch",
+      "mutations": [
+        "o[1].source=71"
+      ],
+      "expected": {
+        "code": 5,
+        "next_revision": 0
+      }
+    },
+    {
+      "name": "device_mismatch",
+      "mutations": [
+        "o[1].device=71"
+      ],
+      "expected": {
+        "code": 5,
+        "next_revision": 0
+      }
+    },
+    {
+      "name": "profile_mismatch",
+      "mutations": [
+        "o[1].profile=71"
+      ],
+      "expected": {
+        "code": 5,
+        "next_revision": 0
+      }
+    },
+    {
+      "name": "loop_mismatch",
+      "mutations": [
+        "o[1].loop_id=71"
+      ],
+      "expected": {
+        "code": 5,
+        "next_revision": 0
+      }
+    },
+    {
+      "name": "registry_mismatch",
+      "mutations": [
+        "o[1].registry=71"
+      ],
+      "expected": {
+        "code": 5,
+        "next_revision": 0
+      }
+    },
+    {
+      "name": "config_mismatch",
+      "mutations": [
+        "o[1].config=71"
+      ],
+      "expected": {
+        "code": 5,
+        "next_revision": 0
+      }
+    },
+    {
+      "name": "clock_mismatch",
+      "mutations": [
+        "o[1].clock=71"
+      ],
+      "expected": {
+        "code": 6,
+        "next_revision": 0
+      }
+    },
+    {
+      "name": "epoch_mismatch",
+      "mutations": [
+        "o[1].epoch=71"
+      ],
+      "expected": {
+        "code": 6,
+        "next_revision": 0
+      }
+    },
+    {
+      "name": "epoch_regression",
+      "mutations": [
+        "o[1].epoch=1"
+      ],
+      "expected": {
+        "code": 6,
+        "next_revision": 0
+      }
+    },
+    {
+      "name": "epoch_zero",
+      "mutations": [
+        "s[1].epoch=0",
+        "o[1].epoch=0"
+      ],
+      "expected": {
+        "code": 2,
+        "next_revision": 0
+      }
+    },
+    {
+      "name": "sequence_equal",
+      "mutations": [
+        "o[1].seq=90"
+      ],
+      "expected": {
+        "code": 7,
+        "next_revision": 0
+      }
+    },
+    {
+      "name": "sequence_decrease",
+      "mutations": [
+        "o[1].seq=89"
+      ],
+      "expected": {
+        "code": 7,
+        "next_revision": 0
+      }
+    },
+    {
+      "name": "sequence_exhausted",
+      "mutations": [
+        "s[1].last_seq=18446744073709551615",
+        "o[1].seq=18446744073709551615"
+      ],
+      "expected": {
+        "code": 7,
+        "next_revision": 0
+      }
+    },
+    {
+      "name": "sequence_jump",
+      "mutations": [
+        "o[1].seq=18446744073709551615"
+      ],
+      "expected": {
+        "code": 0,
+        "next_revision": 6
+      }
+    },
+    {
+      "name": "ttl_zero",
+      "mutations": [
+        "s[1].ttl=0"
+      ],
+      "expected": {
+        "code": 2,
+        "next_revision": 0
+      }
+    },
+    {
+      "name": "future",
+      "mutations": [
+        "o[1].captured=1001"
+      ],
+      "expected": {
+        "code": 8,
+        "next_revision": 0
+      }
+    },
+    {
+      "name": "fresh_boundary",
+      "mutations": [
+        "o[1].captured=901",
+        "c.skew=100"
+      ],
+      "expected": {
+        "code": 0,
+        "next_revision": 6
+      }
+    },
+    {
+      "name": "stale_boundary",
+      "mutations": [
+        "o[1].captured=900",
+        "c.skew=100"
+      ],
+      "expected": {
+        "code": 8,
+        "next_revision": 0
+      }
+    },
+    {
+      "name": "future_u64_max",
+      "mutations": [
+        "o[1].captured=18446744073709551615"
+      ],
+      "expected": {
+        "code": 8,
+        "next_revision": 0
+      }
+    },
+    {
+      "name": "age_u64_max",
+      "mutations": [
+        "c.now=18446744073709551615",
+        "o[1].captured=0"
+      ],
+      "expected": {
+        "code": 8,
+        "next_revision": 0
+      }
+    },
+    {
+      "name": "skew_equal",
+      "mutations": [
+        "o[1].captured=980",
+        "c.skew=10"
+      ],
+      "expected": {
+        "code": 0,
+        "next_revision": 6
+      }
+    },
+    {
+      "name": "skew_exceeds",
+      "mutations": [
+        "o[1].captured=979",
+        "c.skew=10"
+      ],
+      "expected": {
+        "code": 9,
+        "next_revision": 0
+      }
+    },
+    {
+      "name": "quality_unavailable",
+      "mutations": [
+        "o[1].quality=1"
+      ],
+      "expected": {
+        "code": 11,
+        "next_revision": 0
+      }
+    },
+    {
+      "name": "quality_invalid",
+      "mutations": [
+        "o[1].quality=2"
+      ],
+      "expected": {
+        "code": 11,
+        "next_revision": 0
+      }
+    },
+    {
+      "name": "quality_stale",
+      "mutations": [
+        "o[1].quality=4"
+      ],
+      "expected": {
+        "code": 11,
+        "next_revision": 0
+      }
+    },
+    {
+      "name": "quality_unknown",
+      "mutations": [
+        "o[1].quality=255"
+      ],
+      "expected": {
+        "code": 11,
+        "next_revision": 0
+      }
+    },
+    {
+      "name": "untrusted_before_quality",
+      "mutations": [
+        "o[1].verified=false",
+        "o[1].quality=4"
+      ],
+      "expected": {
+        "code": 4,
+        "next_revision": 0
+      }
+    },
+    {
+      "name": "identity_before_replay",
+      "mutations": [
+        "o[1].device=99",
+        "o[1].seq=90"
+      ],
+      "expected": {
+        "code": 5,
+        "next_revision": 0
+      }
+    },
+    {
+      "name": "epoch_before_freshness",
+      "mutations": [
+        "o[1].epoch=99",
+        "o[1].captured=1001"
+      ],
+      "expected": {
+        "code": 6,
+        "next_revision": 0
+      }
+    },
+    {
+      "name": "optional_out_of_scope",
+      "mutations": [
+        "c.count=1",
+        "c.obs_count=1"
+      ],
+      "expected": {
+        "code": 0,
+        "next_revision": 6
+      }
+    },
+    {
+      "name": "capture_now",
+      "mutations": [
+        "o[0].captured=1000",
+        "o[1].captured=1000",
+        "c.skew=0"
+      ],
+      "expected": {
+        "code": 0,
+        "next_revision": 6
+      }
+    },
+    {
+      "name": "zero_source",
+      "mutations": [
+        "s[1].source=0",
+        "o[1].source=0"
+      ],
+      "expected": {
+        "code": 2,
+        "next_revision": 0
+      }
+    },
+    {
+      "name": "zero_device",
+      "mutations": [
+        "s[1].device=0",
+        "o[1].device=0"
+      ],
+      "expected": {
+        "code": 2,
+        "next_revision": 0
+      }
+    },
+    {
+      "name": "zero_profile",
+      "mutations": [
+        "s[1].profile=0",
+        "o[1].profile=0"
+      ],
+      "expected": {
+        "code": 2,
+        "next_revision": 0
+      }
+    },
+    {
+      "name": "all_sixteen",
+      "description": "16 distinct canonical required channels, source10, device21..36, profile30, epoch40, last_seq90->91, capture990, all other baseline context, counts16",
+      "expected": {
+        "code": 0,
+        "next_revision": 6
+      }
+    }
+  ]
+}
