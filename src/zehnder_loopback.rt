@@ -1,0 +1,59 @@
+#![targets("x86_64-linux")]
+use std::io::{Read, Write};
+use std::net::{SocketAddr, TcpStream};
+use std::time::{Duration, Instant};
+use zehnder_envelope::{zehnder_request,zehnder_admit_read};
+
+/// Isolated synthetic peer only: fixed numeric IPv4 localhost and one read.
+#[unconfined]
+fn main() -> u8 {
+    let mut args=std::env::args();
+    let _=args.next();
+    let Some(a0)=args.next() else {return 2;};
+    let Ok(v0)=a0.parse::<u32>() else {return 2;};
+    if format!("{v0}").as_str()!=a0.as_str() {return 2;}
+    let Some(a1)=args.next() else {return 2;};
+    let Ok(v1)=a1.parse::<u32>() else {return 2;};
+    if format!("{v1}").as_str()!=a1.as_str() {return 2;}
+    let Some(a2)=args.next() else {return 2;};
+    let Ok(v2)=a2.parse::<u32>() else {return 2;};
+    if format!("{v2}").as_str()!=a2.as_str() {return 2;}
+    if args.next().is_some() || v0==0 || v0>65535 || v1>255 || v2>65535 {return 2;}
+    let fc=v1 as u8;
+    let address=v2 as u16;
+    let gate=zehnder_request(fc,address,true);
+    if !gate.valid {return 2;}
+    let expected:usize=if fc==2 {10} else {11};
+    let Ok(addr)=format!("127.0.0.1:{v0}").parse::<SocketAddr>() else {return 2;};
+    let timeout=Duration::from_millis(200);
+    let Ok(start)=Instant::try_now() else {return 1;};
+    let Some(deadline)=start.checked_add(timeout) else {return 1;};
+    let Ok(mut stream)=TcpStream::connect_timeout(&addr,timeout) else {return 1;};
+    let Ok(now)=Instant::try_now() else {return 1;};
+    let Some(left)=deadline.checked_duration_since(now) else {return 1;};
+    if left==Duration::ZERO || stream.set_write_timeout(Some(left)).is_err() {return 1;}
+    if stream.write_all(&gate.frame).is_err() {return 1;}
+    let mut frame=[0u8;11];
+    let mut got:usize=0;
+    while got<expected && got<11 {
+        let Ok(now)=Instant::try_now() else {return 1;};
+        let Some(left)=deadline.checked_duration_since(now) else {return 1;};
+        if left==Duration::ZERO || stream.set_read_timeout(Some(left)).is_err() {return 1;}
+        let Ok(n)=stream.read(&mut frame[got..expected]) else {return 1;};
+        if n==0 || n>expected-got {return 1;}
+        let Some(next)=got.checked_add(n) else {return 1;};
+        got=next;
+    }
+    if got!=expected {return 1;}
+    let Ok(now)=Instant::try_now() else {return 1;};
+    let Some(left)=deadline.checked_duration_since(now) else {return 1;};
+    if left==Duration::ZERO || stream.set_read_timeout(Some(left)).is_err() {return 1;}
+    let mut trailing=[0u8;1];
+    let Ok(n)=stream.read(&mut trailing) else {return 1;};
+    let Ok(now)=Instant::try_now() else {return 1;};
+    if n!=0 || now>=deadline {return 1;}
+    let w=zehnder_admit_read(fc,address,expected as u32,frame,true,true);
+    if w.code!=0 {return 1;}
+    println!("{{\"code\":{},\"kind\":{},\"negative\":{},\"magnitude\":{},\"mode\":\"loopback_fixture_only\"}}",w.code,w.kind,w.negative,w.magnitude);
+    return 0;
+}

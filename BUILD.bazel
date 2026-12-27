@@ -112,3 +112,10 @@ rattle_test(
     size = "small",
     crate = ":zehnder_envelope",
 )
+
+rattle_binary(
+    name = "zehnder_loopback",
+    root = "src/zehnder_loopback.rt",
+    srcs = ["src/zehnder_loopback.rt"],
+    deps = [":zehnder_envelope", "@rattle//library/std"],
+)
