@@ -513,33 +513,46 @@ fn runtime_cfg_vent_manual(){let mut r=runtime_context();let mut leased=runtime_
 // receipt/mapping attestations are conditional input; no TLS implementation,
 // physical power inference, command, or target-side receipt consumption.
 #[derive(Copy, Clone)]
-pub struct HueRuntimeReceipt {pub verified:bool,pub id:u64,pub mapping_verified:bool,pub mapped_profile:u64,pub mapped_revision:u64,pub generation:u64,pub registry:u64,pub config_digest:[u64;4],pub candidate_hash:[u64;4],pub state_hash:[u64;4],pub snapshot_revision:u64,pub snapshot_fence:u64,pub loop_id:u64,pub lease_id:u64,pub lease_fence:u64,pub report:HueBoundInput}
+pub struct HueRuntimeAuthority {pub verified:bool,pub pair_epoch:u64,pub policy_generation:u64,pub policy_until:u64,pub controller:u64,pub physical:u64,pub binding:u64,pub registry:u64}
 #[derive(Copy, Clone)]
-pub struct HueRuntimeVerdict {pub proposal:RuntimeProposal,pub receipt:u64,pub observed_power:u8,pub level_known:bool,pub level:u16,pub observation_expiry:u64}
+pub struct HueRuntimeReceipt {pub verified:bool,pub id:u64,pub mapping_verified:bool,pub mapped_profile:u64,pub mapped_revision:u64,pub generation:u64,pub registry:u64,pub config_digest:[u64;4],pub candidate_hash:[u64;4],pub state_hash:[u64;4],pub snapshot_revision:u64,pub snapshot_fence:u64,pub loop_id:u64,pub lease_id:u64,pub lease_fence:u64,pub report:HueBoundInput,pub pair_epoch:u64,pub policy_generation:u64,pub policy_until:u64,pub intent:LightingInput}
+#[derive(Copy, Clone)]
+pub struct HueRuntimeVerdict {pub proposal:RuntimeProposal,pub receipt:u64,pub observed_power:u8,pub level_known:bool,pub level:u16,pub observation_expiry:u64,pub pair_epoch:u64,pub policy_generation:u64,pub intent_seq:u64}
+fn hue_intent_equal(a:LightingInput,b:LightingInput)->bool {return a.expected_controller==b.expected_controller && a.expected_resource==b.expected_resource && a.expected_binding==b.expected_binding && a.controller==b.controller && a.resource==b.resource && a.binding==b.binding && a.expected_profile==b.expected_profile && a.profile==b.profile && a.expected_lease==b.expected_lease && a.lease==b.lease && a.observation_seq==b.observation_seq && a.last_observation_seq==b.last_observation_seq && a.intent_seq==b.intent_seq && a.last_intent_seq==b.last_intent_seq && a.now==b.now && a.capture==b.capture && a.ttl==b.ttl && a.verified==b.verified && a.lease_verified==b.lease_verified && a.reachable==b.reachable && a.enabled==b.enabled && a.safety_hold==b.safety_hold && a.hold==b.hold && a.scene==b.scene && a.transition==b.transition && a.manual==b.manual && a.manual_policy==b.manual_policy && a.manual_grace_done==b.manual_grace_done && a.power==b.power && a.want_power==b.want_power && a.level_mode==b.level_mode && a.level_supported==b.level_supported && a.level_known==b.level_known && a.level==b.level && a.want_level==b.want_level && a.min_level==b.min_level && a.max_level==b.max_level && a.ct_mode==b.ct_mode && a.ct_supported==b.ct_supported && a.ct_known==b.ct_known && a.ct==b.ct && a.want_ct==b.want_ct && a.min_ct==b.min_ct && a.max_ct==b.max_ct && a.off_adjust==b.off_adjust; }
 fn hue_report_equal(a:HueBoundInput,b:HueBoundInput)->bool {return a.expected_bridge==b.expected_bridge && a.expected_light==b.expected_light && a.expected_binding==b.expected_binding && a.expected_scope==b.expected_scope && a.expected_profile==b.expected_profile && a.expected_clock==b.expected_clock && a.bridge==b.bridge && a.light==b.light && a.binding==b.binding && a.scope==b.scope && a.profile==b.profile && a.clock==b.clock && a.seq==b.seq && a.last_seq==b.last_seq && a.now==b.now && a.capture==b.capture && a.connect_capture==b.connect_capture && a.ttl==b.ttl && a.https==b.https && a.tls_verified==b.tls_verified && a.identity_verified==b.identity_verified && a.unique_claims==b.unique_claims && a.power==b.power && a.reach==b.reach && a.dimmable==b.dimmable && a.level_known==b.level_known && a.level==b.level;}
-fn hue_runtime_empty(p:RuntimeProposal)->HueRuntimeVerdict {return HueRuntimeVerdict {proposal:p,receipt:0,observed_power:0,level_known:false,level:0,observation_expiry:0};}
-pub fn runtime_hue_observation(r:RuntimeContext,b:CfgBound,loop_id:u64,leased:CfgRow,c:SnapshotCandidate,e:SnapshotCommitEvidence,x:LightingInput,h:HueBoundInput,p:HueRuntimeReceipt,expected_receipt:u64)->HueRuntimeVerdict {
+fn hue_runtime_empty(p:RuntimeProposal)->HueRuntimeVerdict {return HueRuntimeVerdict {proposal:p,receipt:0,observed_power:0,level_known:false,level:0,observation_expiry:0,pair_epoch:0,policy_generation:0,intent_seq:0};}
+pub fn runtime_hue_observation(r:RuntimeContext,b:CfgBound,loop_id:u64,leased:CfgRow,c:SnapshotCandidate,e:SnapshotCommitEvidence,x:LightingInput,h:HueBoundInput,p:HueRuntimeReceipt,expected_receipt:u64,authority:HueRuntimeAuthority)->HueRuntimeVerdict {
     let selected=cfg_select(b,r.generation,r.registry,r.config_digest,loop_id,4,true);
     if selected.code!=0 {return hue_runtime_empty(runtime_empty(19,selected.code));}
     let a=selected.row;
     if !p.verified || p.id!=expected_receipt || expected_receipt==0 || p.generation!=r.generation || p.registry!=r.registry || !runtime_equal(p.config_digest,r.config_digest) || !runtime_equal(p.candidate_hash,c.candidate_hash) || !runtime_equal(p.state_hash,c.next.state) || p.snapshot_revision!=c.next.revision || p.snapshot_fence!=c.next.fence || p.loop_id!=loop_id || p.lease_id!=r.lease_id || p.lease_fence!=r.lease_fence || !hue_report_equal(h,p.report) {return hue_runtime_empty(runtime_empty(20,0));}
     if !p.mapping_verified || p.mapped_profile!=a.profile || p.mapped_revision!=a.profile_revision || h.expected_bridge!=a.controller || h.expected_light!=a.physical || h.expected_binding!=a.binding || h.expected_scope!=r.registry || h.expected_clock!=c.next.clock || h.seq!=r.obs_seq || h.last_seq!=r.last_obs_seq || r.now>18446744073709551u64 || r.capture>r.now || a.ttl>86400 || h.now!=r.now*1000 || h.capture!=r.capture*1000 || h.ttl>a.ttl*1000 {return hue_runtime_empty(runtime_empty(21,0));}
+    if !authority.verified || authority.pair_epoch==0 || authority.policy_generation==0 || p.pair_epoch!=authority.pair_epoch || p.policy_generation!=authority.policy_generation || p.policy_until!=authority.policy_until || authority.policy_until<=r.now || authority.controller!=a.controller || authority.physical!=a.physical || authority.binding!=a.binding || authority.registry!=r.registry {return hue_runtime_empty(runtime_empty(24,0));}
+    if !hue_intent_equal(x,p.intent) {return hue_runtime_empty(runtime_empty(25,0));}
     let low=if h.capture<h.connect_capture {h.capture} else {h.connect_capture};
     let high=if h.capture>h.connect_capture {h.capture} else {h.connect_capture};
     let Some(spread)=high.checked_sub(low) else {return hue_runtime_empty(runtime_empty(22,5));};
     if h.connect_capture>h.now || spread>5000 {return hue_runtime_empty(runtime_empty(22,5));}
     let report=hue_bound_read(h);
     if report.code!=1 {return hue_runtime_empty(runtime_empty(22,report.code));}
-    let expiry=report.expires/1000;
+    let Some(age)=h.now.checked_sub(low) else {return hue_runtime_empty(runtime_empty(22,4));};
+    let Some(fresh_ms)=low.checked_add(30000) else {return hue_runtime_empty(runtime_empty(22,4));};
+    if age>=30000 {return hue_runtime_empty(runtime_empty(22,4));}
+    let freshness=fresh_ms/1000;
+    let report_expiry=report.expires/1000;
+    let expiry=if freshness<report_expiry {freshness} else {report_expiry};
     if expiry<=r.now {return hue_runtime_empty(runtime_empty(22,4));}
     if x.power!=report.power || x.level_known!=report.level_known || x.level!=report.level || x.level_supported!=h.dimmable || !x.verified || !x.reachable || x.ct_mode!=0 || x.ct_known || x.ct!=0 || x.want_ct!=0 || x.ct_supported || x.min_ct!=0 || x.max_ct!=0 {return hue_runtime_empty(runtime_empty(23,0));}
     let mut v= runtime_lighting_config(r,b,loop_id,leased,c,e,x);
     if v.status!=1 {return hue_runtime_empty(v);}
     if expiry<v.expires {v.expires=expiry;}
-    return HueRuntimeVerdict {proposal:v,receipt:p.id,observed_power:report.power,level_known:report.level_known,level:report.level,observation_expiry:expiry};
+    if authority.policy_until<v.expires {v.expires=authority.policy_until;}
+    return HueRuntimeVerdict {proposal:v,receipt:p.id,observed_power:report.power,level_known:report.level_known,level:report.level,observation_expiry:expiry,pair_epoch:authority.pair_epoch,policy_generation:authority.policy_generation,intent_seq:x.intent_seq};
 }
 fn hue_runtime_report()->HueBoundInput {return HueBoundInput {expected_bridge:11,expected_light:22,expected_binding:3,expected_scope:3,expected_profile:1,expected_clock:5,bridge:11,light:22,binding:3,scope:3,profile:1,clock:5,seq:101,last_seq:100,now:1000000,capture:990000,connect_capture:991000,ttl:60000,https:true,tls_verified:true,identity_verified:true,unique_claims:true,power:1,reach:1,dimmable:true,level_known:true,level:7500};}
-fn hue_runtime_receipt(r:RuntimeContext,c:SnapshotCandidate,h:HueBoundInput)->HueRuntimeReceipt {return HueRuntimeReceipt {verified:true,id:77,mapping_verified:true,mapped_profile:4,mapped_revision:8,generation:r.generation,registry:r.registry,config_digest:r.config_digest,candidate_hash:c.candidate_hash,state_hash:c.next.state,snapshot_revision:c.next.revision,snapshot_fence:c.next.fence,loop_id:1,lease_id:r.lease_id,lease_fence:r.lease_fence,report:h};}
+fn hue_runtime_receipt(r:RuntimeContext,c:SnapshotCandidate,h:HueBoundInput,x:LightingInput)->HueRuntimeReceipt {return HueRuntimeReceipt {verified:true,id:77,mapping_verified:true,mapped_profile:4,mapped_revision:8,generation:r.generation,registry:r.registry,config_digest:r.config_digest,candidate_hash:c.candidate_hash,state_hash:c.next.state,snapshot_revision:c.next.revision,snapshot_fence:c.next.fence,loop_id:1,lease_id:r.lease_id,lease_fence:r.lease_fence,report:h,pair_epoch:7,policy_generation:42,policy_until:1050,intent:x};}
+
+fn hue_runtime_authority()->HueRuntimeAuthority {return HueRuntimeAuthority {verified:true,pair_epoch:7,policy_generation:42,policy_until:1050,controller:11,physical:22,binding:3,registry:3}; }
 
 #[test]
 fn hue_runtime_explicit_on() {
@@ -551,11 +564,11 @@ fn hue_runtime_explicit_on() {
     let mut b=runtime_config_fixture(4,1,22,100);
     let mut h=hue_runtime_report();
     x.ct_supported=false;x.ct_known=false;x.ct=0;x.want_ct=0;x.min_ct=0;x.max_ct=0;
-    let mut proof=hue_runtime_receipt(r,c,h);
+    let mut proof=hue_runtime_receipt(r,c,h,x);
     let mut expected=77u64;
     let mut loop_id=1u64;
-    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected);
-    assert!(v.proposal.status==1 && v.proposal.domain_status==1 && v.proposal.op==2 && v.proposal.expires==1050 && v.proposal.physical==22 && v.proposal.binding==3 && v.receipt==77 && v.observed_power==1 && v.level_known==true && v.level==7500 && v.observation_expiry==1050);
+    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected,hue_runtime_authority());
+    assert!(v.proposal.status==1 && v.proposal.domain_status==1 && v.proposal.op==2 && v.proposal.expires==1020 && v.proposal.physical==22 && v.proposal.binding==3 && v.receipt==77 && v.observed_power==1 && v.level_known==true && v.level==7500 && v.observation_expiry==1020);
 }
 
 #[test]
@@ -569,11 +582,11 @@ fn hue_runtime_off_retained_preload() {
     let mut h=hue_runtime_report();
     x.ct_supported=false;x.ct_known=false;x.ct=0;x.want_ct=0;x.min_ct=0;x.max_ct=0;
     x.level_mode=1;
-    let mut proof=hue_runtime_receipt(r,c,h);
+    let mut proof=hue_runtime_receipt(r,c,h,x);
     let mut expected=77u64;
     let mut loop_id=1u64;
-    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected);
-    assert!(v.proposal.status==1 && v.proposal.domain_status==1 && v.proposal.op==3 && v.proposal.expires==1050 && v.proposal.physical==22 && v.proposal.binding==3 && v.receipt==77 && v.observed_power==1 && v.level_known==true && v.level==7500 && v.observation_expiry==1050);
+    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected,hue_runtime_authority());
+    assert!(v.proposal.status==1 && v.proposal.domain_status==1 && v.proposal.op==3 && v.proposal.expires==1020 && v.proposal.physical==22 && v.proposal.binding==3 && v.receipt==77 && v.observed_power==1 && v.level_known==true && v.level==7500 && v.observation_expiry==1020);
 }
 
 #[test]
@@ -587,10 +600,10 @@ fn hue_runtime_off_retained_same_noop() {
     let mut h=hue_runtime_report();
     x.ct_supported=false;x.ct_known=false;x.ct=0;x.want_ct=0;x.min_ct=0;x.max_ct=0;
     x.want_power=0;
-    let mut proof=hue_runtime_receipt(r,c,h);
+    let mut proof=hue_runtime_receipt(r,c,h,x);
     let mut expected=77u64;
     let mut loop_id=1u64;
-    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected);
+    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected,hue_runtime_authority());
     assert!(v.proposal.status==18 && v.proposal.domain_status==0 && v.proposal.op==0 && v.proposal.expires==0 && v.proposal.physical==0 && v.proposal.generation==0 && v.receipt==0 && v.observed_power==0 && !v.level_known && v.level==0 && v.observation_expiry==0);
 }
 
@@ -607,11 +620,11 @@ fn hue_runtime_on_to_off() {
     h.power=2;
     x.power=2;
     x.want_power=1;
-    let mut proof=hue_runtime_receipt(r,c,h);
+    let mut proof=hue_runtime_receipt(r,c,h,x);
     let mut expected=77u64;
     let mut loop_id=1u64;
-    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected);
-    assert!(v.proposal.status==1 && v.proposal.domain_status==1 && v.proposal.op==1 && v.proposal.expires==1050 && v.proposal.physical==22 && v.proposal.binding==3 && v.receipt==77 && v.observed_power==2 && v.level_known==true && v.level==7500 && v.observation_expiry==1050);
+    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected,hue_runtime_authority());
+    assert!(v.proposal.status==1 && v.proposal.domain_status==1 && v.proposal.op==1 && v.proposal.expires==1020 && v.proposal.physical==22 && v.proposal.binding==3 && v.receipt==77 && v.observed_power==2 && v.level_known==true && v.level==7500 && v.observation_expiry==1020);
 }
 
 #[test]
@@ -628,11 +641,11 @@ fn hue_runtime_on_adjust() {
     x.power=2;
     x.level_mode=1;
     x.want_power=0;
-    let mut proof=hue_runtime_receipt(r,c,h);
+    let mut proof=hue_runtime_receipt(r,c,h,x);
     let mut expected=77u64;
     let mut loop_id=1u64;
-    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected);
-    assert!(v.proposal.status==1 && v.proposal.domain_status==1 && v.proposal.op==4 && v.proposal.expires==1050 && v.proposal.physical==22 && v.proposal.binding==3 && v.receipt==77 && v.observed_power==2 && v.level_known==true && v.level==7500 && v.observation_expiry==1050);
+    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected,hue_runtime_authority());
+    assert!(v.proposal.status==1 && v.proposal.domain_status==1 && v.proposal.op==4 && v.proposal.expires==1020 && v.proposal.physical==22 && v.proposal.binding==3 && v.receipt==77 && v.observed_power==2 && v.level_known==true && v.level==7500 && v.observation_expiry==1020);
 }
 
 #[test]
@@ -646,11 +659,11 @@ fn hue_runtime_shorter_hue_expiry() {
     let mut h=hue_runtime_report();
     x.ct_supported=false;x.ct_known=false;x.ct=0;x.want_ct=0;x.min_ct=0;x.max_ct=0;
     h.ttl=40000;
-    let mut proof=hue_runtime_receipt(r,c,h);
+    let mut proof=hue_runtime_receipt(r,c,h,x);
     let mut expected=77u64;
     let mut loop_id=1u64;
-    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected);
-    assert!(v.proposal.status==1 && v.proposal.domain_status==1 && v.proposal.op==2 && v.proposal.expires==1030 && v.proposal.physical==22 && v.proposal.binding==3 && v.receipt==77 && v.observed_power==1 && v.level_known==true && v.level==7500 && v.observation_expiry==1030);
+    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected,hue_runtime_authority());
+    assert!(v.proposal.status==1 && v.proposal.domain_status==1 && v.proposal.op==2 && v.proposal.expires==1020 && v.proposal.physical==22 && v.proposal.binding==3 && v.receipt==77 && v.observed_power==1 && v.level_known==true && v.level==7500 && v.observation_expiry==1020);
 }
 
 #[test]
@@ -665,11 +678,11 @@ fn hue_runtime_connectivity_earlier_expiry() {
     x.ct_supported=false;x.ct_known=false;x.ct=0;x.want_ct=0;x.min_ct=0;x.max_ct=0;
     h.connect_capture=986000;
     h.ttl=60000;
-    let mut proof=hue_runtime_receipt(r,c,h);
+    let mut proof=hue_runtime_receipt(r,c,h,x);
     let mut expected=77u64;
     let mut loop_id=1u64;
-    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected);
-    assert!(v.proposal.status==1 && v.proposal.domain_status==1 && v.proposal.op==2 && v.proposal.expires==1046 && v.proposal.physical==22 && v.proposal.binding==3 && v.receipt==77 && v.observed_power==1 && v.level_known==true && v.level==7500 && v.observation_expiry==1046);
+    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected,hue_runtime_authority());
+    assert!(v.proposal.status==1 && v.proposal.domain_status==1 && v.proposal.op==2 && v.proposal.expires==1016 && v.proposal.physical==22 && v.proposal.binding==3 && v.receipt==77 && v.observed_power==1 && v.level_known==true && v.level==7500 && v.observation_expiry==1016);
 }
 
 #[test]
@@ -688,11 +701,11 @@ fn hue_runtime_switch_only() {
     x.level_supported=false;
     x.level_known=false;
     x.level=0;
-    let mut proof=hue_runtime_receipt(r,c,h);
+    let mut proof=hue_runtime_receipt(r,c,h,x);
     let mut expected=77u64;
     let mut loop_id=1u64;
-    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected);
-    assert!(v.proposal.status==1 && v.proposal.domain_status==1 && v.proposal.op==2 && v.proposal.expires==1050 && v.proposal.physical==22 && v.proposal.binding==3 && v.receipt==77 && v.observed_power==1 && v.level_known==false && v.level==0 && v.observation_expiry==1050);
+    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected,hue_runtime_authority());
+    assert!(v.proposal.status==1 && v.proposal.domain_status==1 && v.proposal.op==2 && v.proposal.expires==1020 && v.proposal.physical==22 && v.proposal.binding==3 && v.receipt==77 && v.observed_power==1 && v.level_known==false && v.level==0 && v.observation_expiry==1020);
 }
 
 #[test]
@@ -709,10 +722,10 @@ fn hue_runtime_unknown_brightness_on() {
     h.level=0;
     x.level_known=false;
     x.level=0;
-    let mut proof=hue_runtime_receipt(r,c,h);
+    let mut proof=hue_runtime_receipt(r,c,h,x);
     let mut expected=77u64;
     let mut loop_id=1u64;
-    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected);
+    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected,hue_runtime_authority());
     assert!(v.proposal.status==18 && v.proposal.domain_status==6 && v.proposal.op==0 && v.proposal.expires==0 && v.proposal.physical==0 && v.proposal.generation==0 && v.receipt==0 && v.observed_power==0 && !v.level_known && v.level==0 && v.observation_expiry==0);
 }
 
@@ -727,10 +740,10 @@ fn hue_runtime_bad_config_mode() {
     let mut h=hue_runtime_report();
     x.ct_supported=false;x.ct_known=false;x.ct=0;x.want_ct=0;x.min_ct=0;x.max_ct=0;
     b=runtime_config_fixture(4,0,22,100);
-    let mut proof=hue_runtime_receipt(r,c,h);
+    let mut proof=hue_runtime_receipt(r,c,h,x);
     let mut expected=77u64;
     let mut loop_id=1u64;
-    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected);
+    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected,hue_runtime_authority());
     assert!(v.proposal.status==19 && v.proposal.domain_status==14 && v.proposal.op==0 && v.proposal.expires==0 && v.proposal.physical==0 && v.proposal.generation==0 && v.receipt==0 && v.observed_power==0 && !v.level_known && v.level==0 && v.observation_expiry==0);
 }
 
@@ -744,11 +757,11 @@ fn hue_runtime_wrong_loop() {
     let mut b=runtime_config_fixture(4,1,22,100);
     let mut h=hue_runtime_report();
     x.ct_supported=false;x.ct_known=false;x.ct=0;x.want_ct=0;x.min_ct=0;x.max_ct=0;
-    let mut proof=hue_runtime_receipt(r,c,h);
+    let mut proof=hue_runtime_receipt(r,c,h,x);
     let mut expected=77u64;
     let mut loop_id=1u64;
     loop_id=2;
-    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected);
+    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected,hue_runtime_authority());
     assert!(v.proposal.status==19 && v.proposal.domain_status==13 && v.proposal.op==0 && v.proposal.expires==0 && v.proposal.physical==0 && v.proposal.generation==0 && v.receipt==0 && v.observed_power==0 && !v.level_known && v.level==0 && v.observation_expiry==0);
 }
 
@@ -762,11 +775,11 @@ fn hue_runtime_wrong_receipt_id() {
     let mut b=runtime_config_fixture(4,1,22,100);
     let mut h=hue_runtime_report();
     x.ct_supported=false;x.ct_known=false;x.ct=0;x.want_ct=0;x.min_ct=0;x.max_ct=0;
-    let mut proof=hue_runtime_receipt(r,c,h);
+    let mut proof=hue_runtime_receipt(r,c,h,x);
     let mut expected=77u64;
     let mut loop_id=1u64;
     expected=12;
-    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected);
+    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected,hue_runtime_authority());
     assert!(v.proposal.status==20 && v.proposal.domain_status==0 && v.proposal.op==0 && v.proposal.expires==0 && v.proposal.physical==0 && v.proposal.generation==0 && v.receipt==0 && v.observed_power==0 && !v.level_known && v.level==0 && v.observation_expiry==0);
 }
 
@@ -780,11 +793,11 @@ fn hue_runtime_zero_receipt_id() {
     let mut b=runtime_config_fixture(4,1,22,100);
     let mut h=hue_runtime_report();
     x.ct_supported=false;x.ct_known=false;x.ct=0;x.want_ct=0;x.min_ct=0;x.max_ct=0;
-    let mut proof=hue_runtime_receipt(r,c,h);
+    let mut proof=hue_runtime_receipt(r,c,h,x);
     let mut expected=77u64;
     let mut loop_id=1u64;
     expected=0;
-    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected);
+    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected,hue_runtime_authority());
     assert!(v.proposal.status==20 && v.proposal.domain_status==0 && v.proposal.op==0 && v.proposal.expires==0 && v.proposal.physical==0 && v.proposal.generation==0 && v.receipt==0 && v.observed_power==0 && !v.level_known && v.level==0 && v.observation_expiry==0);
 }
 
@@ -798,11 +811,11 @@ fn hue_runtime_unverified_receipt() {
     let mut b=runtime_config_fixture(4,1,22,100);
     let mut h=hue_runtime_report();
     x.ct_supported=false;x.ct_known=false;x.ct=0;x.want_ct=0;x.min_ct=0;x.max_ct=0;
-    let mut proof=hue_runtime_receipt(r,c,h);
+    let mut proof=hue_runtime_receipt(r,c,h,x);
     let mut expected=77u64;
     let mut loop_id=1u64;
     proof.verified=false;
-    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected);
+    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected,hue_runtime_authority());
     assert!(v.proposal.status==20 && v.proposal.domain_status==0 && v.proposal.op==0 && v.proposal.expires==0 && v.proposal.physical==0 && v.proposal.generation==0 && v.receipt==0 && v.observed_power==0 && !v.level_known && v.level==0 && v.observation_expiry==0);
 }
 
@@ -816,11 +829,11 @@ fn hue_runtime_config_digest_mismatch() {
     let mut b=runtime_config_fixture(4,1,22,100);
     let mut h=hue_runtime_report();
     x.ct_supported=false;x.ct_known=false;x.ct=0;x.want_ct=0;x.min_ct=0;x.max_ct=0;
-    let mut proof=hue_runtime_receipt(r,c,h);
+    let mut proof=hue_runtime_receipt(r,c,h,x);
     let mut expected=77u64;
     let mut loop_id=1u64;
     proof.config_digest[2]=99;
-    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected);
+    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected,hue_runtime_authority());
     assert!(v.proposal.status==20 && v.proposal.domain_status==0 && v.proposal.op==0 && v.proposal.expires==0 && v.proposal.physical==0 && v.proposal.generation==0 && v.receipt==0 && v.observed_power==0 && !v.level_known && v.level==0 && v.observation_expiry==0);
 }
 
@@ -834,11 +847,11 @@ fn hue_runtime_receipt_state_hash_changed() {
     let mut b=runtime_config_fixture(4,1,22,100);
     let mut h=hue_runtime_report();
     x.ct_supported=false;x.ct_known=false;x.ct=0;x.want_ct=0;x.min_ct=0;x.max_ct=0;
-    let mut proof=hue_runtime_receipt(r,c,h);
+    let mut proof=hue_runtime_receipt(r,c,h,x);
     let mut expected=77u64;
     let mut loop_id=1u64;
     proof.state_hash[1]=99;
-    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected);
+    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected,hue_runtime_authority());
     assert!(v.proposal.status==20 && v.proposal.domain_status==0 && v.proposal.op==0 && v.proposal.expires==0 && v.proposal.physical==0 && v.proposal.generation==0 && v.receipt==0 && v.observed_power==0 && !v.level_known && v.level==0 && v.observation_expiry==0);
 }
 
@@ -852,11 +865,11 @@ fn hue_runtime_receipt_candidate_hash_changed() {
     let mut b=runtime_config_fixture(4,1,22,100);
     let mut h=hue_runtime_report();
     x.ct_supported=false;x.ct_known=false;x.ct=0;x.want_ct=0;x.min_ct=0;x.max_ct=0;
-    let mut proof=hue_runtime_receipt(r,c,h);
+    let mut proof=hue_runtime_receipt(r,c,h,x);
     let mut expected=77u64;
     let mut loop_id=1u64;
     proof.candidate_hash[1]=99;
-    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected);
+    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected,hue_runtime_authority());
     assert!(v.proposal.status==20 && v.proposal.domain_status==0 && v.proposal.op==0 && v.proposal.expires==0 && v.proposal.physical==0 && v.proposal.generation==0 && v.receipt==0 && v.observed_power==0 && !v.level_known && v.level==0 && v.observation_expiry==0);
 }
 
@@ -870,11 +883,11 @@ fn hue_runtime_receipt_snapshot_rev() {
     let mut b=runtime_config_fixture(4,1,22,100);
     let mut h=hue_runtime_report();
     x.ct_supported=false;x.ct_known=false;x.ct=0;x.want_ct=0;x.min_ct=0;x.max_ct=0;
-    let mut proof=hue_runtime_receipt(r,c,h);
+    let mut proof=hue_runtime_receipt(r,c,h,x);
     let mut expected=77u64;
     let mut loop_id=1u64;
     proof.snapshot_revision=12;
-    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected);
+    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected,hue_runtime_authority());
     assert!(v.proposal.status==20 && v.proposal.domain_status==0 && v.proposal.op==0 && v.proposal.expires==0 && v.proposal.physical==0 && v.proposal.generation==0 && v.receipt==0 && v.observed_power==0 && !v.level_known && v.level==0 && v.observation_expiry==0);
 }
 
@@ -888,11 +901,11 @@ fn hue_runtime_receipt_snapshot_fence() {
     let mut b=runtime_config_fixture(4,1,22,100);
     let mut h=hue_runtime_report();
     x.ct_supported=false;x.ct_known=false;x.ct=0;x.want_ct=0;x.min_ct=0;x.max_ct=0;
-    let mut proof=hue_runtime_receipt(r,c,h);
+    let mut proof=hue_runtime_receipt(r,c,h,x);
     let mut expected=77u64;
     let mut loop_id=1u64;
     proof.snapshot_fence=22;
-    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected);
+    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected,hue_runtime_authority());
     assert!(v.proposal.status==20 && v.proposal.domain_status==0 && v.proposal.op==0 && v.proposal.expires==0 && v.proposal.physical==0 && v.proposal.generation==0 && v.receipt==0 && v.observed_power==0 && !v.level_known && v.level==0 && v.observation_expiry==0);
 }
 
@@ -906,11 +919,11 @@ fn hue_runtime_receipt_lease() {
     let mut b=runtime_config_fixture(4,1,22,100);
     let mut h=hue_runtime_report();
     x.ct_supported=false;x.ct_known=false;x.ct=0;x.want_ct=0;x.min_ct=0;x.max_ct=0;
-    let mut proof=hue_runtime_receipt(r,c,h);
+    let mut proof=hue_runtime_receipt(r,c,h,x);
     let mut expected=77u64;
     let mut loop_id=1u64;
     proof.lease_id=6;
-    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected);
+    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected,hue_runtime_authority());
     assert!(v.proposal.status==20 && v.proposal.domain_status==0 && v.proposal.op==0 && v.proposal.expires==0 && v.proposal.physical==0 && v.proposal.generation==0 && v.receipt==0 && v.observed_power==0 && !v.level_known && v.level==0 && v.observation_expiry==0);
 }
 
@@ -924,11 +937,11 @@ fn hue_runtime_receipt_lease_fence() {
     let mut b=runtime_config_fixture(4,1,22,100);
     let mut h=hue_runtime_report();
     x.ct_supported=false;x.ct_known=false;x.ct=0;x.want_ct=0;x.min_ct=0;x.max_ct=0;
-    let mut proof=hue_runtime_receipt(r,c,h);
+    let mut proof=hue_runtime_receipt(r,c,h,x);
     let mut expected=77u64;
     let mut loop_id=1u64;
     proof.lease_fence=8;
-    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected);
+    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected,hue_runtime_authority());
     assert!(v.proposal.status==20 && v.proposal.domain_status==0 && v.proposal.op==0 && v.proposal.expires==0 && v.proposal.physical==0 && v.proposal.generation==0 && v.receipt==0 && v.observed_power==0 && !v.level_known && v.level==0 && v.observation_expiry==0);
 }
 
@@ -942,11 +955,11 @@ fn hue_runtime_same_time_hue_power_changed() {
     let mut b=runtime_config_fixture(4,1,22,100);
     let mut h=hue_runtime_report();
     x.ct_supported=false;x.ct_known=false;x.ct=0;x.want_ct=0;x.min_ct=0;x.max_ct=0;
-    let mut proof=hue_runtime_receipt(r,c,h);
+    let mut proof=hue_runtime_receipt(r,c,h,x);
     let mut expected=77u64;
     let mut loop_id=1u64;
     h.power=2;
-    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected);
+    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected,hue_runtime_authority());
     assert!(v.proposal.status==20 && v.proposal.domain_status==0 && v.proposal.op==0 && v.proposal.expires==0 && v.proposal.physical==0 && v.proposal.generation==0 && v.receipt==0 && v.observed_power==0 && !v.level_known && v.level==0 && v.observation_expiry==0);
 }
 
@@ -960,11 +973,11 @@ fn hue_runtime_same_time_hue_level_changed() {
     let mut b=runtime_config_fixture(4,1,22,100);
     let mut h=hue_runtime_report();
     x.ct_supported=false;x.ct_known=false;x.ct=0;x.want_ct=0;x.min_ct=0;x.max_ct=0;
-    let mut proof=hue_runtime_receipt(r,c,h);
+    let mut proof=hue_runtime_receipt(r,c,h,x);
     let mut expected=77u64;
     let mut loop_id=1u64;
     h.level=6500;
-    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected);
+    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected,hue_runtime_authority());
     assert!(v.proposal.status==20 && v.proposal.domain_status==0 && v.proposal.op==0 && v.proposal.expires==0 && v.proposal.physical==0 && v.proposal.generation==0 && v.receipt==0 && v.observed_power==0 && !v.level_known && v.level==0 && v.observation_expiry==0);
 }
 
@@ -978,11 +991,11 @@ fn hue_runtime_mapping_unverified() {
     let mut b=runtime_config_fixture(4,1,22,100);
     let mut h=hue_runtime_report();
     x.ct_supported=false;x.ct_known=false;x.ct=0;x.want_ct=0;x.min_ct=0;x.max_ct=0;
-    let mut proof=hue_runtime_receipt(r,c,h);
+    let mut proof=hue_runtime_receipt(r,c,h,x);
     let mut expected=77u64;
     let mut loop_id=1u64;
     proof.mapping_verified=false;
-    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected);
+    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected,hue_runtime_authority());
     assert!(v.proposal.status==21 && v.proposal.domain_status==0 && v.proposal.op==0 && v.proposal.expires==0 && v.proposal.physical==0 && v.proposal.generation==0 && v.receipt==0 && v.observed_power==0 && !v.level_known && v.level==0 && v.observation_expiry==0);
 }
 
@@ -996,11 +1009,11 @@ fn hue_runtime_mapping_profile_wrong() {
     let mut b=runtime_config_fixture(4,1,22,100);
     let mut h=hue_runtime_report();
     x.ct_supported=false;x.ct_known=false;x.ct=0;x.want_ct=0;x.min_ct=0;x.max_ct=0;
-    let mut proof=hue_runtime_receipt(r,c,h);
+    let mut proof=hue_runtime_receipt(r,c,h,x);
     let mut expected=77u64;
     let mut loop_id=1u64;
     proof.mapped_profile=5;
-    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected);
+    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected,hue_runtime_authority());
     assert!(v.proposal.status==21 && v.proposal.domain_status==0 && v.proposal.op==0 && v.proposal.expires==0 && v.proposal.physical==0 && v.proposal.generation==0 && v.receipt==0 && v.observed_power==0 && !v.level_known && v.level==0 && v.observation_expiry==0);
 }
 
@@ -1014,11 +1027,11 @@ fn hue_runtime_mapping_revision_wrong() {
     let mut b=runtime_config_fixture(4,1,22,100);
     let mut h=hue_runtime_report();
     x.ct_supported=false;x.ct_known=false;x.ct=0;x.want_ct=0;x.min_ct=0;x.max_ct=0;
-    let mut proof=hue_runtime_receipt(r,c,h);
+    let mut proof=hue_runtime_receipt(r,c,h,x);
     let mut expected=77u64;
     let mut loop_id=1u64;
     proof.mapped_revision=9;
-    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected);
+    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected,hue_runtime_authority());
     assert!(v.proposal.status==21 && v.proposal.domain_status==0 && v.proposal.op==0 && v.proposal.expires==0 && v.proposal.physical==0 && v.proposal.generation==0 && v.receipt==0 && v.observed_power==0 && !v.level_known && v.level==0 && v.observation_expiry==0);
 }
 
@@ -1034,10 +1047,10 @@ fn hue_runtime_wrong_bridge() {
     x.ct_supported=false;x.ct_known=false;x.ct=0;x.want_ct=0;x.min_ct=0;x.max_ct=0;
     h.bridge=12;
     h.expected_bridge=12;
-    let mut proof=hue_runtime_receipt(r,c,h);
+    let mut proof=hue_runtime_receipt(r,c,h,x);
     let mut expected=77u64;
     let mut loop_id=1u64;
-    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected);
+    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected,hue_runtime_authority());
     assert!(v.proposal.status==21 && v.proposal.domain_status==0 && v.proposal.op==0 && v.proposal.expires==0 && v.proposal.physical==0 && v.proposal.generation==0 && v.receipt==0 && v.observed_power==0 && !v.level_known && v.level==0 && v.observation_expiry==0);
 }
 
@@ -1053,10 +1066,10 @@ fn hue_runtime_wrong_light() {
     x.ct_supported=false;x.ct_known=false;x.ct=0;x.want_ct=0;x.min_ct=0;x.max_ct=0;
     h.light=23;
     h.expected_light=23;
-    let mut proof=hue_runtime_receipt(r,c,h);
+    let mut proof=hue_runtime_receipt(r,c,h,x);
     let mut expected=77u64;
     let mut loop_id=1u64;
-    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected);
+    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected,hue_runtime_authority());
     assert!(v.proposal.status==21 && v.proposal.domain_status==0 && v.proposal.op==0 && v.proposal.expires==0 && v.proposal.physical==0 && v.proposal.generation==0 && v.receipt==0 && v.observed_power==0 && !v.level_known && v.level==0 && v.observation_expiry==0);
 }
 
@@ -1072,10 +1085,10 @@ fn hue_runtime_wrong_binding() {
     x.ct_supported=false;x.ct_known=false;x.ct=0;x.want_ct=0;x.min_ct=0;x.max_ct=0;
     h.binding=4;
     h.expected_binding=4;
-    let mut proof=hue_runtime_receipt(r,c,h);
+    let mut proof=hue_runtime_receipt(r,c,h,x);
     let mut expected=77u64;
     let mut loop_id=1u64;
-    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected);
+    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected,hue_runtime_authority());
     assert!(v.proposal.status==21 && v.proposal.domain_status==0 && v.proposal.op==0 && v.proposal.expires==0 && v.proposal.physical==0 && v.proposal.generation==0 && v.receipt==0 && v.observed_power==0 && !v.level_known && v.level==0 && v.observation_expiry==0);
 }
 
@@ -1091,10 +1104,10 @@ fn hue_runtime_wrong_scope() {
     x.ct_supported=false;x.ct_known=false;x.ct=0;x.want_ct=0;x.min_ct=0;x.max_ct=0;
     h.scope=4;
     h.expected_scope=4;
-    let mut proof=hue_runtime_receipt(r,c,h);
+    let mut proof=hue_runtime_receipt(r,c,h,x);
     let mut expected=77u64;
     let mut loop_id=1u64;
-    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected);
+    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected,hue_runtime_authority());
     assert!(v.proposal.status==21 && v.proposal.domain_status==0 && v.proposal.op==0 && v.proposal.expires==0 && v.proposal.physical==0 && v.proposal.generation==0 && v.receipt==0 && v.observed_power==0 && !v.level_known && v.level==0 && v.observation_expiry==0);
 }
 
@@ -1110,10 +1123,10 @@ fn hue_runtime_wrong_clock() {
     x.ct_supported=false;x.ct_known=false;x.ct=0;x.want_ct=0;x.min_ct=0;x.max_ct=0;
     h.clock=6;
     h.expected_clock=6;
-    let mut proof=hue_runtime_receipt(r,c,h);
+    let mut proof=hue_runtime_receipt(r,c,h,x);
     let mut expected=77u64;
     let mut loop_id=1u64;
-    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected);
+    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected,hue_runtime_authority());
     assert!(v.proposal.status==21 && v.proposal.domain_status==0 && v.proposal.op==0 && v.proposal.expires==0 && v.proposal.physical==0 && v.proposal.generation==0 && v.receipt==0 && v.observed_power==0 && !v.level_known && v.level==0 && v.observation_expiry==0);
 }
 
@@ -1128,10 +1141,10 @@ fn hue_runtime_wrong_obs_seq() {
     let mut h=hue_runtime_report();
     x.ct_supported=false;x.ct_known=false;x.ct=0;x.want_ct=0;x.min_ct=0;x.max_ct=0;
     h.seq=102;
-    let mut proof=hue_runtime_receipt(r,c,h);
+    let mut proof=hue_runtime_receipt(r,c,h,x);
     let mut expected=77u64;
     let mut loop_id=1u64;
-    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected);
+    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected,hue_runtime_authority());
     assert!(v.proposal.status==21 && v.proposal.domain_status==0 && v.proposal.op==0 && v.proposal.expires==0 && v.proposal.physical==0 && v.proposal.generation==0 && v.receipt==0 && v.observed_power==0 && !v.level_known && v.level==0 && v.observation_expiry==0);
 }
 
@@ -1146,10 +1159,10 @@ fn hue_runtime_wrong_capture_unit() {
     let mut h=hue_runtime_report();
     x.ct_supported=false;x.ct_known=false;x.ct=0;x.want_ct=0;x.min_ct=0;x.max_ct=0;
     h.capture=990;
-    let mut proof=hue_runtime_receipt(r,c,h);
+    let mut proof=hue_runtime_receipt(r,c,h,x);
     let mut expected=77u64;
     let mut loop_id=1u64;
-    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected);
+    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected,hue_runtime_authority());
     assert!(v.proposal.status==21 && v.proposal.domain_status==0 && v.proposal.op==0 && v.proposal.expires==0 && v.proposal.physical==0 && v.proposal.generation==0 && v.receipt==0 && v.observed_power==0 && !v.level_known && v.level==0 && v.observation_expiry==0);
 }
 
@@ -1164,10 +1177,10 @@ fn hue_runtime_bad_now_unit() {
     let mut h=hue_runtime_report();
     x.ct_supported=false;x.ct_known=false;x.ct=0;x.want_ct=0;x.min_ct=0;x.max_ct=0;
     h.now=1000;
-    let mut proof=hue_runtime_receipt(r,c,h);
+    let mut proof=hue_runtime_receipt(r,c,h,x);
     let mut expected=77u64;
     let mut loop_id=1u64;
-    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected);
+    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected,hue_runtime_authority());
     assert!(v.proposal.status==21 && v.proposal.domain_status==0 && v.proposal.op==0 && v.proposal.expires==0 && v.proposal.physical==0 && v.proposal.generation==0 && v.receipt==0 && v.observed_power==0 && !v.level_known && v.level==0 && v.observation_expiry==0);
 }
 
@@ -1182,10 +1195,10 @@ fn hue_runtime_connect_future() {
     let mut h=hue_runtime_report();
     x.ct_supported=false;x.ct_known=false;x.ct=0;x.want_ct=0;x.min_ct=0;x.max_ct=0;
     h.connect_capture=1000001;
-    let mut proof=hue_runtime_receipt(r,c,h);
+    let mut proof=hue_runtime_receipt(r,c,h,x);
     let mut expected=77u64;
     let mut loop_id=1u64;
-    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected);
+    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected,hue_runtime_authority());
     assert!(v.proposal.status==22 && v.proposal.domain_status==5 && v.proposal.op==0 && v.proposal.expires==0 && v.proposal.physical==0 && v.proposal.generation==0 && v.receipt==0 && v.observed_power==0 && !v.level_known && v.level==0 && v.observation_expiry==0);
 }
 
@@ -1200,10 +1213,10 @@ fn hue_runtime_connect_skew_excess() {
     let mut h=hue_runtime_report();
     x.ct_supported=false;x.ct_known=false;x.ct=0;x.want_ct=0;x.min_ct=0;x.max_ct=0;
     h.connect_capture=984000;
-    let mut proof=hue_runtime_receipt(r,c,h);
+    let mut proof=hue_runtime_receipt(r,c,h,x);
     let mut expected=77u64;
     let mut loop_id=1u64;
-    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected);
+    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected,hue_runtime_authority());
     assert!(v.proposal.status==22 && v.proposal.domain_status==5 && v.proposal.op==0 && v.proposal.expires==0 && v.proposal.physical==0 && v.proposal.generation==0 && v.receipt==0 && v.observed_power==0 && !v.level_known && v.level==0 && v.observation_expiry==0);
 }
 
@@ -1218,10 +1231,10 @@ fn hue_runtime_tls_bad() {
     let mut h=hue_runtime_report();
     x.ct_supported=false;x.ct_known=false;x.ct=0;x.want_ct=0;x.min_ct=0;x.max_ct=0;
     h.tls_verified=false;
-    let mut proof=hue_runtime_receipt(r,c,h);
+    let mut proof=hue_runtime_receipt(r,c,h,x);
     let mut expected=77u64;
     let mut loop_id=1u64;
-    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected);
+    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected,hue_runtime_authority());
     assert!(v.proposal.status==22 && v.proposal.domain_status==3 && v.proposal.op==0 && v.proposal.expires==0 && v.proposal.physical==0 && v.proposal.generation==0 && v.receipt==0 && v.observed_power==0 && !v.level_known && v.level==0 && v.observation_expiry==0);
 }
 
@@ -1236,10 +1249,10 @@ fn hue_runtime_reach_unknown() {
     let mut h=hue_runtime_report();
     x.ct_supported=false;x.ct_known=false;x.ct=0;x.want_ct=0;x.min_ct=0;x.max_ct=0;
     h.reach=0;
-    let mut proof=hue_runtime_receipt(r,c,h);
+    let mut proof=hue_runtime_receipt(r,c,h,x);
     let mut expected=77u64;
     let mut loop_id=1u64;
-    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected);
+    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected,hue_runtime_authority());
     assert!(v.proposal.status==22 && v.proposal.domain_status==5 && v.proposal.op==0 && v.proposal.expires==0 && v.proposal.physical==0 && v.proposal.generation==0 && v.receipt==0 && v.observed_power==0 && !v.level_known && v.level==0 && v.observation_expiry==0);
 }
 
@@ -1254,10 +1267,10 @@ fn hue_runtime_unreachable() {
     let mut h=hue_runtime_report();
     x.ct_supported=false;x.ct_known=false;x.ct=0;x.want_ct=0;x.min_ct=0;x.max_ct=0;
     h.reach=2;
-    let mut proof=hue_runtime_receipt(r,c,h);
+    let mut proof=hue_runtime_receipt(r,c,h,x);
     let mut expected=77u64;
     let mut loop_id=1u64;
-    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected);
+    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected,hue_runtime_authority());
     assert!(v.proposal.status==22 && v.proposal.domain_status==5 && v.proposal.op==0 && v.proposal.expires==0 && v.proposal.physical==0 && v.proposal.generation==0 && v.receipt==0 && v.observed_power==0 && !v.level_known && v.level==0 && v.observation_expiry==0);
 }
 
@@ -1272,10 +1285,10 @@ fn hue_runtime_bad_level() {
     let mut h=hue_runtime_report();
     x.ct_supported=false;x.ct_known=false;x.ct=0;x.want_ct=0;x.min_ct=0;x.max_ct=0;
     h.level=10001;
-    let mut proof=hue_runtime_receipt(r,c,h);
+    let mut proof=hue_runtime_receipt(r,c,h,x);
     let mut expected=77u64;
     let mut loop_id=1u64;
-    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected);
+    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected,hue_runtime_authority());
     assert!(v.proposal.status==22 && v.proposal.domain_status==5 && v.proposal.op==0 && v.proposal.expires==0 && v.proposal.physical==0 && v.proposal.generation==0 && v.receipt==0 && v.observed_power==0 && !v.level_known && v.level==0 && v.observation_expiry==0);
 }
 
@@ -1290,10 +1303,10 @@ fn hue_runtime_injected_power() {
     let mut h=hue_runtime_report();
     x.ct_supported=false;x.ct_known=false;x.ct=0;x.want_ct=0;x.min_ct=0;x.max_ct=0;
     x.power=2;
-    let mut proof=hue_runtime_receipt(r,c,h);
+    let mut proof=hue_runtime_receipt(r,c,h,x);
     let mut expected=77u64;
     let mut loop_id=1u64;
-    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected);
+    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected,hue_runtime_authority());
     assert!(v.proposal.status==23 && v.proposal.domain_status==0 && v.proposal.op==0 && v.proposal.expires==0 && v.proposal.physical==0 && v.proposal.generation==0 && v.receipt==0 && v.observed_power==0 && !v.level_known && v.level==0 && v.observation_expiry==0);
 }
 
@@ -1308,10 +1321,10 @@ fn hue_runtime_injected_level() {
     let mut h=hue_runtime_report();
     x.ct_supported=false;x.ct_known=false;x.ct=0;x.want_ct=0;x.min_ct=0;x.max_ct=0;
     x.level=6000;
-    let mut proof=hue_runtime_receipt(r,c,h);
+    let mut proof=hue_runtime_receipt(r,c,h,x);
     let mut expected=77u64;
     let mut loop_id=1u64;
-    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected);
+    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected,hue_runtime_authority());
     assert!(v.proposal.status==23 && v.proposal.domain_status==0 && v.proposal.op==0 && v.proposal.expires==0 && v.proposal.physical==0 && v.proposal.generation==0 && v.receipt==0 && v.observed_power==0 && !v.level_known && v.level==0 && v.observation_expiry==0);
 }
 
@@ -1326,10 +1339,10 @@ fn hue_runtime_injected_dimmable() {
     let mut h=hue_runtime_report();
     x.ct_supported=false;x.ct_known=false;x.ct=0;x.want_ct=0;x.min_ct=0;x.max_ct=0;
     x.level_supported=false;
-    let mut proof=hue_runtime_receipt(r,c,h);
+    let mut proof=hue_runtime_receipt(r,c,h,x);
     let mut expected=77u64;
     let mut loop_id=1u64;
-    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected);
+    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected,hue_runtime_authority());
     assert!(v.proposal.status==23 && v.proposal.domain_status==0 && v.proposal.op==0 && v.proposal.expires==0 && v.proposal.physical==0 && v.proposal.generation==0 && v.receipt==0 && v.observed_power==0 && !v.level_known && v.level==0 && v.observation_expiry==0);
 }
 
@@ -1344,10 +1357,10 @@ fn hue_runtime_injected_known() {
     let mut h=hue_runtime_report();
     x.ct_supported=false;x.ct_known=false;x.ct=0;x.want_ct=0;x.min_ct=0;x.max_ct=0;
     x.level_known=false;
-    let mut proof=hue_runtime_receipt(r,c,h);
+    let mut proof=hue_runtime_receipt(r,c,h,x);
     let mut expected=77u64;
     let mut loop_id=1u64;
-    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected);
+    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected,hue_runtime_authority());
     assert!(v.proposal.status==23 && v.proposal.domain_status==0 && v.proposal.op==0 && v.proposal.expires==0 && v.proposal.physical==0 && v.proposal.generation==0 && v.receipt==0 && v.observed_power==0 && !v.level_known && v.level==0 && v.observation_expiry==0);
 }
 
@@ -1362,10 +1375,10 @@ fn hue_runtime_injected_ct_request() {
     let mut h=hue_runtime_report();
     x.ct_supported=false;x.ct_known=false;x.ct=0;x.want_ct=0;x.min_ct=0;x.max_ct=0;
     x.ct_mode=1;
-    let mut proof=hue_runtime_receipt(r,c,h);
+    let mut proof=hue_runtime_receipt(r,c,h,x);
     let mut expected=77u64;
     let mut loop_id=1u64;
-    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected);
+    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected,hue_runtime_authority());
     assert!(v.proposal.status==23 && v.proposal.domain_status==0 && v.proposal.op==0 && v.proposal.expires==0 && v.proposal.physical==0 && v.proposal.generation==0 && v.receipt==0 && v.observed_power==0 && !v.level_known && v.level==0 && v.observation_expiry==0);
 }
 
@@ -1381,10 +1394,10 @@ fn hue_runtime_injected_ct_observation() {
     x.ct_supported=false;x.ct_known=false;x.ct=0;x.want_ct=0;x.min_ct=0;x.max_ct=0;
     x.ct_known=true;
     x.ct=250;
-    let mut proof=hue_runtime_receipt(r,c,h);
+    let mut proof=hue_runtime_receipt(r,c,h,x);
     let mut expected=77u64;
     let mut loop_id=1u64;
-    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected);
+    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected,hue_runtime_authority());
     assert!(v.proposal.status==23 && v.proposal.domain_status==0 && v.proposal.op==0 && v.proposal.expires==0 && v.proposal.physical==0 && v.proposal.generation==0 && v.receipt==0 && v.observed_power==0 && !v.level_known && v.level==0 && v.observation_expiry==0);
 }
 
@@ -1399,10 +1412,10 @@ fn hue_runtime_native_safety_hold() {
     let mut h=hue_runtime_report();
     x.ct_supported=false;x.ct_known=false;x.ct=0;x.want_ct=0;x.min_ct=0;x.max_ct=0;
     x.safety_hold=true;
-    let mut proof=hue_runtime_receipt(r,c,h);
+    let mut proof=hue_runtime_receipt(r,c,h,x);
     let mut expected=77u64;
     let mut loop_id=1u64;
-    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected);
+    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected,hue_runtime_authority());
     assert!(v.proposal.status==18 && v.proposal.domain_status==2 && v.proposal.op==0 && v.proposal.expires==0 && v.proposal.physical==0 && v.proposal.generation==0 && v.receipt==0 && v.observed_power==0 && !v.level_known && v.level==0 && v.observation_expiry==0);
 }
 
@@ -1417,10 +1430,10 @@ fn hue_runtime_native_lease_fence() {
     let mut h=hue_runtime_report();
     x.ct_supported=false;x.ct_known=false;x.ct=0;x.want_ct=0;x.min_ct=0;x.max_ct=0;
     r.current_lease_fence=8;
-    let mut proof=hue_runtime_receipt(r,c,h);
+    let mut proof=hue_runtime_receipt(r,c,h,x);
     let mut expected=77u64;
     let mut loop_id=1u64;
-    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected);
+    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected,hue_runtime_authority());
     assert!(v.proposal.status==14 && v.proposal.domain_status==0 && v.proposal.op==0 && v.proposal.expires==0 && v.proposal.physical==0 && v.proposal.generation==0 && v.receipt==0 && v.observed_power==0 && !v.level_known && v.level==0 && v.observation_expiry==0);
 }
 
@@ -1435,9 +1448,114 @@ fn hue_runtime_native_prior_receipt_not_durable() {
     let mut h=hue_runtime_report();
     x.ct_supported=false;x.ct_known=false;x.ct=0;x.want_ct=0;x.min_ct=0;x.max_ct=0;
     e.atomic_durable=false;
-    let mut proof=hue_runtime_receipt(r,c,h);
+    let mut proof=hue_runtime_receipt(r,c,h,x);
     let mut expected=77u64;
     let mut loop_id=1u64;
-    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected);
+    let v=runtime_hue_observation(r,b,loop_id,leased,c,e,x,h,proof,expected,hue_runtime_authority());
     assert!(v.proposal.status==13 && v.proposal.domain_status==0 && v.proposal.op==0 && v.proposal.expires==0 && v.proposal.physical==0 && v.proposal.generation==0 && v.receipt==0 && v.observed_power==0 && !v.level_known && v.level==0 && v.observation_expiry==0);
+}
+
+#[test]
+fn hue_authority_unknown_pair() {
+    let mut r=runtime_context();let leased=runtime_row();let c=runtime_candidate();let e=runtime_evidence(c);let mut x=runtime_light();let b=runtime_config_fixture(4,1,22,100);let mut h=hue_runtime_report();x.ct_supported=false;x.ct_known=false;x.ct=0;x.want_ct=0;x.min_ct=0;x.max_ct=0;let mut proof=hue_runtime_receipt(r,c,h,x);let mut authority=hue_runtime_authority();authority.pair_epoch=0;let v=runtime_hue_observation(r,b,1,leased,c,e,x,h,proof,77,authority);assert!(v.proposal.status==24 && v.proposal.op==0 && v.proposal.expires==0 && v.proposal.physical==0 && v.receipt==0 && v.observed_power==0 && v.level==0 && v.observation_expiry==0 && v.pair_epoch==0 && v.policy_generation==0 && v.intent_seq==0);
+}
+
+#[test]
+fn hue_authority_unknown_receipt_pair() {
+    let mut r=runtime_context();let leased=runtime_row();let c=runtime_candidate();let e=runtime_evidence(c);let mut x=runtime_light();let b=runtime_config_fixture(4,1,22,100);let mut h=hue_runtime_report();x.ct_supported=false;x.ct_known=false;x.ct=0;x.want_ct=0;x.min_ct=0;x.max_ct=0;let mut proof=hue_runtime_receipt(r,c,h,x);let mut authority=hue_runtime_authority();proof.pair_epoch=0;let v=runtime_hue_observation(r,b,1,leased,c,e,x,h,proof,77,authority);assert!(v.proposal.status==24 && v.proposal.op==0 && v.proposal.expires==0 && v.proposal.physical==0 && v.receipt==0 && v.observed_power==0 && v.level==0 && v.observation_expiry==0 && v.pair_epoch==0 && v.policy_generation==0 && v.intent_seq==0);
+}
+
+#[test]
+fn hue_authority_pair_replaced() {
+    let mut r=runtime_context();let leased=runtime_row();let c=runtime_candidate();let e=runtime_evidence(c);let mut x=runtime_light();let b=runtime_config_fixture(4,1,22,100);let mut h=hue_runtime_report();x.ct_supported=false;x.ct_known=false;x.ct=0;x.want_ct=0;x.min_ct=0;x.max_ct=0;let mut proof=hue_runtime_receipt(r,c,h,x);let mut authority=hue_runtime_authority();authority.pair_epoch=8;let v=runtime_hue_observation(r,b,1,leased,c,e,x,h,proof,77,authority);assert!(v.proposal.status==24 && v.proposal.op==0 && v.proposal.expires==0 && v.proposal.physical==0 && v.receipt==0 && v.observed_power==0 && v.level==0 && v.observation_expiry==0 && v.pair_epoch==0 && v.policy_generation==0 && v.intent_seq==0);
+}
+
+#[test]
+fn hue_authority_pair_receipt_replay() {
+    let mut r=runtime_context();let leased=runtime_row();let c=runtime_candidate();let e=runtime_evidence(c);let mut x=runtime_light();let b=runtime_config_fixture(4,1,22,100);let mut h=hue_runtime_report();x.ct_supported=false;x.ct_known=false;x.ct=0;x.want_ct=0;x.min_ct=0;x.max_ct=0;let mut proof=hue_runtime_receipt(r,c,h,x);let mut authority=hue_runtime_authority();proof.pair_epoch=8;let v=runtime_hue_observation(r,b,1,leased,c,e,x,h,proof,77,authority);assert!(v.proposal.status==24 && v.proposal.op==0 && v.proposal.expires==0 && v.proposal.physical==0 && v.receipt==0 && v.observed_power==0 && v.level==0 && v.observation_expiry==0 && v.pair_epoch==0 && v.policy_generation==0 && v.intent_seq==0);
+}
+
+#[test]
+fn hue_authority_pair_authority_unverified() {
+    let mut r=runtime_context();let leased=runtime_row();let c=runtime_candidate();let e=runtime_evidence(c);let mut x=runtime_light();let b=runtime_config_fixture(4,1,22,100);let mut h=hue_runtime_report();x.ct_supported=false;x.ct_known=false;x.ct=0;x.want_ct=0;x.min_ct=0;x.max_ct=0;let mut proof=hue_runtime_receipt(r,c,h,x);let mut authority=hue_runtime_authority();authority.verified=false;let v=runtime_hue_observation(r,b,1,leased,c,e,x,h,proof,77,authority);assert!(v.proposal.status==24 && v.proposal.op==0 && v.proposal.expires==0 && v.proposal.physical==0 && v.receipt==0 && v.observed_power==0 && v.level==0 && v.observation_expiry==0 && v.pair_epoch==0 && v.policy_generation==0 && v.intent_seq==0);
+}
+
+#[test]
+fn hue_authority_pair_authority_wrong_device() {
+    let mut r=runtime_context();let leased=runtime_row();let c=runtime_candidate();let e=runtime_evidence(c);let mut x=runtime_light();let b=runtime_config_fixture(4,1,22,100);let mut h=hue_runtime_report();x.ct_supported=false;x.ct_known=false;x.ct=0;x.want_ct=0;x.min_ct=0;x.max_ct=0;let mut proof=hue_runtime_receipt(r,c,h,x);let mut authority=hue_runtime_authority();authority.physical=23;let v=runtime_hue_observation(r,b,1,leased,c,e,x,h,proof,77,authority);assert!(v.proposal.status==24 && v.proposal.op==0 && v.proposal.expires==0 && v.proposal.physical==0 && v.receipt==0 && v.observed_power==0 && v.level==0 && v.observation_expiry==0 && v.pair_epoch==0 && v.policy_generation==0 && v.intent_seq==0);
+}
+
+#[test]
+fn hue_authority_pair_authority_wrong_bridge() {
+    let mut r=runtime_context();let leased=runtime_row();let c=runtime_candidate();let e=runtime_evidence(c);let mut x=runtime_light();let b=runtime_config_fixture(4,1,22,100);let mut h=hue_runtime_report();x.ct_supported=false;x.ct_known=false;x.ct=0;x.want_ct=0;x.min_ct=0;x.max_ct=0;let mut proof=hue_runtime_receipt(r,c,h,x);let mut authority=hue_runtime_authority();authority.controller=12;let v=runtime_hue_observation(r,b,1,leased,c,e,x,h,proof,77,authority);assert!(v.proposal.status==24 && v.proposal.op==0 && v.proposal.expires==0 && v.proposal.physical==0 && v.receipt==0 && v.observed_power==0 && v.level==0 && v.observation_expiry==0 && v.pair_epoch==0 && v.policy_generation==0 && v.intent_seq==0);
+}
+
+#[test]
+fn hue_authority_pair_authority_wrong_binding() {
+    let mut r=runtime_context();let leased=runtime_row();let c=runtime_candidate();let e=runtime_evidence(c);let mut x=runtime_light();let b=runtime_config_fixture(4,1,22,100);let mut h=hue_runtime_report();x.ct_supported=false;x.ct_known=false;x.ct=0;x.want_ct=0;x.min_ct=0;x.max_ct=0;let mut proof=hue_runtime_receipt(r,c,h,x);let mut authority=hue_runtime_authority();authority.binding=4;let v=runtime_hue_observation(r,b,1,leased,c,e,x,h,proof,77,authority);assert!(v.proposal.status==24 && v.proposal.op==0 && v.proposal.expires==0 && v.proposal.physical==0 && v.receipt==0 && v.observed_power==0 && v.level==0 && v.observation_expiry==0 && v.pair_epoch==0 && v.policy_generation==0 && v.intent_seq==0);
+}
+
+#[test]
+fn hue_authority_pair_authority_wrong_registry() {
+    let mut r=runtime_context();let leased=runtime_row();let c=runtime_candidate();let e=runtime_evidence(c);let mut x=runtime_light();let b=runtime_config_fixture(4,1,22,100);let mut h=hue_runtime_report();x.ct_supported=false;x.ct_known=false;x.ct=0;x.want_ct=0;x.min_ct=0;x.max_ct=0;let mut proof=hue_runtime_receipt(r,c,h,x);let mut authority=hue_runtime_authority();authority.registry=4;let v=runtime_hue_observation(r,b,1,leased,c,e,x,h,proof,77,authority);assert!(v.proposal.status==24 && v.proposal.op==0 && v.proposal.expires==0 && v.proposal.physical==0 && v.receipt==0 && v.observed_power==0 && v.level==0 && v.observation_expiry==0 && v.pair_epoch==0 && v.policy_generation==0 && v.intent_seq==0);
+}
+
+#[test]
+fn hue_authority_policy_revoked() {
+    let mut r=runtime_context();let leased=runtime_row();let c=runtime_candidate();let e=runtime_evidence(c);let mut x=runtime_light();let b=runtime_config_fixture(4,1,22,100);let mut h=hue_runtime_report();x.ct_supported=false;x.ct_known=false;x.ct=0;x.want_ct=0;x.min_ct=0;x.max_ct=0;let mut proof=hue_runtime_receipt(r,c,h,x);let mut authority=hue_runtime_authority();authority.policy_generation=43;let v=runtime_hue_observation(r,b,1,leased,c,e,x,h,proof,77,authority);assert!(v.proposal.status==24 && v.proposal.op==0 && v.proposal.expires==0 && v.proposal.physical==0 && v.receipt==0 && v.observed_power==0 && v.level==0 && v.observation_expiry==0 && v.pair_epoch==0 && v.policy_generation==0 && v.intent_seq==0);
+}
+
+#[test]
+fn hue_authority_policy_expiry_mismatch() {
+    let mut r=runtime_context();let leased=runtime_row();let c=runtime_candidate();let e=runtime_evidence(c);let mut x=runtime_light();let b=runtime_config_fixture(4,1,22,100);let mut h=hue_runtime_report();x.ct_supported=false;x.ct_known=false;x.ct=0;x.want_ct=0;x.min_ct=0;x.max_ct=0;let mut proof=hue_runtime_receipt(r,c,h,x);let mut authority=hue_runtime_authority();proof.policy_until=1049;let v=runtime_hue_observation(r,b,1,leased,c,e,x,h,proof,77,authority);assert!(v.proposal.status==24 && v.proposal.op==0 && v.proposal.expires==0 && v.proposal.physical==0 && v.receipt==0 && v.observed_power==0 && v.level==0 && v.observation_expiry==0 && v.pair_epoch==0 && v.policy_generation==0 && v.intent_seq==0);
+}
+
+#[test]
+fn hue_authority_policy_expired() {
+    let mut r=runtime_context();let leased=runtime_row();let c=runtime_candidate();let e=runtime_evidence(c);let mut x=runtime_light();let b=runtime_config_fixture(4,1,22,100);let mut h=hue_runtime_report();x.ct_supported=false;x.ct_known=false;x.ct=0;x.want_ct=0;x.min_ct=0;x.max_ct=0;let mut proof=hue_runtime_receipt(r,c,h,x);let mut authority=hue_runtime_authority();authority.policy_until=1000;proof.policy_until=1000;let v=runtime_hue_observation(r,b,1,leased,c,e,x,h,proof,77,authority);assert!(v.proposal.status==24 && v.proposal.op==0 && v.proposal.expires==0 && v.proposal.physical==0 && v.receipt==0 && v.observed_power==0 && v.level==0 && v.observation_expiry==0 && v.pair_epoch==0 && v.policy_generation==0 && v.intent_seq==0);
+}
+
+#[test]
+fn hue_authority_desired_power_smuggled() {
+    let mut r=runtime_context();let leased=runtime_row();let c=runtime_candidate();let e=runtime_evidence(c);let mut x=runtime_light();let b=runtime_config_fixture(4,1,22,100);let mut h=hue_runtime_report();x.ct_supported=false;x.ct_known=false;x.ct=0;x.want_ct=0;x.min_ct=0;x.max_ct=0;let mut proof=hue_runtime_receipt(r,c,h,x);let mut authority=hue_runtime_authority();x.want_power=1;let v=runtime_hue_observation(r,b,1,leased,c,e,x,h,proof,77,authority);assert!(v.proposal.status==25 && v.proposal.op==0 && v.proposal.expires==0 && v.proposal.physical==0 && v.receipt==0 && v.observed_power==0 && v.level==0 && v.observation_expiry==0 && v.pair_epoch==0 && v.policy_generation==0 && v.intent_seq==0);
+}
+
+#[test]
+fn hue_authority_desired_level_smuggled() {
+    let mut r=runtime_context();let leased=runtime_row();let c=runtime_candidate();let e=runtime_evidence(c);let mut x=runtime_light();let b=runtime_config_fixture(4,1,22,100);let mut h=hue_runtime_report();x.ct_supported=false;x.ct_known=false;x.ct=0;x.want_ct=0;x.min_ct=0;x.max_ct=0;let mut proof=hue_runtime_receipt(r,c,h,x);let mut authority=hue_runtime_authority();x.want_level=4500;let v=runtime_hue_observation(r,b,1,leased,c,e,x,h,proof,77,authority);assert!(v.proposal.status==25 && v.proposal.op==0 && v.proposal.expires==0 && v.proposal.physical==0 && v.receipt==0 && v.observed_power==0 && v.level==0 && v.observation_expiry==0 && v.pair_epoch==0 && v.policy_generation==0 && v.intent_seq==0);
+}
+
+#[test]
+fn hue_authority_desired_mode_smuggled() {
+    let mut r=runtime_context();let leased=runtime_row();let c=runtime_candidate();let e=runtime_evidence(c);let mut x=runtime_light();let b=runtime_config_fixture(4,1,22,100);let mut h=hue_runtime_report();x.ct_supported=false;x.ct_known=false;x.ct=0;x.want_ct=0;x.min_ct=0;x.max_ct=0;let mut proof=hue_runtime_receipt(r,c,h,x);let mut authority=hue_runtime_authority();x.level_mode=1;let v=runtime_hue_observation(r,b,1,leased,c,e,x,h,proof,77,authority);assert!(v.proposal.status==25 && v.proposal.op==0 && v.proposal.expires==0 && v.proposal.physical==0 && v.receipt==0 && v.observed_power==0 && v.level==0 && v.observation_expiry==0 && v.pair_epoch==0 && v.policy_generation==0 && v.intent_seq==0);
+}
+
+#[test]
+fn hue_authority_policy_hold_smuggled() {
+    let mut r=runtime_context();let leased=runtime_row();let c=runtime_candidate();let e=runtime_evidence(c);let mut x=runtime_light();let b=runtime_config_fixture(4,1,22,100);let mut h=hue_runtime_report();x.ct_supported=false;x.ct_known=false;x.ct=0;x.want_ct=0;x.min_ct=0;x.max_ct=0;let mut proof=hue_runtime_receipt(r,c,h,x);let mut authority=hue_runtime_authority();x.hold=true;let v=runtime_hue_observation(r,b,1,leased,c,e,x,h,proof,77,authority);assert!(v.proposal.status==25 && v.proposal.op==0 && v.proposal.expires==0 && v.proposal.physical==0 && v.receipt==0 && v.observed_power==0 && v.level==0 && v.observation_expiry==0 && v.pair_epoch==0 && v.policy_generation==0 && v.intent_seq==0);
+}
+
+#[test]
+fn hue_authority_policy_bounds_smuggled() {
+    let mut r=runtime_context();let leased=runtime_row();let c=runtime_candidate();let e=runtime_evidence(c);let mut x=runtime_light();let b=runtime_config_fixture(4,1,22,100);let mut h=hue_runtime_report();x.ct_supported=false;x.ct_known=false;x.ct=0;x.want_ct=0;x.min_ct=0;x.max_ct=0;let mut proof=hue_runtime_receipt(r,c,h,x);let mut authority=hue_runtime_authority();x.max_level=9000;let v=runtime_hue_observation(r,b,1,leased,c,e,x,h,proof,77,authority);assert!(v.proposal.status==25 && v.proposal.op==0 && v.proposal.expires==0 && v.proposal.physical==0 && v.receipt==0 && v.observed_power==0 && v.level==0 && v.observation_expiry==0 && v.pair_epoch==0 && v.policy_generation==0 && v.intent_seq==0);
+}
+
+#[test]
+fn hue_authority_intent_sequence_smuggled() {
+    let mut r=runtime_context();let leased=runtime_row();let c=runtime_candidate();let e=runtime_evidence(c);let mut x=runtime_light();let b=runtime_config_fixture(4,1,22,100);let mut h=hue_runtime_report();x.ct_supported=false;x.ct_known=false;x.ct=0;x.want_ct=0;x.min_ct=0;x.max_ct=0;let mut proof=hue_runtime_receipt(r,c,h,x);let mut authority=hue_runtime_authority();x.intent_seq=12;let v=runtime_hue_observation(r,b,1,leased,c,e,x,h,proof,77,authority);assert!(v.proposal.status==25 && v.proposal.op==0 && v.proposal.expires==0 && v.proposal.physical==0 && v.receipt==0 && v.observed_power==0 && v.level==0 && v.observation_expiry==0 && v.pair_epoch==0 && v.policy_generation==0 && v.intent_seq==0);
+}
+
+#[test]
+fn hue_authority_hard_age_expired() {
+    let mut r=runtime_context();let leased=runtime_row();let c=runtime_candidate();let e=runtime_evidence(c);let mut x=runtime_light();let b=runtime_config_fixture(4,1,22,100);let mut h=hue_runtime_report();x.ct_supported=false;x.ct_known=false;x.ct=0;x.want_ct=0;x.min_ct=0;x.max_ct=0;let mut proof=hue_runtime_receipt(r,c,h,x);let mut authority=hue_runtime_authority();r.capture=970;h.capture=970000;h.connect_capture=971000;x.capture=970;proof=hue_runtime_receipt(r,c,h,x);let v=runtime_hue_observation(r,b,1,leased,c,e,x,h,proof,77,authority);assert!(v.proposal.status==22 && v.proposal.op==0 && v.proposal.expires==0 && v.proposal.physical==0 && v.receipt==0 && v.observed_power==0 && v.level==0 && v.observation_expiry==0 && v.pair_epoch==0 && v.policy_generation==0 && v.intent_seq==0);
+}
+
+#[test]
+fn hue_authority_hard_age_connect_expired() {
+    let mut r=runtime_context();let leased=runtime_row();let c=runtime_candidate();let e=runtime_evidence(c);let mut x=runtime_light();let b=runtime_config_fixture(4,1,22,100);let mut h=hue_runtime_report();x.ct_supported=false;x.ct_known=false;x.ct=0;x.want_ct=0;x.min_ct=0;x.max_ct=0;let mut proof=hue_runtime_receipt(r,c,h,x);let mut authority=hue_runtime_authority();r.capture=974;h.capture=974000;h.connect_capture=970000;x.capture=974;proof=hue_runtime_receipt(r,c,h,x);let v=runtime_hue_observation(r,b,1,leased,c,e,x,h,proof,77,authority);assert!(v.proposal.status==22 && v.proposal.op==0 && v.proposal.expires==0 && v.proposal.physical==0 && v.receipt==0 && v.observed_power==0 && v.level==0 && v.observation_expiry==0 && v.pair_epoch==0 && v.policy_generation==0 && v.intent_seq==0);
+}
+
+#[test]
+fn hue_authority_shorter_policy() {
+    let mut r=runtime_context();let leased=runtime_row();let c=runtime_candidate();let e=runtime_evidence(c);let mut x=runtime_light();let b=runtime_config_fixture(4,1,22,100);let mut h=hue_runtime_report();x.ct_supported=false;x.ct_known=false;x.ct=0;x.want_ct=0;x.min_ct=0;x.max_ct=0;let mut proof=hue_runtime_receipt(r,c,h,x);let mut authority=hue_runtime_authority();authority.policy_until=1005;proof.policy_until=1005;let v=runtime_hue_observation(r,b,1,leased,c,e,x,h,proof,77,authority);assert!(v.proposal.status==1 && v.proposal.expires==1005 && v.observation_expiry==1020 && v.pair_epoch==7 && v.policy_generation==42 && v.intent_seq==11);
 }
