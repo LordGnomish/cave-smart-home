@@ -1,0 +1,58 @@
+#![targets("x86_64-linux")]
+use room_projection::{RoomProjectionInput, room_projection};
+#[unconfined]
+fn main() -> u8 {
+    let mut args=std::env::args(); let _=args.next();
+    let Some(a)=args.next() else { return 2; };
+    let Ok(n)=a.parse::<u32>() else { return 2; };
+    if args.next().is_some() { return 2; }
+    if n == 0 {
+        let o=room_projection(RoomProjectionInput { verified_identity:true, verified_source:true, present:true, capability_supported:true, conflict:false, quality:1, temp_centi:2100, observed:100, capture:102, now:110, ttl:600 });
+        if o.code != 1 || o.present != true { return 3; }
+        if o.temp_centi % 100 != 0 { return 3; }
+        let value=o.temp_centi / 100;
+        println!("{{\"api_version\":\"cave-client-contract-v1\",\"snapshot_id\":\"room-projection-0\",\"site_id\":\"site-1\",\"mode\":\"room\",\"room_id\":\"room-1\",\"observed_at\":\"2026-01-01T00:05:00Z\",\"captured_at\":\"2026-01-01T00:05:02Z\",\"ttl_seconds\":600,\"source\":\"live\",\"cache_state\":\"fresh\",\"read_only\":true,\"write_policy\":\"deny_all\",\"authorization\":{{\"server_asserted\":true}},\"capabilities\":[{{\"id\":\"cap-temperature\",\"capability\":\"temperature\",\"availability\":\"measured\",\"value_type\":\"number\",\"unit\":\"Cel\",\"reason\":null,\"value\":{value}}}]}}");
+        return 0;
+    }
+    if n == 1 {
+        let o=room_projection(RoomProjectionInput { verified_identity:true, verified_source:true, present:true, capability_supported:true, conflict:false, quality:1, temp_centi:0, observed:100, capture:102, now:110, ttl:600 });
+        if o.code != 1 || o.present != true { return 3; }
+        if o.temp_centi % 100 != 0 { return 3; }
+        let value=o.temp_centi / 100;
+        println!("{{\"api_version\":\"cave-client-contract-v1\",\"snapshot_id\":\"room-projection-1\",\"site_id\":\"site-1\",\"mode\":\"room\",\"room_id\":\"room-1\",\"observed_at\":\"2026-01-01T00:05:00Z\",\"captured_at\":\"2026-01-01T00:05:02Z\",\"ttl_seconds\":600,\"source\":\"live\",\"cache_state\":\"fresh\",\"read_only\":true,\"write_policy\":\"deny_all\",\"authorization\":{{\"server_asserted\":true}},\"capabilities\":[{{\"id\":\"cap-temperature\",\"capability\":\"temperature\",\"availability\":\"measured\",\"value_type\":\"number\",\"unit\":\"Cel\",\"reason\":null,\"value\":{value}}}]}}");
+        return 0;
+    }
+    if n == 2 {
+        let o=room_projection(RoomProjectionInput { verified_identity:true, verified_source:true, present:true, capability_supported:true, conflict:false, quality:2, temp_centi:2100, observed:100, capture:102, now:110, ttl:600 });
+        if o.code != 2 || o.present != true { return 3; }
+        if o.temp_centi % 100 != 0 { return 3; }
+        let value=o.temp_centi / 100;
+        println!("{{\"api_version\":\"cave-client-contract-v1\",\"snapshot_id\":\"room-projection-2\",\"site_id\":\"site-1\",\"mode\":\"room\",\"room_id\":\"room-1\",\"observed_at\":\"2026-01-01T00:05:00Z\",\"captured_at\":\"2026-01-01T00:05:02Z\",\"ttl_seconds\":600,\"source\":\"live\",\"cache_state\":\"fresh\",\"read_only\":true,\"write_policy\":\"deny_all\",\"authorization\":{{\"server_asserted\":true}},\"capabilities\":[{{\"id\":\"cap-temperature\",\"capability\":\"temperature\",\"availability\":\"estimated\",\"value_type\":\"number\",\"unit\":\"Cel\",\"reason\":null,\"value\":{value}}}]}}");
+        return 0;
+    }
+    if n == 3 {
+        let o=room_projection(RoomProjectionInput { verified_identity:true, verified_source:true, present:false, capability_supported:true, conflict:false, quality:0, temp_centi:0, observed:100, capture:102, now:110, ttl:600 });
+        if o.code != 3 || o.present != false { return 3; }
+        println!("{{\"api_version\":\"cave-client-contract-v1\",\"snapshot_id\":\"room-projection-3\",\"site_id\":\"site-1\",\"mode\":\"room\",\"room_id\":\"room-1\",\"observed_at\":\"2026-01-01T00:05:00Z\",\"captured_at\":\"2026-01-01T00:05:02Z\",\"ttl_seconds\":600,\"source\":\"live\",\"cache_state\":\"fresh\",\"read_only\":true,\"write_policy\":\"deny_all\",\"authorization\":{{\"server_asserted\":true}},\"capabilities\":[{{\"id\":\"cap-temperature\",\"capability\":\"temperature\",\"availability\":\"missing\",\"value_type\":\"number\",\"unit\":\"Cel\",\"reason\":\"not reported\"}}]}}");
+        return 0;
+    }
+    if n == 4 {
+        let o=room_projection(RoomProjectionInput { verified_identity:true, verified_source:true, present:false, capability_supported:false, conflict:false, quality:0, temp_centi:0, observed:100, capture:102, now:110, ttl:600 });
+        if o.code != 4 || o.present != false { return 3; }
+        println!("{{\"api_version\":\"cave-client-contract-v1\",\"snapshot_id\":\"room-projection-4\",\"site_id\":\"site-1\",\"mode\":\"room\",\"room_id\":\"room-1\",\"observed_at\":\"2026-01-01T00:05:00Z\",\"captured_at\":\"2026-01-01T00:05:02Z\",\"ttl_seconds\":600,\"source\":\"live\",\"cache_state\":\"fresh\",\"read_only\":true,\"write_policy\":\"deny_all\",\"authorization\":{{\"server_asserted\":true}},\"capabilities\":[{{\"id\":\"cap-temperature\",\"capability\":\"temperature\",\"availability\":\"unsupported\",\"value_type\":\"number\",\"unit\":\"Cel\",\"reason\":\"not supported\"}}]}}");
+        return 0;
+    }
+    if n == 5 {
+        let o=room_projection(RoomProjectionInput { verified_identity:true, verified_source:true, present:false, capability_supported:true, conflict:true, quality:0, temp_centi:0, observed:100, capture:102, now:110, ttl:600 });
+        if o.code != 5 || o.present != false { return 3; }
+        println!("{{\"api_version\":\"cave-client-contract-v1\",\"snapshot_id\":\"room-projection-5\",\"site_id\":\"site-1\",\"mode\":\"room\",\"room_id\":\"room-1\",\"observed_at\":\"2026-01-01T00:05:00Z\",\"captured_at\":\"2026-01-01T00:05:02Z\",\"ttl_seconds\":600,\"source\":\"live\",\"cache_state\":\"fresh\",\"read_only\":true,\"write_policy\":\"deny_all\",\"authorization\":{{\"server_asserted\":true}},\"capabilities\":[{{\"id\":\"cap-temperature\",\"capability\":\"temperature\",\"availability\":\"contradictory\",\"value_type\":\"number\",\"unit\":\"Cel\",\"reason\":\"sources disagree\"}}]}}");
+        return 0;
+    }
+    if n == 6 {
+        let o=room_projection(RoomProjectionInput { verified_identity:true, verified_source:true, present:true, capability_supported:true, conflict:false, quality:1, temp_centi:2100, observed:100, capture:102, now:700, ttl:600 });
+        if o.code != 6 || o.present != false { return 3; }
+        println!("{{\"api_version\":\"cave-client-contract-v1\",\"snapshot_id\":\"room-projection-6\",\"site_id\":\"site-1\",\"mode\":\"room\",\"room_id\":\"room-1\",\"observed_at\":\"2026-01-01T00:00:00Z\",\"captured_at\":\"2026-01-01T00:00:02Z\",\"ttl_seconds\":600,\"source\":\"live\",\"cache_state\":\"fresh\",\"read_only\":true,\"write_policy\":\"deny_all\",\"authorization\":{{\"server_asserted\":true}},\"capabilities\":[{{\"id\":\"cap-temperature\",\"capability\":\"temperature\",\"availability\":\"missing\",\"value_type\":\"number\",\"unit\":\"Cel\",\"reason\":\"expired\"}}]}}");
+        return 0;
+    }
+    return 2;
+}

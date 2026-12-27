@@ -1,0 +1,203 @@
+{
+  "name": "native-room-client-fixture-v1",
+  "evaluation_now": "2026-01-01T00:10:00Z",
+  "cases": [
+    {
+      "api_version": "cave-client-contract-v1",
+      "snapshot_id": "room-projection-0",
+      "site_id": "site-1",
+      "mode": "room",
+      "room_id": "room-1",
+      "observed_at": "2026-01-01T00:05:00Z",
+      "captured_at": "2026-01-01T00:05:02Z",
+      "ttl_seconds": 600,
+      "source": "live",
+      "cache_state": "fresh",
+      "read_only": true,
+      "write_policy": "deny_all",
+      "authorization": {
+        "server_asserted": true
+      },
+      "capabilities": [
+        {
+          "id": "cap-temperature",
+          "capability": "temperature",
+          "availability": "measured",
+          "value_type": "number",
+          "unit": "Cel",
+          "reason": null,
+          "value": 21
+        }
+      ]
+    },
+    {
+      "api_version": "cave-client-contract-v1",
+      "snapshot_id": "room-projection-1",
+      "site_id": "site-1",
+      "mode": "room",
+      "room_id": "room-1",
+      "observed_at": "2026-01-01T00:05:00Z",
+      "captured_at": "2026-01-01T00:05:02Z",
+      "ttl_seconds": 600,
+      "source": "live",
+      "cache_state": "fresh",
+      "read_only": true,
+      "write_policy": "deny_all",
+      "authorization": {
+        "server_asserted": true
+      },
+      "capabilities": [
+        {
+          "id": "cap-temperature",
+          "capability": "temperature",
+          "availability": "measured",
+          "value_type": "number",
+          "unit": "Cel",
+          "reason": null,
+          "value": 0
+        }
+      ]
+    },
+    {
+      "api_version": "cave-client-contract-v1",
+      "snapshot_id": "room-projection-2",
+      "site_id": "site-1",
+      "mode": "room",
+      "room_id": "room-1",
+      "observed_at": "2026-01-01T00:05:00Z",
+      "captured_at": "2026-01-01T00:05:02Z",
+      "ttl_seconds": 600,
+      "source": "live",
+      "cache_state": "fresh",
+      "read_only": true,
+      "write_policy": "deny_all",
+      "authorization": {
+        "server_asserted": true
+      },
+      "capabilities": [
+        {
+          "id": "cap-temperature",
+          "capability": "temperature",
+          "availability": "estimated",
+          "value_type": "number",
+          "unit": "Cel",
+          "reason": null,
+          "value": 21
+        }
+      ]
+    },
+    {
+      "api_version": "cave-client-contract-v1",
+      "snapshot_id": "room-projection-3",
+      "site_id": "site-1",
+      "mode": "room",
+      "room_id": "room-1",
+      "observed_at": "2026-01-01T00:05:00Z",
+      "captured_at": "2026-01-01T00:05:02Z",
+      "ttl_seconds": 600,
+      "source": "live",
+      "cache_state": "fresh",
+      "read_only": true,
+      "write_policy": "deny_all",
+      "authorization": {
+        "server_asserted": true
+      },
+      "capabilities": [
+        {
+          "id": "cap-temperature",
+          "capability": "temperature",
+          "availability": "missing",
+          "value_type": "number",
+          "unit": "Cel",
+          "reason": "not reported"
+        }
+      ]
+    },
+    {
+      "api_version": "cave-client-contract-v1",
+      "snapshot_id": "room-projection-4",
+      "site_id": "site-1",
+      "mode": "room",
+      "room_id": "room-1",
+      "observed_at": "2026-01-01T00:05:00Z",
+      "captured_at": "2026-01-01T00:05:02Z",
+      "ttl_seconds": 600,
+      "source": "live",
+      "cache_state": "fresh",
+      "read_only": true,
+      "write_policy": "deny_all",
+      "authorization": {
+        "server_asserted": true
+      },
+      "capabilities": [
+        {
+          "id": "cap-temperature",
+          "capability": "temperature",
+          "availability": "unsupported",
+          "value_type": "number",
+          "unit": "Cel",
+          "reason": "not supported"
+        }
+      ]
+    },
+    {
+      "api_version": "cave-client-contract-v1",
+      "snapshot_id": "room-projection-5",
+      "site_id": "site-1",
+      "mode": "room",
+      "room_id": "room-1",
+      "observed_at": "2026-01-01T00:05:00Z",
+      "captured_at": "2026-01-01T00:05:02Z",
+      "ttl_seconds": 600,
+      "source": "live",
+      "cache_state": "fresh",
+      "read_only": true,
+      "write_policy": "deny_all",
+      "authorization": {
+        "server_asserted": true
+      },
+      "capabilities": [
+        {
+          "id": "cap-temperature",
+          "capability": "temperature",
+          "availability": "contradictory",
+          "value_type": "number",
+          "unit": "Cel",
+          "reason": "sources disagree"
+        }
+      ]
+    },
+    {
+      "api_version": "cave-client-contract-v1",
+      "snapshot_id": "room-projection-6",
+      "site_id": "site-1",
+      "mode": "room",
+      "room_id": "room-1",
+      "observed_at": "2026-01-01T00:00:00Z",
+      "captured_at": "2026-01-01T00:00:02Z",
+      "ttl_seconds": 600,
+      "source": "live",
+      "cache_state": "fresh",
+      "read_only": true,
+      "write_policy": "deny_all",
+      "authorization": {
+        "server_asserted": true
+      },
+      "capabilities": [
+        {
+          "id": "cap-temperature",
+          "capability": "temperature",
+          "availability": "missing",
+          "value_type": "number",
+          "unit": "Cel",
+          "reason": "expired"
+        }
+      ]
+    }
+  ],
+  "invalid_cases": [
+    7,
+    8,
+    4294967295
+  ]
+}
