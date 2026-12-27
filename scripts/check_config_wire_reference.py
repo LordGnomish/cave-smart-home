@@ -322,7 +322,7 @@ REGISTRY = 0xABCDEF
 # required_mask=3, kind=2, mode=1, phase_mask=5, reserved=0, padding=0,
 # ttl=300). 104 bytes total.
 VALID_HEX = (
-    "43415645464346310100010000000000"  # magic | schema=1 | count=1 | reserved=0
+    "43415645434647310100010000000000"  # magic | schema=1 | count=1 | reserved=0
     "0010000000000000"                  # previous = 0x1000
     "0110000000000000"                  # generation = 0x1001
     "efcdab0000000000"                  # registry = 0xABCDEF
