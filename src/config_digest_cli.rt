@@ -1,5 +1,5 @@
 #![targets("x86_64-linux")]
-use config_admission::{cfg_wire,CfgVerdict};
+use config_admission::{cfg_decode,cfg_bind_manifest,cfg_digest_words,cfg_bound_verdict,CfgVerdict};
 unsafe extern "C" {
     safe fn cave_cfg_digest_match(buffer:&[u8;1064],len:u64,expected:&[u8;32])->u8;
 }
@@ -24,7 +24,8 @@ fn project(buffer:[u8;1064],len:u64,expected:[u8;32],previous:u64,registry:u64)-
         r=r+1;
     }
     // Only the synthetic CLI fixture is treated as an assumed manifest/checkpoint. Never authenticate the argument.
-    return cfg_wire(h,rows,len,previous,registry,true,true);
+    let d=cfg_decode(h,rows,len,previous,registry,true,true);
+    return cfg_bound_verdict(cfg_bind_manifest(d,cfg_digest_words(expected),true));
 }
 #[unconfined]
 fn main()->u8 {

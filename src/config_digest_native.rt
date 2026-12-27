@@ -1,5 +1,5 @@
 #![targets("x86_64-linux")]
-use config_admission::cfg_wire;
+use config_admission::{cfg_decode,cfg_bind_manifest,cfg_digest_words,cfg_bound_verdict,cfg_select};
 // Conditional, narrow foreign contract: immutable borrowed arrays, no retention or mutation.
 // The imported C/OpenSSL behavior remains a research assumption, not Rattle proof of SHA256.
 unsafe extern "C" {
@@ -22,7 +22,13 @@ fn verified_cfg(buffer:[u8;1064],len:u64,expected:[u8;32])->u8 {
         }
         row=row+1;
     }
-    let v=cfg_wire(h,raw,len,7,90,true,true);
+    let d=cfg_decode(h,raw,len,7,90,true,true);
+    let bound=cfg_bind_manifest(d,cfg_digest_words(expected),true);
+    let v=cfg_bound_verdict(bound);
+    if v.code==0 {
+        let s=cfg_select(bound,8,90,cfg_digest_words(expected),1,1,true);
+        if s.code!=0 || s.row.physical!=20 || s.row.binding!=30 {return 12;}
+    }
     return v.code;
 }
 fn fixture(count:u8)->[u8;1064] {
