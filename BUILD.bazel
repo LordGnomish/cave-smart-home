@@ -52,7 +52,7 @@ rattle_binary(
     name = "hue_shadow",
     root = "src/hue_main.rt",
     srcs = ["src/hue_main.rt"],
-    deps = [":hue_observation", ":zehnder_envelope", "@rattle//library/std"],
+    deps = [":hue_observation", "@rattle//library/std"],
 )
 
 rattle_binary(
@@ -186,7 +186,7 @@ rattle_library(
     name = "runtime_binding",
     root = "src/runtime_binding.rt",
     srcs = ["src/runtime_binding.rt"],
-    deps = [":config_admission", ":snapshot_receipt", ":lighting_intent", ":ventilation_intent", ":hue_observation", "@rattle//library/std"],
+    deps = [":config_admission", ":snapshot_receipt", ":lighting_intent", ":ventilation_intent", ":hue_observation", ":zehnder_envelope", "@rattle//library/std"],
 )
 rattle_test(
     name = "runtime_binding_test",
