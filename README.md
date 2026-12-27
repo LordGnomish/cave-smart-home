@@ -1,9 +1,39 @@
 # cave-smart-home
 
-Research prototype for a declarative, local-first smart-home coordinator. It
-explores whether Rattle can express a small, deterministic reconciliation
-policy. Home Assistant and the separate energy domain remain the integration
-boundary; this repository does not replace them or control equipment.
+Cave Smart Home is the local-first declarative home-coordinator research
+project in Rattle. Its purpose is deterministic observation, inspection and
+proposals, independent of AI or the Internet. The independently implemented
+Blood track is [cave-smart-home-blood](https://github.com/LordGnomish/cave-smart-home-blood).
+Web and iOS clients consume versioned fixture contracts; they are not device
+writers.
+
+**Maturity: research; no hardware support or production control claim.**
+The default branch is an executable Python reference. The Rattle native
+implementation is on [draft #21](https://github.com/LordGnomish/cave-smart-home/pull/21)
+and is not part of main. Existing local/manual device controllers remain
+authoritative. No account, external service, home network or private
+configuration is required to exercise the reference.
+
+- [Build and test](docs/build-and-test.md) — reproducible reference quickstart,
+  conditional Rattle build prerequisites, evidence and known limitations.
+- [Architecture](docs/architecture.md) and [capability roadmap](docs/capability-roadmap.md).
+- [Contributing adapters](CONTRIBUTING.md) and [external input schema](examples/config.schema.json).
+
+## Evidence at a glance
+
+| Layer | Status |
+| --- | --- |
+| Python planner, configuration and read-only MCP | On main; 232/232 reference tests independently replayed on Python 3.12.16; no devices. |
+| Hue, go-e, IDM, Zehnder, Home Assistant | Synthetic decoded-value adapters and read-only MCP observation fixtures on main; no live connectivity. |
+| SMA/SunSpec 701 | Synthetic standalone decoder; not a current MCP capability or physical inverter driver. |
+| Rattle native reconciliation, typed observations, inert proposals, room projection | Candidate source and bounded tests on draft #21; no full reference parity or field certification. |
+| Hue native direct read and loopback TLS | Separate production-candidate and loopback fixture binaries on #21; isolated native fixture acceptance 14/14; no real bridge or production pilot. |
+| Native reader → local API/client | Separate isolated synthetic Rattle experiment 5/5; service fixture is not published as a runtime or part of main; not a phone/device integration. |
+| Actual target writes, one-writer enforcement, commissioning and fallback | Future gates; existing controls remain unchanged. |
+
+For exact reviewed revisions and what was actually executed, see
+[build and test](docs/build-and-test.md). There is no hardware compatibility list
+yet: a synthetic decoder is not certified device support.
 
 ## Try it (Python 3.10+)
 ```sh
@@ -17,11 +47,12 @@ reconciling a manually closed synthetic window back to its desired open
 state, only when freshness, weather, daylight, owner and pending-operation
 gates all allow it. It does not execute proposals.
 
-Install the independent Python research product (not a Rattle binary):
+Optional: install the independent Python research product (not a Rattle binary)
+in an isolated Python environment with setuptools and wheel already available:
 ```sh
-python3 -m pip install .
-cave-smart-home --config /path/to/private/snapshot.json
-cave-smart-home-mcp --config /path/to/private/snapshot.json
+python3 -m pip install --no-index --no-build-isolation .
+cave-smart-home --config examples/synthetic.json
+cave-smart-home-mcp --config examples/synthetic.json
 ```
 
 The example is not a default deployment config. Both entry points require
@@ -35,9 +66,8 @@ JSON parse, without relying on file-size metadata (a file that grows past its
 reported size is still rejected). Plans with more than 1024 top-level
 resources are rejected by the same check for files and in-memory plans; all
 bounds fail deterministically with data-free errors.
-Private homelab-iac owns actual household configuration and passes it at
-deployment; this public product never imports homelab-iac or requires
-evcc-rattle to be installed. The current schema is a simulation snapshot
+Deployment-specific configuration stays external and private; this public
+product never imports a deployment repository or requires evcc-rattle to be installed. The current schema is a simulation snapshot
 (desired state plus synthetic observations), not an authorized live-device profile.
 
 Run `python3 mcp_reference.py --config examples/synthetic.json` for line-delimited JSON-RPC stdio. The
@@ -53,16 +83,19 @@ Connectivity to a private home endpoint is not provided by this prototype.
 
 ## Rattle status
 
-`src/reconciler.rt` contains candidate pure functions and contracts
-for research. **Not compiled or formally verified.** The Python reference
-tests demonstrate reference behavior, not Rattle equivalence. Do not infer
-production safety from them. Toolchain version, syntax, proof discharge, ABI
-and conformance remain to be established.
+Main contains candidate Rattle source and no complete native build graph.
+The separately reviewed draft #21 adds Bazel targets, bounded native fixtures,
+read-only CLI and conditional foreign-function targets. Native synthetic
+results now exist on the draft. Python reference tests are not a substitute
+for Rattle tests, and compiler/fixture results do not prove physical safety,
+full equivalence, or a fresh public compiler bootstrap. See the pinned
+research evidence and build prerequisites in [build and test](docs/build-and-test.md).
 
 ## Boundaries and rollout
 
-See [architecture](docs/architecture.md). No live integration, deployment,
-actuation, credentials or public endpoint is implemented. No reliance on
+See [architecture](docs/architecture.md). Main has no live integration,
+deployment, actuation, credentials or public endpoint. Draft direct-read
+code is a research candidate, not an authorized installed profile or device driver. No reliance on
 Internet, AI or cloud services for existing device safety loops.
 
 ## Hue local-interface research
@@ -169,3 +202,21 @@ independent of planner inputs and cannot issue or trigger a reconciliation
 proposal. See [Home Assistant adapter contract](docs/homeassistant-adapter-contract.md)
 for official source semantics, bounds, and evidence limits. Cave remains
 standalone and HA/native controls remain authoritative.
+
+## SMA / SunSpec 701 observation research
+
+The standalone generic decoder processes only the synthetic model 701 fixture.
+It does not connect to an inverter or expose a current MCP observation tool.
+See the [SMA adapter contract](docs/sma-adapter-contract.md) for precise
+model, field and evidence limits. Try the fixture from the repo root:
+
+```sh
+python3 - <<'PY'
+from pathlib import Path
+from sma_reference import load_sma_snapshot
+print(load_sma_snapshot(Path("examples/sma-sunspec-701.synthetic.json"))["observations"])
+PY
+```
+
+All observations are synthetic. Vendor controllers and the independent energy
+coordinator retain their own authority.

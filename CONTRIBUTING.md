@@ -11,7 +11,7 @@ python3 reconcile.py --config examples/synthetic.json
 python3 -m unittest discover -s tests -v
 ```
 
-This exercises a reference preview with synthetic inputs; it is not native Rattle. See `examples/config.schema.json` for the existing snapshot schema; the documented limits are 1 MiB and 1024 resources. Native work is separately reviewed in [#21](https://github.com/LordGnomish/cave-smart-home/pull/21).
+This exercises a reference preview with synthetic inputs; it is not native Rattle. See `examples/config.schema.json` for the existing snapshot schema; the documented limits are 1 MiB and 1024 resources. Native work is separately reviewed in [#21](https://github.com/LordGnomish/cave-smart-home/pull/21). See the [build and test guide](docs/build-and-test.md) for verified reference commands, the exact native draft/toolchain evidence and the remaining compiler-bootstrap limitation. Read the [architecture](docs/architecture.md) before proposing a new controller path; a decoder or client is never an authorized second writer.
 
 ## A repeatable contribution
 
@@ -57,5 +57,13 @@ This intentionally distinguishes a valid measured zero from a missing/unknown va
 - [ ] Same semantic fixtures with independently implemented native Rattle/Blood tests. Joint acceptance is a fictional adapter feeding equivalent versioned observations to the [web portal](https://github.com/LordGnomish/cave-portal) and [iOS client](https://github.com/LordGnomish/cave-ios), with fresh/expired/missing/zero preserved. A fixture-only UI demo is not backend or hardware certification.
 
 ## Review evidence
+
+A docs-only contribution should distinguish source on main from a reviewed but
+unmerged draft. Use a separate branch, exact links to source/CI evidence, and
+state what was actually executed. Never add native build steps or device
+commands to main documentation without labeling the prerequisites and evidence.
+The current project license is [Apache-2.0](LICENSE); preserve notices and
+verify licenses of any borrowed fixtures or dependencies.
+
 
 State whether the result is documentation only, reference test, native test, protocol conformance or authorized physical test. Do not imply later evidence from earlier stages. A new vendor can follow this process without any household-specific source and without depending on the other language implementation.
