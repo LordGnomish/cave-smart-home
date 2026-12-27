@@ -46,3 +46,12 @@ jobs:
           cd research/hue_direct
           cc -std=c11 -O2 -Wall -Wextra -Werror $(pkg-config --cflags libcurl jansson) test_hue_chain.c hue_wire.c $(pkg-config --libs libcurl openssl jansson) -lm -o "$RUNNER_TEMP/hue-chain-test"
           timeout 90 python3 test_hue_chain.py "$RUNNER_TEMP/hue-chain-test"
+
+      - name: Synthetic protected app-key file admission
+        run: |
+          set -euo pipefail
+          cd research/hue_direct
+          cc -std=c11 -O2 -Wall -Wextra -Werror -c hue_app_key.c -o "$RUNNER_TEMP/hue-key.o"
+          if nm "$RUNNER_TEMP/hue-key.o" | grep -q cave_hue_key_test_hook; then exit 1; fi
+          cc -std=c11 -O2 -Wall -Wextra -Werror -DCAVE_HUE_KEY_TEST hue_app_key.c test_hue_app_key.c -o "$RUNNER_TEMP/hue-key-test"
+          timeout 10 "$RUNNER_TEMP/hue-key-test"
