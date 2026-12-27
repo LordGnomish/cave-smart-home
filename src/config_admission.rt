@@ -1,0 +1,189 @@
+#![targets("x86_64-linux")]
+// Pure candidate admission. External trusted parser, registry and durable checkpoint required. No activation or device commands.
+#[derive(Copy, Clone)]
+pub struct CfgHeader {pub schema:u16,pub generation:u64,pub previous:u64,pub expected_previous:u64,pub count:u32,pub decoded_count:u32,pub registry:u64,pub expected_registry:u64,pub manifest_verified:bool,pub checkpoint_verified:bool,pub reserved:u32}
+#[derive(Copy, Clone)]
+pub struct CfgRow {pub loop_id:u64,pub controller:u64,pub physical:u64,pub profile:u64,pub profile_revision:u64,pub binding:u64,pub required_channels:u16,pub kind:u8,pub mode:u8,pub phase_mask:u8,pub reserved:u8,pub ttl:u64}
+#[derive(Copy, Clone)]
+pub struct CfgVerdict {pub code:u8,pub generation:u64,pub count:u32}
+fn cfg_deny(code:u8)->CfgVerdict {return CfgVerdict {code:code,generation:0,count:0};}
+pub fn cfg_admission(h:CfgHeader,rows:[CfgRow;16])->CfgVerdict {
+    if !h.manifest_verified || !h.checkpoint_verified {return cfg_deny(1);}
+    if h.schema!=1 || h.reserved!=0 || h.registry==0 || h.registry!=h.expected_registry {return cfg_deny(2);}
+    if h.previous!=h.expected_previous || h.previous==18446744073709551615u64 {return cfg_deny(3);}
+    let Some(next)=h.previous.checked_add(1) else {return cfg_deny(3);};
+    if h.generation!=next {return cfg_deny(3);}
+    if h.count==0 || h.count>16 || h.decoded_count!=h.count {return cfg_deny(4);}
+    let mut last:u64=0;
+    let mut i:usize=0;
+    while i<16 && i<h.count as usize {
+        let a=rows[i];
+        if a.loop_id<=last || a.controller==0 || a.physical==0 || a.profile==0 || a.profile_revision==0 || a.binding==0 {return cfg_deny(5);}
+        if a.kind==0 || a.kind>5 || a.mode>1 || a.phase_mask>7 || a.reserved!=0 || a.required_channels==0 || a.ttl==0 || a.ttl>86400 {return cfg_deny(6);}
+        // Electrical roles 1=EV, 2=battery, 3=heat must declare phases. 4=lighting and 5=ventilation are not electrical budget inputs.
+        if (a.kind<=3 && a.phase_mask==0) || (a.kind>3 && a.phase_mask!=0) {return cfg_deny(6);}
+        let mut j:usize=0;
+        while j<i && j<16 {
+            let b=rows[j];
+            // physical is a registry-wide canonical endpoint, not a local address; conservative v1 forbids any alias.
+            if a.physical==b.physical || a.binding==b.binding {return cfg_deny(7);}
+            // Shared profile identity must mean the same revision and kind.
+            if a.profile==b.profile && (a.profile_revision!=b.profile_revision || a.kind!=b.kind) {return cfg_deny(8);}
+            j=j+1;
+        }
+        last=a.loop_id;
+        i=i+1;
+    }
+    // No implicit trailing rows. Decoder must zero padding when populating the fixed buffer.
+    while i<16 {
+        let a=rows[i];
+        if a.loop_id!=0 || a.controller!=0 || a.physical!=0 || a.profile!=0 || a.profile_revision!=0 || a.binding!=0 || a.required_channels!=0 || a.kind!=0 || a.mode!=0 || a.phase_mask!=0 || a.reserved!=0 || a.ttl!=0 {return cfg_deny(9);}
+        i=i+1;
+    }
+    return CfgVerdict {code:0,generation:h.generation,count:h.count};
+}
+fn cfg_header()->CfgHeader {return CfgHeader {schema:1,generation:8,previous:7,expected_previous:7,count:2,decoded_count:2,registry:90,expected_registry:90,manifest_verified:true,checkpoint_verified:true,reserved:0};}
+fn cfg_rows()->[CfgRow;16] {
+    let mut a=[CfgRow {loop_id:0,controller:0,physical:0,profile:0,profile_revision:0,binding:0,required_channels:0,kind:0,mode:0,phase_mask:0,reserved:0,ttl:0};16];
+    a[0]=CfgRow {loop_id:1,controller:10,physical:20,profile:70,profile_revision:8,binding:30,required_channels:3,kind:1,mode:1,phase_mask:7,reserved:0,ttl:60};
+    a[1]=CfgRow {loop_id:2,controller:11,physical:21,profile:80,profile_revision:3,binding:31,required_channels:1,kind:4,mode:0,phase_mask:0,reserved:0,ttl:30};
+    return a;
+}
+
+#[test]
+fn cfg_valid() {let mut h=cfg_header();let mut a=cfg_rows();let r=cfg_admission(h,a);assert!(r.code==0 && r.generation==h.generation && r.count==h.count);}
+
+#[test]
+fn cfg_unverified_signature() {let mut h=cfg_header();let mut a=cfg_rows();h.manifest_verified=false;let r=cfg_admission(h,a);assert!(r.code==1 && r.generation==0 && r.count==0);}
+
+#[test]
+fn cfg_unverified_checkpoint() {let mut h=cfg_header();let mut a=cfg_rows();h.checkpoint_verified=false;let r=cfg_admission(h,a);assert!(r.code==1 && r.generation==0 && r.count==0);}
+
+#[test]
+fn cfg_schema() {let mut h=cfg_header();let mut a=cfg_rows();h.schema=2;let r=cfg_admission(h,a);assert!(r.code==2 && r.generation==0 && r.count==0);}
+
+#[test]
+fn cfg_header_reserved() {let mut h=cfg_header();let mut a=cfg_rows();h.reserved=1;let r=cfg_admission(h,a);assert!(r.code==2 && r.generation==0 && r.count==0);}
+
+#[test]
+fn cfg_registry_zero() {let mut h=cfg_header();let mut a=cfg_rows();h.registry=0;h.expected_registry=0;let r=cfg_admission(h,a);assert!(r.code==2 && r.generation==0 && r.count==0);}
+
+#[test]
+fn cfg_registry_mismatch() {let mut h=cfg_header();let mut a=cfg_rows();h.expected_registry=91;let r=cfg_admission(h,a);assert!(r.code==2 && r.generation==0 && r.count==0);}
+
+#[test]
+fn cfg_stale_previous() {let mut h=cfg_header();let mut a=cfg_rows();h.expected_previous=6;let r=cfg_admission(h,a);assert!(r.code==3 && r.generation==0 && r.count==0);}
+
+#[test]
+fn cfg_duplicate_generation() {let mut h=cfg_header();let mut a=cfg_rows();h.generation=7;let r=cfg_admission(h,a);assert!(r.code==3 && r.generation==0 && r.count==0);}
+
+#[test]
+fn cfg_skipped_generation() {let mut h=cfg_header();let mut a=cfg_rows();h.generation=9;let r=cfg_admission(h,a);assert!(r.code==3 && r.generation==0 && r.count==0);}
+
+#[test]
+fn cfg_overflow() {let mut h=cfg_header();let mut a=cfg_rows();h.previous=18446744073709551615u64;h.expected_previous=h.previous;h.generation=0;let r=cfg_admission(h,a);assert!(r.code==3 && r.generation==0 && r.count==0);}
+
+#[test]
+fn cfg_bootstrap() {let mut h=cfg_header();let mut a=cfg_rows();h.previous=0;h.expected_previous=0;h.generation=1;let r=cfg_admission(h,a);assert!(r.code==0 && r.generation==h.generation && r.count==h.count);}
+
+#[test]
+fn cfg_zero_count() {let mut h=cfg_header();let mut a=cfg_rows();h.count=0;h.decoded_count=0;let r=cfg_admission(h,a);assert!(r.code==4 && r.generation==0 && r.count==0);}
+
+#[test]
+fn cfg_too_many() {let mut h=cfg_header();let mut a=cfg_rows();h.count=17;h.decoded_count=17;let r=cfg_admission(h,a);assert!(r.code==4 && r.generation==0 && r.count==0);}
+
+#[test]
+fn cfg_missing_count() {let mut h=cfg_header();let mut a=cfg_rows();h.decoded_count=1;let r=cfg_admission(h,a);assert!(r.code==4 && r.generation==0 && r.count==0);}
+
+#[test]
+fn cfg_extra_count() {let mut h=cfg_header();let mut a=cfg_rows();h.decoded_count=3;let r=cfg_admission(h,a);assert!(r.code==4 && r.generation==0 && r.count==0);}
+
+#[test]
+fn cfg_zero_loop() {let mut h=cfg_header();let mut a=cfg_rows();a[0].loop_id=0;let r=cfg_admission(h,a);assert!(r.code==5 && r.generation==0 && r.count==0);}
+
+#[test]
+fn cfg_duplicate_loop() {let mut h=cfg_header();let mut a=cfg_rows();a[1].loop_id=1;let r=cfg_admission(h,a);assert!(r.code==5 && r.generation==0 && r.count==0);}
+
+#[test]
+fn cfg_out_of_order() {let mut h=cfg_header();let mut a=cfg_rows();a[0].loop_id=3;let r=cfg_admission(h,a);assert!(r.code==5 && r.generation==0 && r.count==0);}
+
+#[test]
+fn cfg_controller_zero() {let mut h=cfg_header();let mut a=cfg_rows();a[0].controller=0;let r=cfg_admission(h,a);assert!(r.code==5 && r.generation==0 && r.count==0);}
+
+#[test]
+fn cfg_physical_zero() {let mut h=cfg_header();let mut a=cfg_rows();a[0].physical=0;let r=cfg_admission(h,a);assert!(r.code==5 && r.generation==0 && r.count==0);}
+
+#[test]
+fn cfg_profile_zero() {let mut h=cfg_header();let mut a=cfg_rows();a[0].profile=0;let r=cfg_admission(h,a);assert!(r.code==5 && r.generation==0 && r.count==0);}
+
+#[test]
+fn cfg_revision_zero() {let mut h=cfg_header();let mut a=cfg_rows();a[0].profile_revision=0;let r=cfg_admission(h,a);assert!(r.code==5 && r.generation==0 && r.count==0);}
+
+#[test]
+fn cfg_binding_zero() {let mut h=cfg_header();let mut a=cfg_rows();a[0].binding=0;let r=cfg_admission(h,a);assert!(r.code==5 && r.generation==0 && r.count==0);}
+
+#[test]
+fn cfg_kind_unknown() {let mut h=cfg_header();let mut a=cfg_rows();a[0].kind=6;let r=cfg_admission(h,a);assert!(r.code==6 && r.generation==0 && r.count==0);}
+
+#[test]
+fn cfg_kind_zero() {let mut h=cfg_header();let mut a=cfg_rows();a[0].kind=0;let r=cfg_admission(h,a);assert!(r.code==6 && r.generation==0 && r.count==0);}
+
+#[test]
+fn cfg_mode_unknown() {let mut h=cfg_header();let mut a=cfg_rows();a[0].mode=2;let r=cfg_admission(h,a);assert!(r.code==6 && r.generation==0 && r.count==0);}
+
+#[test]
+fn cfg_phase_unknown() {let mut h=cfg_header();let mut a=cfg_rows();a[0].phase_mask=8;let r=cfg_admission(h,a);assert!(r.code==6 && r.generation==0 && r.count==0);}
+
+#[test]
+fn cfg_row_reserved() {let mut h=cfg_header();let mut a=cfg_rows();a[0].reserved=1;let r=cfg_admission(h,a);assert!(r.code==6 && r.generation==0 && r.count==0);}
+
+#[test]
+fn cfg_channels_zero() {let mut h=cfg_header();let mut a=cfg_rows();a[0].required_channels=0;let r=cfg_admission(h,a);assert!(r.code==6 && r.generation==0 && r.count==0);}
+
+#[test]
+fn cfg_ttl_zero() {let mut h=cfg_header();let mut a=cfg_rows();a[0].ttl=0;let r=cfg_admission(h,a);assert!(r.code==6 && r.generation==0 && r.count==0);}
+
+#[test]
+fn cfg_ttl_excess() {let mut h=cfg_header();let mut a=cfg_rows();a[0].ttl=86401;let r=cfg_admission(h,a);assert!(r.code==6 && r.generation==0 && r.count==0);}
+
+#[test]
+fn cfg_ttl_boundary() {let mut h=cfg_header();let mut a=cfg_rows();a[0].ttl=86400;let r=cfg_admission(h,a);assert!(r.code==0 && r.generation==h.generation && r.count==h.count);}
+
+#[test]
+fn cfg_electrical_phase_missing() {let mut h=cfg_header();let mut a=cfg_rows();a[0].phase_mask=0;let r=cfg_admission(h,a);assert!(r.code==6 && r.generation==0 && r.count==0);}
+
+#[test]
+fn cfg_non_electrical_phase() {let mut h=cfg_header();let mut a=cfg_rows();a[1].phase_mask=1;let r=cfg_admission(h,a);assert!(r.code==6 && r.generation==0 && r.count==0);}
+
+#[test]
+fn cfg_physical_duplicate_cross_controller() {let mut h=cfg_header();let mut a=cfg_rows();a[1].physical=20;let r=cfg_admission(h,a);assert!(r.code==7 && r.generation==0 && r.count==0);}
+
+#[test]
+fn cfg_physical_duplicate_same_controller() {let mut h=cfg_header();let mut a=cfg_rows();a[1].controller=10;a[1].physical=20;let r=cfg_admission(h,a);assert!(r.code==7 && r.generation==0 && r.count==0);}
+
+#[test]
+fn cfg_binding_duplicate() {let mut h=cfg_header();let mut a=cfg_rows();a[1].binding=30;let r=cfg_admission(h,a);assert!(r.code==7 && r.generation==0 && r.count==0);}
+
+#[test]
+fn cfg_profile_kind_conflict() {let mut h=cfg_header();let mut a=cfg_rows();a[1].profile=70;a[1].profile_revision=8;let r=cfg_admission(h,a);assert!(r.code==8 && r.generation==0 && r.count==0);}
+
+#[test]
+fn cfg_profile_revision_conflict() {let mut h=cfg_header();let mut a=cfg_rows();a[1].profile=70;a[1].kind=1;a[1].phase_mask=7;let r=cfg_admission(h,a);assert!(r.code==8 && r.generation==0 && r.count==0);}
+
+#[test]
+fn cfg_profile_shared() {let mut h=cfg_header();let mut a=cfg_rows();a[1].profile=70;a[1].profile_revision=8;a[1].kind=1;a[1].phase_mask=7;let r=cfg_admission(h,a);assert!(r.code==0 && r.generation==h.generation && r.count==h.count);}
+
+#[test]
+fn cfg_padding_hidden_loop() {let mut h=cfg_header();let mut a=cfg_rows();a[2].loop_id=3;let r=cfg_admission(h,a);assert!(r.code==9 && r.generation==0 && r.count==0);}
+
+#[test]
+fn cfg_padding_hidden_binding() {let mut h=cfg_header();let mut a=cfg_rows();a[15].binding=7;let r=cfg_admission(h,a);assert!(r.code==9 && r.generation==0 && r.count==0);}
+
+#[test]
+fn cfg_padding_hidden_mode() {let mut h=cfg_header();let mut a=cfg_rows();a[2].mode=1;let r=cfg_admission(h,a);assert!(r.code==9 && r.generation==0 && r.count==0);}
+
+#[test]
+fn cfg_padding_hidden_ttl() {let mut h=cfg_header();let mut a=cfg_rows();a[2].ttl=1;let r=cfg_admission(h,a);assert!(r.code==9 && r.generation==0 && r.count==0);}
+
+#[test]
+fn cfg_one_record() {let mut h=cfg_header();let mut a=cfg_rows();h.count=1;h.decoded_count=1;a[1]=a[2];let r=cfg_admission(h,a);assert!(r.code==0 && r.generation==h.generation && r.count==h.count);}

@@ -167,3 +167,16 @@ rattle_test(
     size = "small",
     crate = ":ventilation_intent",
 )
+
+rattle_library(
+    name = "config_admission",
+    root = "src/config_admission.rt",
+    srcs = ["src/config_admission.rt"],
+    deps = ["@rattle//library/std"],
+)
+
+rattle_test(
+    name = "config_admission_test",
+    size = "small",
+    crate = ":config_admission",
+)
