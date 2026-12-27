@@ -1,0 +1,10 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+# Pure fixture-only metadata admission, proof disabled.
+rattle_binary(
+    name = "protect_fixture",
+    root = "src/main.rs",
+    srcs = ["src/main.rs"],
+    deps = ["@rattle//library/std"],
+    proved = False,
+)

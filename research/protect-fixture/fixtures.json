@@ -1,0 +1,2681 @@
+[
+  {
+    "name": "status-connected",
+    "expected": 0,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": true,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 0,
+        "previous_camera": 0,
+        "previous_kind": "none",
+        "previous_start_ms": 0,
+        "previous_open": false
+      },
+      "record": {
+        "operation": "status",
+        "camera": 1,
+        "sequence": 11,
+        "observed_ms": 999000,
+        "state": "connected",
+        "kind": "none",
+        "event_id": 0,
+        "start_ms": 0,
+        "end_ms": 0
+      }
+    }
+  },
+  {
+    "name": "status-connecting",
+    "expected": 0,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": true,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 0,
+        "previous_camera": 0,
+        "previous_kind": "none",
+        "previous_start_ms": 0,
+        "previous_open": false
+      },
+      "record": {
+        "operation": "status",
+        "camera": 1,
+        "sequence": 11,
+        "observed_ms": 999000,
+        "state": "connecting",
+        "kind": "none",
+        "event_id": 0,
+        "start_ms": 0,
+        "end_ms": 0
+      }
+    }
+  },
+  {
+    "name": "status-disconnected",
+    "expected": 0,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": true,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 0,
+        "previous_camera": 0,
+        "previous_kind": "none",
+        "previous_start_ms": 0,
+        "previous_open": false
+      },
+      "record": {
+        "operation": "status",
+        "camera": 1,
+        "sequence": 11,
+        "observed_ms": 999000,
+        "state": "disconnected",
+        "kind": "none",
+        "event_id": 0,
+        "start_ms": 0,
+        "end_ms": 0
+      }
+    }
+  },
+  {
+    "name": "camera-2",
+    "expected": 0,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": true,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 2,
+        "last_sequence": 10,
+        "previous_id": 0,
+        "previous_camera": 0,
+        "previous_kind": "none",
+        "previous_start_ms": 0,
+        "previous_open": false
+      },
+      "record": {
+        "operation": "status",
+        "camera": 2,
+        "sequence": 11,
+        "observed_ms": 999000,
+        "state": "connected",
+        "kind": "none",
+        "event_id": 0,
+        "start_ms": 0,
+        "end_ms": 0
+      }
+    }
+  },
+  {
+    "name": "event-person",
+    "expected": 0,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": true,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 0,
+        "previous_camera": 0,
+        "previous_kind": "none",
+        "previous_start_ms": 0,
+        "previous_open": false
+      },
+      "record": {
+        "operation": "add",
+        "camera": 1,
+        "sequence": 11,
+        "observed_ms": 999000,
+        "state": "unknown",
+        "kind": "person",
+        "event_id": 17,
+        "start_ms": 998000,
+        "end_ms": 0
+      }
+    }
+  },
+  {
+    "name": "event-motion",
+    "expected": 0,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": true,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 0,
+        "previous_camera": 0,
+        "previous_kind": "none",
+        "previous_start_ms": 0,
+        "previous_open": false
+      },
+      "record": {
+        "operation": "add",
+        "camera": 1,
+        "sequence": 11,
+        "observed_ms": 999000,
+        "state": "unknown",
+        "kind": "motion",
+        "event_id": 17,
+        "start_ms": 998000,
+        "end_ms": 0
+      }
+    }
+  },
+  {
+    "name": "event-vehicle",
+    "expected": 0,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": true,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 0,
+        "previous_camera": 0,
+        "previous_kind": "none",
+        "previous_start_ms": 0,
+        "previous_open": false
+      },
+      "record": {
+        "operation": "add",
+        "camera": 1,
+        "sequence": 11,
+        "observed_ms": 999000,
+        "state": "unknown",
+        "kind": "vehicle",
+        "event_id": 17,
+        "start_ms": 998000,
+        "end_ms": 0
+      }
+    }
+  },
+  {
+    "name": "event-close",
+    "expected": 0,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": true,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 17,
+        "previous_camera": 1,
+        "previous_kind": "person",
+        "previous_start_ms": 998000,
+        "previous_open": true
+      },
+      "record": {
+        "operation": "update",
+        "camera": 1,
+        "sequence": 11,
+        "observed_ms": 999000,
+        "state": "unknown",
+        "kind": "person",
+        "event_id": 17,
+        "start_ms": 998000,
+        "end_ms": 998999
+      }
+    }
+  },
+  {
+    "name": "unknown-source",
+    "expected": 1,
+    "input": {
+      "source": "live-protect",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": true,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 0,
+        "previous_camera": 0,
+        "previous_kind": "none",
+        "previous_start_ms": 0,
+        "previous_open": false
+      },
+      "record": {
+        "operation": "status",
+        "camera": 1,
+        "sequence": 11,
+        "observed_ms": 999000,
+        "state": "connected",
+        "kind": "none",
+        "event_id": 0,
+        "start_ms": 0,
+        "end_ms": 0
+      }
+    }
+  },
+  {
+    "name": "wrong-context",
+    "expected": 1,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": "true",
+        "scope_allowed": true,
+        "privacy_allowed": true,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 0,
+        "previous_camera": 0,
+        "previous_kind": "none",
+        "previous_start_ms": 0,
+        "previous_open": false
+      },
+      "record": {
+        "operation": "status",
+        "camera": 1,
+        "sequence": 11,
+        "observed_ms": 999000,
+        "state": "connected",
+        "kind": "none",
+        "event_id": 0,
+        "start_ms": 0,
+        "end_ms": 0
+      }
+    }
+  },
+  {
+    "name": "unknown-context",
+    "expected": 1,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": true,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 0,
+        "previous_camera": 0,
+        "previous_kind": "none",
+        "previous_start_ms": 0,
+        "previous_open": false,
+        "credential": "fictional"
+      },
+      "record": {
+        "operation": "status",
+        "camera": 1,
+        "sequence": 11,
+        "observed_ms": 999000,
+        "state": "connected",
+        "kind": "none",
+        "event_id": 0,
+        "start_ms": 0,
+        "end_ms": 0
+      }
+    }
+  },
+  {
+    "name": "unknown-record",
+    "expected": 1,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": true,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 0,
+        "previous_camera": 0,
+        "previous_kind": "none",
+        "previous_start_ms": 0,
+        "previous_open": false
+      },
+      "record": {
+        "operation": "status",
+        "camera": 1,
+        "sequence": 11,
+        "observed_ms": 999000,
+        "state": "connected",
+        "kind": "none",
+        "event_id": 0,
+        "start_ms": 0,
+        "end_ms": 0,
+        "frame": "fictional"
+      }
+    }
+  },
+  {
+    "name": "record-audio",
+    "expected": 1,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": true,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 0,
+        "previous_camera": 0,
+        "previous_kind": "none",
+        "previous_start_ms": 0,
+        "previous_open": false
+      },
+      "record": {
+        "operation": "status",
+        "camera": 1,
+        "sequence": 11,
+        "observed_ms": 999000,
+        "state": "connected",
+        "kind": "none",
+        "event_id": 0,
+        "start_ms": 0,
+        "end_ms": 0,
+        "audio": "fictional"
+      }
+    }
+  },
+  {
+    "name": "record-face",
+    "expected": 1,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": true,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 0,
+        "previous_camera": 0,
+        "previous_kind": "none",
+        "previous_start_ms": 0,
+        "previous_open": false
+      },
+      "record": {
+        "operation": "status",
+        "camera": 1,
+        "sequence": 11,
+        "observed_ms": 999000,
+        "state": "connected",
+        "kind": "none",
+        "event_id": 0,
+        "start_ms": 0,
+        "end_ms": 0,
+        "face": "fictional"
+      }
+    }
+  },
+  {
+    "name": "record-plate",
+    "expected": 1,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": true,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 0,
+        "previous_camera": 0,
+        "previous_kind": "none",
+        "previous_start_ms": 0,
+        "previous_open": false
+      },
+      "record": {
+        "operation": "status",
+        "camera": 1,
+        "sequence": 11,
+        "observed_ms": 999000,
+        "state": "connected",
+        "kind": "none",
+        "event_id": 0,
+        "start_ms": 0,
+        "end_ms": 0,
+        "plate": "fictional"
+      }
+    }
+  },
+  {
+    "name": "record-raw-id",
+    "expected": 1,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": true,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 0,
+        "previous_camera": 0,
+        "previous_kind": "none",
+        "previous_start_ms": 0,
+        "previous_open": false
+      },
+      "record": {
+        "operation": "status",
+        "camera": 1,
+        "sequence": 11,
+        "observed_ms": 999000,
+        "state": "connected",
+        "kind": "none",
+        "event_id": 0,
+        "start_ms": 0,
+        "end_ms": 0,
+        "device_id": "fictional"
+      }
+    }
+  },
+  {
+    "name": "wrong-boolean",
+    "expected": 1,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": true,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 0,
+        "previous_camera": 0,
+        "previous_kind": "none",
+        "previous_start_ms": 0,
+        "previous_open": 1
+      },
+      "record": {
+        "operation": "status",
+        "camera": 1,
+        "sequence": 11,
+        "observed_ms": 999000,
+        "state": "connected",
+        "kind": "none",
+        "event_id": 0,
+        "start_ms": 0,
+        "end_ms": 0
+      }
+    }
+  },
+  {
+    "name": "wrong-number",
+    "expected": 1,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": true,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 0,
+        "previous_camera": 0,
+        "previous_kind": "none",
+        "previous_start_ms": 0,
+        "previous_open": false
+      },
+      "record": {
+        "operation": "status",
+        "camera": 1,
+        "sequence": 11.2,
+        "observed_ms": 999000,
+        "state": "connected",
+        "kind": "none",
+        "event_id": 0,
+        "start_ms": 0,
+        "end_ms": 0
+      }
+    }
+  },
+  {
+    "name": "negative-number",
+    "expected": 1,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": true,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 0,
+        "previous_camera": 0,
+        "previous_kind": "none",
+        "previous_start_ms": 0,
+        "previous_open": false
+      },
+      "record": {
+        "operation": "status",
+        "camera": 1,
+        "sequence": 11,
+        "observed_ms": -1,
+        "state": "connected",
+        "kind": "none",
+        "event_id": 0,
+        "start_ms": 0,
+        "end_ms": 0
+      }
+    }
+  },
+  {
+    "name": "deny-source_verified",
+    "expected": 2,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": false,
+        "scope_allowed": true,
+        "privacy_allowed": true,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 0,
+        "previous_camera": 0,
+        "previous_kind": "none",
+        "previous_start_ms": 0,
+        "previous_open": false
+      },
+      "record": {
+        "operation": "add",
+        "camera": 1,
+        "sequence": 11,
+        "observed_ms": 999000,
+        "state": "unknown",
+        "kind": "person",
+        "event_id": 17,
+        "start_ms": 998000,
+        "end_ms": 0
+      }
+    }
+  },
+  {
+    "name": "deny-scope_allowed",
+    "expected": 2,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": false,
+        "privacy_allowed": true,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 0,
+        "previous_camera": 0,
+        "previous_kind": "none",
+        "previous_start_ms": 0,
+        "previous_open": false
+      },
+      "record": {
+        "operation": "add",
+        "camera": 1,
+        "sequence": 11,
+        "observed_ms": 999000,
+        "state": "unknown",
+        "kind": "person",
+        "event_id": 17,
+        "start_ms": 998000,
+        "end_ms": 0
+      }
+    }
+  },
+  {
+    "name": "deny-privacy_allowed",
+    "expected": 2,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": false,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 0,
+        "previous_camera": 0,
+        "previous_kind": "none",
+        "previous_start_ms": 0,
+        "previous_open": false
+      },
+      "record": {
+        "operation": "add",
+        "camera": 1,
+        "sequence": 11,
+        "observed_ms": 999000,
+        "state": "unknown",
+        "kind": "person",
+        "event_id": 17,
+        "start_ms": 998000,
+        "end_ms": 0
+      }
+    }
+  },
+  {
+    "name": "deny-stream_healthy",
+    "expected": 2,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": true,
+        "stream_healthy": false,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 0,
+        "previous_camera": 0,
+        "previous_kind": "none",
+        "previous_start_ms": 0,
+        "previous_open": false
+      },
+      "record": {
+        "operation": "add",
+        "camera": 1,
+        "sequence": 11,
+        "observed_ms": 999000,
+        "state": "unknown",
+        "kind": "person",
+        "event_id": 17,
+        "start_ms": 998000,
+        "end_ms": 0
+      }
+    }
+  },
+  {
+    "name": "camera-invalid-0",
+    "expected": 3,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": true,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 0,
+        "previous_camera": 0,
+        "previous_kind": "none",
+        "previous_start_ms": 0,
+        "previous_open": false
+      },
+      "record": {
+        "operation": "status",
+        "camera": 0,
+        "sequence": 11,
+        "observed_ms": 999000,
+        "state": "connected",
+        "kind": "none",
+        "event_id": 0,
+        "start_ms": 0,
+        "end_ms": 0
+      }
+    }
+  },
+  {
+    "name": "camera-invalid-2",
+    "expected": 3,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": true,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 0,
+        "previous_camera": 0,
+        "previous_kind": "none",
+        "previous_start_ms": 0,
+        "previous_open": false
+      },
+      "record": {
+        "operation": "status",
+        "camera": 2,
+        "sequence": 11,
+        "observed_ms": 999000,
+        "state": "connected",
+        "kind": "none",
+        "event_id": 0,
+        "start_ms": 0,
+        "end_ms": 0
+      }
+    }
+  },
+  {
+    "name": "camera-invalid-3",
+    "expected": 3,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": true,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 0,
+        "previous_camera": 0,
+        "previous_kind": "none",
+        "previous_start_ms": 0,
+        "previous_open": false
+      },
+      "record": {
+        "operation": "status",
+        "camera": 3,
+        "sequence": 11,
+        "observed_ms": 999000,
+        "state": "connected",
+        "kind": "none",
+        "event_id": 0,
+        "start_ms": 0,
+        "end_ms": 0
+      }
+    }
+  },
+  {
+    "name": "camera-invalid-200",
+    "expected": 3,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": true,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 0,
+        "previous_camera": 0,
+        "previous_kind": "none",
+        "previous_start_ms": 0,
+        "previous_open": false
+      },
+      "record": {
+        "operation": "status",
+        "camera": 200,
+        "sequence": 11,
+        "observed_ms": 999000,
+        "state": "connected",
+        "kind": "none",
+        "event_id": 0,
+        "start_ms": 0,
+        "end_ms": 0
+      }
+    }
+  },
+  {
+    "name": "seen-zero",
+    "expected": 4,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": true,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 0,
+        "previous_camera": 0,
+        "previous_kind": "none",
+        "previous_start_ms": 0,
+        "previous_open": false
+      },
+      "record": {
+        "operation": "status",
+        "camera": 1,
+        "sequence": 11,
+        "observed_ms": 0,
+        "state": "connected",
+        "kind": "none",
+        "event_id": 0,
+        "start_ms": 0,
+        "end_ms": 0
+      }
+    }
+  },
+  {
+    "name": "seen-future",
+    "expected": 4,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": true,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 0,
+        "previous_camera": 0,
+        "previous_kind": "none",
+        "previous_start_ms": 0,
+        "previous_open": false
+      },
+      "record": {
+        "operation": "status",
+        "camera": 1,
+        "sequence": 11,
+        "observed_ms": 1000001,
+        "state": "connected",
+        "kind": "none",
+        "event_id": 0,
+        "start_ms": 0,
+        "end_ms": 0
+      }
+    }
+  },
+  {
+    "name": "seen-max-age",
+    "expected": 0,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": true,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 0,
+        "previous_camera": 0,
+        "previous_kind": "none",
+        "previous_start_ms": 0,
+        "previous_open": false
+      },
+      "record": {
+        "operation": "status",
+        "camera": 1,
+        "sequence": 11,
+        "observed_ms": 970000,
+        "state": "connected",
+        "kind": "none",
+        "event_id": 0,
+        "start_ms": 0,
+        "end_ms": 0
+      }
+    }
+  },
+  {
+    "name": "seen-stale",
+    "expected": 4,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": true,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 0,
+        "previous_camera": 0,
+        "previous_kind": "none",
+        "previous_start_ms": 0,
+        "previous_open": false
+      },
+      "record": {
+        "operation": "status",
+        "camera": 1,
+        "sequence": 11,
+        "observed_ms": 969999,
+        "state": "connected",
+        "kind": "none",
+        "event_id": 0,
+        "start_ms": 0,
+        "end_ms": 0
+      }
+    }
+  },
+  {
+    "name": "sequence-0",
+    "expected": 5,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": true,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 0,
+        "previous_camera": 0,
+        "previous_kind": "none",
+        "previous_start_ms": 0,
+        "previous_open": false
+      },
+      "record": {
+        "operation": "status",
+        "camera": 1,
+        "sequence": 0,
+        "observed_ms": 999000,
+        "state": "connected",
+        "kind": "none",
+        "event_id": 0,
+        "start_ms": 0,
+        "end_ms": 0
+      }
+    }
+  },
+  {
+    "name": "sequence-9",
+    "expected": 5,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": true,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 0,
+        "previous_camera": 0,
+        "previous_kind": "none",
+        "previous_start_ms": 0,
+        "previous_open": false
+      },
+      "record": {
+        "operation": "status",
+        "camera": 1,
+        "sequence": 9,
+        "observed_ms": 999000,
+        "state": "connected",
+        "kind": "none",
+        "event_id": 0,
+        "start_ms": 0,
+        "end_ms": 0
+      }
+    }
+  },
+  {
+    "name": "sequence-10",
+    "expected": 5,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": true,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 0,
+        "previous_camera": 0,
+        "previous_kind": "none",
+        "previous_start_ms": 0,
+        "previous_open": false
+      },
+      "record": {
+        "operation": "status",
+        "camera": 1,
+        "sequence": 10,
+        "observed_ms": 999000,
+        "state": "connected",
+        "kind": "none",
+        "event_id": 0,
+        "start_ms": 0,
+        "end_ms": 0
+      }
+    }
+  },
+  {
+    "name": "sequence-11",
+    "expected": 0,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": true,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 0,
+        "previous_camera": 0,
+        "previous_kind": "none",
+        "previous_start_ms": 0,
+        "previous_open": false
+      },
+      "record": {
+        "operation": "status",
+        "camera": 1,
+        "sequence": 11,
+        "observed_ms": 999000,
+        "state": "connected",
+        "kind": "none",
+        "event_id": 0,
+        "start_ms": 0,
+        "end_ms": 0
+      }
+    }
+  },
+  {
+    "name": "sequence-12",
+    "expected": 5,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": true,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 0,
+        "previous_camera": 0,
+        "previous_kind": "none",
+        "previous_start_ms": 0,
+        "previous_open": false
+      },
+      "record": {
+        "operation": "status",
+        "camera": 1,
+        "sequence": 12,
+        "observed_ms": 999000,
+        "state": "connected",
+        "kind": "none",
+        "event_id": 0,
+        "start_ms": 0,
+        "end_ms": 0
+      }
+    }
+  },
+  {
+    "name": "sequence-100",
+    "expected": 5,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": true,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 0,
+        "previous_camera": 0,
+        "previous_kind": "none",
+        "previous_start_ms": 0,
+        "previous_open": false
+      },
+      "record": {
+        "operation": "status",
+        "camera": 1,
+        "sequence": 100,
+        "observed_ms": 999000,
+        "state": "connected",
+        "kind": "none",
+        "event_id": 0,
+        "start_ms": 0,
+        "end_ms": 0
+      }
+    }
+  },
+  {
+    "name": "bad-status-state",
+    "expected": 6,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": true,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 0,
+        "previous_camera": 0,
+        "previous_kind": "none",
+        "previous_start_ms": 0,
+        "previous_open": false
+      },
+      "record": {
+        "operation": "status",
+        "camera": 1,
+        "sequence": 11,
+        "observed_ms": 999000,
+        "state": "offline",
+        "kind": "none",
+        "event_id": 0,
+        "start_ms": 0,
+        "end_ms": 0
+      }
+    }
+  },
+  {
+    "name": "bad-status-kind",
+    "expected": 6,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": true,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 0,
+        "previous_camera": 0,
+        "previous_kind": "none",
+        "previous_start_ms": 0,
+        "previous_open": false
+      },
+      "record": {
+        "operation": "status",
+        "camera": 1,
+        "sequence": 11,
+        "observed_ms": 999000,
+        "state": "connected",
+        "kind": "person",
+        "event_id": 0,
+        "start_ms": 0,
+        "end_ms": 0
+      }
+    }
+  },
+  {
+    "name": "bad-status-event_id",
+    "expected": 6,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": true,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 0,
+        "previous_camera": 0,
+        "previous_kind": "none",
+        "previous_start_ms": 0,
+        "previous_open": false
+      },
+      "record": {
+        "operation": "status",
+        "camera": 1,
+        "sequence": 11,
+        "observed_ms": 999000,
+        "state": "connected",
+        "kind": "none",
+        "event_id": 3,
+        "start_ms": 0,
+        "end_ms": 0
+      }
+    }
+  },
+  {
+    "name": "bad-status-start_ms",
+    "expected": 6,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": true,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 0,
+        "previous_camera": 0,
+        "previous_kind": "none",
+        "previous_start_ms": 0,
+        "previous_open": false
+      },
+      "record": {
+        "operation": "status",
+        "camera": 1,
+        "sequence": 11,
+        "observed_ms": 999000,
+        "state": "connected",
+        "kind": "none",
+        "event_id": 0,
+        "start_ms": 2,
+        "end_ms": 0
+      }
+    }
+  },
+  {
+    "name": "bad-status-end_ms",
+    "expected": 6,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": true,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 0,
+        "previous_camera": 0,
+        "previous_kind": "none",
+        "previous_start_ms": 0,
+        "previous_open": false
+      },
+      "record": {
+        "operation": "status",
+        "camera": 1,
+        "sequence": 11,
+        "observed_ms": 999000,
+        "state": "connected",
+        "kind": "none",
+        "event_id": 0,
+        "start_ms": 0,
+        "end_ms": 3
+      }
+    }
+  },
+  {
+    "name": "bad-status-operation",
+    "expected": 6,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": true,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 0,
+        "previous_camera": 0,
+        "previous_kind": "none",
+        "previous_start_ms": 0,
+        "previous_open": false
+      },
+      "record": {
+        "operation": "write",
+        "camera": 1,
+        "sequence": 11,
+        "observed_ms": 999000,
+        "state": "connected",
+        "kind": "none",
+        "event_id": 0,
+        "start_ms": 0,
+        "end_ms": 0
+      }
+    }
+  },
+  {
+    "name": "bad-event-kind-face",
+    "expected": 6,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": true,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 0,
+        "previous_camera": 0,
+        "previous_kind": "none",
+        "previous_start_ms": 0,
+        "previous_open": false
+      },
+      "record": {
+        "operation": "add",
+        "camera": 1,
+        "sequence": 11,
+        "observed_ms": 999000,
+        "state": "unknown",
+        "kind": "face",
+        "event_id": 17,
+        "start_ms": 998000,
+        "end_ms": 0
+      }
+    }
+  },
+  {
+    "name": "bad-event-kind-plate",
+    "expected": 6,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": true,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 0,
+        "previous_camera": 0,
+        "previous_kind": "none",
+        "previous_start_ms": 0,
+        "previous_open": false
+      },
+      "record": {
+        "operation": "add",
+        "camera": 1,
+        "sequence": 11,
+        "observed_ms": 999000,
+        "state": "unknown",
+        "kind": "plate",
+        "event_id": 17,
+        "start_ms": 998000,
+        "end_ms": 0
+      }
+    }
+  },
+  {
+    "name": "bad-event-kind-audio",
+    "expected": 6,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": true,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 0,
+        "previous_camera": 0,
+        "previous_kind": "none",
+        "previous_start_ms": 0,
+        "previous_open": false
+      },
+      "record": {
+        "operation": "add",
+        "camera": 1,
+        "sequence": 11,
+        "observed_ms": 999000,
+        "state": "unknown",
+        "kind": "audio",
+        "event_id": 17,
+        "start_ms": 998000,
+        "end_ms": 0
+      }
+    }
+  },
+  {
+    "name": "bad-event-kind-unknown",
+    "expected": 6,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": true,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 0,
+        "previous_camera": 0,
+        "previous_kind": "none",
+        "previous_start_ms": 0,
+        "previous_open": false
+      },
+      "record": {
+        "operation": "add",
+        "camera": 1,
+        "sequence": 11,
+        "observed_ms": 999000,
+        "state": "unknown",
+        "kind": "unknown",
+        "event_id": 17,
+        "start_ms": 998000,
+        "end_ms": 0
+      }
+    }
+  },
+  {
+    "name": "bad-event-kind-package",
+    "expected": 6,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": true,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 0,
+        "previous_camera": 0,
+        "previous_kind": "none",
+        "previous_start_ms": 0,
+        "previous_open": false
+      },
+      "record": {
+        "operation": "add",
+        "camera": 1,
+        "sequence": 11,
+        "observed_ms": 999000,
+        "state": "unknown",
+        "kind": "package",
+        "event_id": 17,
+        "start_ms": 998000,
+        "end_ms": 0
+      }
+    }
+  },
+  {
+    "name": "bad-event-kind-animal",
+    "expected": 6,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": true,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 0,
+        "previous_camera": 0,
+        "previous_kind": "none",
+        "previous_start_ms": 0,
+        "previous_open": false
+      },
+      "record": {
+        "operation": "add",
+        "camera": 1,
+        "sequence": 11,
+        "observed_ms": 999000,
+        "state": "unknown",
+        "kind": "animal",
+        "event_id": 17,
+        "start_ms": 998000,
+        "end_ms": 0
+      }
+    }
+  },
+  {
+    "name": "bad-event-kind-none",
+    "expected": 6,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": true,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 0,
+        "previous_camera": 0,
+        "previous_kind": "none",
+        "previous_start_ms": 0,
+        "previous_open": false
+      },
+      "record": {
+        "operation": "add",
+        "camera": 1,
+        "sequence": 11,
+        "observed_ms": 999000,
+        "state": "unknown",
+        "kind": "none",
+        "event_id": 17,
+        "start_ms": 998000,
+        "end_ms": 0
+      }
+    }
+  },
+  {
+    "name": "disabled-category",
+    "expected": 6,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": true,
+        "stream_healthy": true,
+        "capability_enabled": false,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 0,
+        "previous_camera": 0,
+        "previous_kind": "none",
+        "previous_start_ms": 0,
+        "previous_open": false
+      },
+      "record": {
+        "operation": "add",
+        "camera": 1,
+        "sequence": 11,
+        "observed_ms": 999000,
+        "state": "unknown",
+        "kind": "person",
+        "event_id": 17,
+        "start_ms": 998000,
+        "end_ms": 0
+      }
+    }
+  },
+  {
+    "name": "event-status",
+    "expected": 6,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": true,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 0,
+        "previous_camera": 0,
+        "previous_kind": "none",
+        "previous_start_ms": 0,
+        "previous_open": false
+      },
+      "record": {
+        "operation": "add",
+        "camera": 1,
+        "sequence": 11,
+        "observed_ms": 999000,
+        "state": "connected",
+        "kind": "person",
+        "event_id": 17,
+        "start_ms": 998000,
+        "end_ms": 0
+      }
+    }
+  },
+  {
+    "name": "zero-event",
+    "expected": 6,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": true,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 0,
+        "previous_camera": 0,
+        "previous_kind": "none",
+        "previous_start_ms": 0,
+        "previous_open": false
+      },
+      "record": {
+        "operation": "add",
+        "camera": 1,
+        "sequence": 11,
+        "observed_ms": 999000,
+        "state": "unknown",
+        "kind": "person",
+        "event_id": 0,
+        "start_ms": 998000,
+        "end_ms": 0
+      }
+    }
+  },
+  {
+    "name": "huge-event",
+    "expected": 6,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": true,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 0,
+        "previous_camera": 0,
+        "previous_kind": "none",
+        "previous_start_ms": 0,
+        "previous_open": false
+      },
+      "record": {
+        "operation": "add",
+        "camera": 1,
+        "sequence": 11,
+        "observed_ms": 999000,
+        "state": "unknown",
+        "kind": "person",
+        "event_id": 1000000001,
+        "start_ms": 998000,
+        "end_ms": 0
+      }
+    }
+  },
+  {
+    "name": "event-start-future",
+    "expected": 4,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": true,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 0,
+        "previous_camera": 0,
+        "previous_kind": "none",
+        "previous_start_ms": 0,
+        "previous_open": false
+      },
+      "record": {
+        "operation": "add",
+        "camera": 1,
+        "sequence": 11,
+        "observed_ms": 999000,
+        "state": "unknown",
+        "kind": "person",
+        "event_id": 17,
+        "start_ms": 999001,
+        "end_ms": 0
+      }
+    }
+  },
+  {
+    "name": "event-start-stale",
+    "expected": 4,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": true,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 0,
+        "previous_camera": 0,
+        "previous_kind": "none",
+        "previous_start_ms": 0,
+        "previous_open": false
+      },
+      "record": {
+        "operation": "add",
+        "camera": 1,
+        "sequence": 11,
+        "observed_ms": 999000,
+        "state": "unknown",
+        "kind": "person",
+        "event_id": 17,
+        "start_ms": 878999,
+        "end_ms": 0
+      }
+    }
+  },
+  {
+    "name": "event-start-boundary",
+    "expected": 0,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": true,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 0,
+        "previous_camera": 0,
+        "previous_kind": "none",
+        "previous_start_ms": 0,
+        "previous_open": false
+      },
+      "record": {
+        "operation": "add",
+        "camera": 1,
+        "sequence": 11,
+        "observed_ms": 999000,
+        "state": "unknown",
+        "kind": "person",
+        "event_id": 17,
+        "start_ms": 879000,
+        "end_ms": 0
+      }
+    }
+  },
+  {
+    "name": "event-end-before",
+    "expected": 4,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": true,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 17,
+        "previous_camera": 1,
+        "previous_kind": "person",
+        "previous_start_ms": 998000,
+        "previous_open": true
+      },
+      "record": {
+        "operation": "update",
+        "camera": 1,
+        "sequence": 11,
+        "observed_ms": 999000,
+        "state": "unknown",
+        "kind": "person",
+        "event_id": 17,
+        "start_ms": 998000,
+        "end_ms": 997999
+      }
+    }
+  },
+  {
+    "name": "event-end-future",
+    "expected": 4,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": true,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 17,
+        "previous_camera": 1,
+        "previous_kind": "person",
+        "previous_start_ms": 998000,
+        "previous_open": true
+      },
+      "record": {
+        "operation": "update",
+        "camera": 1,
+        "sequence": 11,
+        "observed_ms": 999000,
+        "state": "unknown",
+        "kind": "person",
+        "event_id": 17,
+        "start_ms": 998000,
+        "end_ms": 999001
+      }
+    }
+  },
+  {
+    "name": "duplicate-id",
+    "expected": 7,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": true,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 17,
+        "previous_camera": 1,
+        "previous_kind": "person",
+        "previous_start_ms": 998000,
+        "previous_open": true
+      },
+      "record": {
+        "operation": "add",
+        "camera": 1,
+        "sequence": 11,
+        "observed_ms": 999000,
+        "state": "unknown",
+        "kind": "person",
+        "event_id": 17,
+        "start_ms": 998000,
+        "end_ms": 0
+      }
+    }
+  },
+  {
+    "name": "add-closed",
+    "expected": 7,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": true,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 0,
+        "previous_camera": 0,
+        "previous_kind": "none",
+        "previous_start_ms": 0,
+        "previous_open": false
+      },
+      "record": {
+        "operation": "add",
+        "camera": 1,
+        "sequence": 11,
+        "observed_ms": 999000,
+        "state": "unknown",
+        "kind": "person",
+        "event_id": 17,
+        "start_ms": 998000,
+        "end_ms": 998999
+      }
+    }
+  },
+  {
+    "name": "update-missing",
+    "expected": 7,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": true,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 0,
+        "previous_camera": 0,
+        "previous_kind": "none",
+        "previous_start_ms": 0,
+        "previous_open": false
+      },
+      "record": {
+        "operation": "update",
+        "camera": 1,
+        "sequence": 11,
+        "observed_ms": 999000,
+        "state": "unknown",
+        "kind": "person",
+        "event_id": 17,
+        "start_ms": 998000,
+        "end_ms": 998999
+      }
+    }
+  },
+  {
+    "name": "update-id",
+    "expected": 7,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": true,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 17,
+        "previous_camera": 1,
+        "previous_kind": "person",
+        "previous_start_ms": 998000,
+        "previous_open": true
+      },
+      "record": {
+        "operation": "update",
+        "camera": 1,
+        "sequence": 11,
+        "observed_ms": 999000,
+        "state": "unknown",
+        "kind": "person",
+        "event_id": 18,
+        "start_ms": 998000,
+        "end_ms": 998999
+      }
+    }
+  },
+  {
+    "name": "update-camera",
+    "expected": 7,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": true,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 2,
+        "last_sequence": 10,
+        "previous_id": 17,
+        "previous_camera": 1,
+        "previous_kind": "person",
+        "previous_start_ms": 998000,
+        "previous_open": true
+      },
+      "record": {
+        "operation": "update",
+        "camera": 2,
+        "sequence": 11,
+        "observed_ms": 999000,
+        "state": "unknown",
+        "kind": "person",
+        "event_id": 17,
+        "start_ms": 998000,
+        "end_ms": 998999
+      }
+    }
+  },
+  {
+    "name": "update-kind",
+    "expected": 7,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": true,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 17,
+        "previous_camera": 1,
+        "previous_kind": "person",
+        "previous_start_ms": 998000,
+        "previous_open": true
+      },
+      "record": {
+        "operation": "update",
+        "camera": 1,
+        "sequence": 11,
+        "observed_ms": 999000,
+        "state": "unknown",
+        "kind": "motion",
+        "event_id": 17,
+        "start_ms": 998000,
+        "end_ms": 998999
+      }
+    }
+  },
+  {
+    "name": "update-start",
+    "expected": 7,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": true,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 17,
+        "previous_camera": 1,
+        "previous_kind": "person",
+        "previous_start_ms": 998000,
+        "previous_open": true
+      },
+      "record": {
+        "operation": "update",
+        "camera": 1,
+        "sequence": 11,
+        "observed_ms": 999000,
+        "state": "unknown",
+        "kind": "person",
+        "event_id": 17,
+        "start_ms": 998001,
+        "end_ms": 998999
+      }
+    }
+  },
+  {
+    "name": "update-closed",
+    "expected": 7,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": true,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 17,
+        "previous_camera": 1,
+        "previous_kind": "person",
+        "previous_start_ms": 998000,
+        "previous_open": false
+      },
+      "record": {
+        "operation": "update",
+        "camera": 1,
+        "sequence": 11,
+        "observed_ms": 999000,
+        "state": "unknown",
+        "kind": "person",
+        "event_id": 17,
+        "start_ms": 998000,
+        "end_ms": 998999
+      }
+    }
+  },
+  {
+    "name": "update-no-end",
+    "expected": 7,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": true,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 17,
+        "previous_camera": 1,
+        "previous_kind": "person",
+        "previous_start_ms": 998000,
+        "previous_open": true
+      },
+      "record": {
+        "operation": "update",
+        "camera": 1,
+        "sequence": 11,
+        "observed_ms": 999000,
+        "state": "unknown",
+        "kind": "person",
+        "event_id": 17,
+        "start_ms": 998000,
+        "end_ms": 0
+      }
+    }
+  },
+  {
+    "name": "privacy-status-connected",
+    "expected": 2,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": false,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 0,
+        "previous_camera": 0,
+        "previous_kind": "none",
+        "previous_start_ms": 0,
+        "previous_open": false
+      },
+      "record": {
+        "operation": "status",
+        "camera": 1,
+        "sequence": 11,
+        "observed_ms": 999000,
+        "state": "connected",
+        "kind": "none",
+        "event_id": 0,
+        "start_ms": 0,
+        "end_ms": 0
+      }
+    }
+  },
+  {
+    "name": "privacy-status-connecting",
+    "expected": 2,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": false,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 0,
+        "previous_camera": 0,
+        "previous_kind": "none",
+        "previous_start_ms": 0,
+        "previous_open": false
+      },
+      "record": {
+        "operation": "status",
+        "camera": 1,
+        "sequence": 11,
+        "observed_ms": 999000,
+        "state": "connecting",
+        "kind": "none",
+        "event_id": 0,
+        "start_ms": 0,
+        "end_ms": 0
+      }
+    }
+  },
+  {
+    "name": "privacy-status-disconnected",
+    "expected": 2,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": false,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 0,
+        "previous_camera": 0,
+        "previous_kind": "none",
+        "previous_start_ms": 0,
+        "previous_open": false
+      },
+      "record": {
+        "operation": "status",
+        "camera": 1,
+        "sequence": 11,
+        "observed_ms": 999000,
+        "state": "disconnected",
+        "kind": "none",
+        "event_id": 0,
+        "start_ms": 0,
+        "end_ms": 0
+      }
+    }
+  },
+  {
+    "name": "privacy-camera-2",
+    "expected": 2,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": false,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 2,
+        "last_sequence": 10,
+        "previous_id": 0,
+        "previous_camera": 0,
+        "previous_kind": "none",
+        "previous_start_ms": 0,
+        "previous_open": false
+      },
+      "record": {
+        "operation": "status",
+        "camera": 2,
+        "sequence": 11,
+        "observed_ms": 999000,
+        "state": "connected",
+        "kind": "none",
+        "event_id": 0,
+        "start_ms": 0,
+        "end_ms": 0
+      }
+    }
+  },
+  {
+    "name": "privacy-event-person",
+    "expected": 2,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": false,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 0,
+        "previous_camera": 0,
+        "previous_kind": "none",
+        "previous_start_ms": 0,
+        "previous_open": false
+      },
+      "record": {
+        "operation": "add",
+        "camera": 1,
+        "sequence": 11,
+        "observed_ms": 999000,
+        "state": "unknown",
+        "kind": "person",
+        "event_id": 17,
+        "start_ms": 998000,
+        "end_ms": 0
+      }
+    }
+  },
+  {
+    "name": "privacy-event-motion",
+    "expected": 2,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": false,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 0,
+        "previous_camera": 0,
+        "previous_kind": "none",
+        "previous_start_ms": 0,
+        "previous_open": false
+      },
+      "record": {
+        "operation": "add",
+        "camera": 1,
+        "sequence": 11,
+        "observed_ms": 999000,
+        "state": "unknown",
+        "kind": "motion",
+        "event_id": 17,
+        "start_ms": 998000,
+        "end_ms": 0
+      }
+    }
+  },
+  {
+    "name": "privacy-event-vehicle",
+    "expected": 2,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": false,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 0,
+        "previous_camera": 0,
+        "previous_kind": "none",
+        "previous_start_ms": 0,
+        "previous_open": false
+      },
+      "record": {
+        "operation": "add",
+        "camera": 1,
+        "sequence": 11,
+        "observed_ms": 999000,
+        "state": "unknown",
+        "kind": "vehicle",
+        "event_id": 17,
+        "start_ms": 998000,
+        "end_ms": 0
+      }
+    }
+  },
+  {
+    "name": "privacy-event-close",
+    "expected": 2,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": false,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 17,
+        "previous_camera": 1,
+        "previous_kind": "person",
+        "previous_start_ms": 998000,
+        "previous_open": true
+      },
+      "record": {
+        "operation": "update",
+        "camera": 1,
+        "sequence": 11,
+        "observed_ms": 999000,
+        "state": "unknown",
+        "kind": "person",
+        "event_id": 17,
+        "start_ms": 998000,
+        "end_ms": 998999
+      }
+    }
+  },
+  {
+    "name": "private-kind",
+    "expected": 1,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": true,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 0,
+        "previous_camera": 0,
+        "previous_kind": "private",
+        "previous_start_ms": 0,
+        "previous_open": false
+      },
+      "record": {
+        "operation": "status",
+        "camera": 1,
+        "sequence": 11,
+        "observed_ms": 999000,
+        "state": "connected",
+        "kind": "none",
+        "event_id": 0,
+        "start_ms": 0,
+        "end_ms": 0
+      }
+    }
+  },
+  {
+    "name": "empty-history-with-open",
+    "expected": 1,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": true,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 0,
+        "previous_camera": 0,
+        "previous_kind": "none",
+        "previous_start_ms": 0,
+        "previous_open": true
+      },
+      "record": {
+        "operation": "status",
+        "camera": 1,
+        "sequence": 11,
+        "observed_ms": 999000,
+        "state": "connected",
+        "kind": "none",
+        "event_id": 0,
+        "start_ms": 0,
+        "end_ms": 0
+      }
+    }
+  },
+  {
+    "name": "empty-history-with-id",
+    "expected": 1,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": true,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 1,
+        "previous_camera": 0,
+        "previous_kind": "none",
+        "previous_start_ms": 0,
+        "previous_open": false
+      },
+      "record": {
+        "operation": "status",
+        "camera": 1,
+        "sequence": 11,
+        "observed_ms": 999000,
+        "state": "connected",
+        "kind": "none",
+        "event_id": 0,
+        "start_ms": 0,
+        "end_ms": 0
+      }
+    }
+  },
+  {
+    "name": "empty-history-with-camera",
+    "expected": 1,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": true,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 0,
+        "previous_camera": 1,
+        "previous_kind": "none",
+        "previous_start_ms": 0,
+        "previous_open": false
+      },
+      "record": {
+        "operation": "status",
+        "camera": 1,
+        "sequence": 11,
+        "observed_ms": 999000,
+        "state": "connected",
+        "kind": "none",
+        "event_id": 0,
+        "start_ms": 0,
+        "end_ms": 0
+      }
+    }
+  },
+  {
+    "name": "empty-history-with-start",
+    "expected": 1,
+    "input": {
+      "source": "synthetic-protect-v1",
+      "context": {
+        "source_verified": true,
+        "scope_allowed": true,
+        "privacy_allowed": true,
+        "stream_healthy": true,
+        "capability_enabled": true,
+        "now_ms": 1000000,
+        "camera": 1,
+        "last_sequence": 10,
+        "previous_id": 0,
+        "previous_camera": 0,
+        "previous_kind": "none",
+        "previous_start_ms": 1,
+        "previous_open": false
+      },
+      "record": {
+        "operation": "status",
+        "camera": 1,
+        "sequence": 11,
+        "observed_ms": 999000,
+        "state": "connected",
+        "kind": "none",
+        "event_id": 0,
+        "start_ms": 0,
+        "end_ms": 0
+      }
+    }
+  }
+]
