@@ -20,8 +20,8 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update -q
-          sudo apt-get install -y --no-install-recommends libcurl4-openssl-dev openssl
-          dpkg-query -W libcurl4-openssl-dev openssl
+          sudo apt-get install -y --no-install-recommends libcurl4-openssl-dev openssl libjansson-dev
+          dpkg-query -W libcurl4-openssl-dev openssl libjansson-dev
       - name: Compile strict production and test-only fixtures
         run: |
           set -euo pipefail
@@ -31,3 +31,10 @@ jobs:
           if nm "$RUNNER_TEMP/hue-direct.o" | grep -q cave_hue_http_fixture; then exit 1; fi
           cc -std=c11 -O2 -Wall -Wextra -Werror $(pkg-config --cflags libcurl) test_hue_client.c $(pkg-config --libs libcurl) -o "$RUNNER_TEMP/hue-direct-test"
           timeout 90 python3 test_hue_tls.py "$RUNNER_TEMP/hue-direct-test"
+      - name: Strict raw three-resource projection
+        run: |
+          set -euo pipefail
+          cd research/hue_direct
+          pkg-config --modversion jansson
+          cc -std=c11 -O2 -Wall -Wextra -Werror hue_wire.c test_hue_wire.c $(pkg-config --cflags --libs jansson) -lm -o "$RUNNER_TEMP/hue-wire-test"
+          "$RUNNER_TEMP/hue-wire-test"
