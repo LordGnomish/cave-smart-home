@@ -32,11 +32,15 @@ int cave_hue_app_key_load_at(int dirfd,const char*basename,CaveHueAppKey*out){
 #ifdef CAVE_HUE_KEY_TEST
  if(test_hook)test_hook(dirfd,basename);
 #endif
- while(used<expected+1){
-   ssize_t n=read(fd,tmp+used,expected+1-used);
+ /* Fixed single-byte bounded read, no size arithmetic from file metadata. */
+ while(used<sizeof tmp){
+   uint8_t byte=0;
+   ssize_t n=read(fd,&byte,1);
    if(n<0){if(errno==EINTR)continue;goto end;}
    if(n==0)break;
-   used+=(size_t)n;
+   if(n!=1)goto end;
+   tmp[used++]=byte;
+   if(used>expected)goto end;
  }
  if(used!=expected)goto end;
  for(size_t i=0;i<used;i++)if(tmp[i]<0x21||tmp[i]>0x7e)goto end;
