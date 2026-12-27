@@ -1,0 +1,36 @@
+#![targets("x86_64-linux")]
+use zehnder_wire::zehnder_decode;
+#[unconfined]
+fn main() -> u8 {
+    let mut args=std::env::args();
+    let _=args.next();
+    let Some(a0)=args.next() else {return 2;};
+    let Ok(v0)=a0.parse::<u32>() else {return 2;};
+    if format!("{v0}").as_str()!=a0.as_str() {return 2;}
+    let Some(a1)=args.next() else {return 2;};
+    let Ok(v1)=a1.parse::<u32>() else {return 2;};
+    if format!("{v1}").as_str()!=a1.as_str() {return 2;}
+    let Some(a2)=args.next() else {return 2;};
+    let Ok(v2)=a2.parse::<u32>() else {return 2;};
+    if format!("{v2}").as_str()!=a2.as_str() {return 2;}
+    let Some(a3)=args.next() else {return 2;};
+    let Ok(v3)=a3.parse::<u32>() else {return 2;};
+    if format!("{v3}").as_str()!=a3.as_str() {return 2;}
+    let Some(a4)=args.next() else {return 2;};
+    let Ok(v4)=a4.parse::<u32>() else {return 2;};
+    if format!("{v4}").as_str()!=a4.as_str() {return 2;}
+    let Some(a5)=args.next() else {return 2;};
+    let Ok(v5)=a5.parse::<u32>() else {return 2;};
+    if format!("{v5}").as_str()!=a5.as_str() {return 2;}
+    let Some(a6)=args.next() else {return 2;};
+    let Ok(v6)=a6.parse::<u32>() else {return 2;};
+    if format!("{v6}").as_str()!=a6.as_str() {return 2;}
+    if args.next().is_some() || v0>255 || v1>65535 || v2>255 || v3>255 || v4>255 || v5>1 || v6>1 {return 2;}
+    let w=zehnder_decode(v0 as u8,v1 as u16,v2 as u8,v3 as u8,v4 as u8,v5==1,v6==1);
+    let code=w.code;
+    let kind=w.kind;
+    let negative=if w.negative {"true"} else {"false"};
+    let magnitude=w.magnitude;
+    println!("{{\"code\":{code},\"kind\":{kind},\"negative\":{negative},\"magnitude\":{magnitude},\"mode\":\"shadow_only\"}}");
+    return 0;
+}
