@@ -1,0 +1,62 @@
+#![targets("x86_64-linux")]
+use config_admission::cfg_wire;
+// Conditional, narrow foreign contract: immutable borrowed arrays, no retention or mutation.
+// The imported C/OpenSSL behavior remains a research assumption, not Rattle proof of SHA256.
+unsafe extern "C" {
+    safe fn cave_cfg_digest_match(buffer:&[u8;1064],len:u64,expected:&[u8;32])->u8;
+}
+fn verified_cfg(buffer:[u8;1064],len:u64,expected:[u8;32])->u8 {
+    if len<104 || len>1064 {return 10;}
+    if cave_cfg_digest_match(&buffer,len,&expected)!=1 {return 11;}
+    let mut i:usize=0;
+    let mut h=[0u8;40];
+    let mut raw=[[0u8;64];16];
+    while i<40 {h[i]=buffer[i];i=i+1;}
+    let mut row:usize=0;
+    while row<16 {
+        let mut j:usize=0;
+        while j<64 {
+            let at=40+row*64+j;
+            raw[row][j]=buffer[at];
+            j=j+1;
+        }
+        row=row+1;
+    }
+    let v=cfg_wire(h,raw,len,7,90,true,true);
+    return v.code;
+}
+fn fixture(count:u8)->[u8;1064] {
+    let mut b=[0u8;1064];
+    b[0]=67;b[1]=65;b[2]=86;b[3]=69;b[4]=67;b[5]=70;b[6]=71;b[7]=49;
+    b[8]=1;b[10]=count;b[16]=7;b[24]=8;b[32]=90;
+    let mut i:usize=0;
+    while i<16 && i<count as usize {
+        let p=40+i*64;
+        b[p]=(i+1) as u8;b[p+8]=10;b[p+16]=(20+i) as u8;b[p+24]=70;b[p+32]=8;b[p+40]=(30+i) as u8;b[p+48]=3;b[p+50]=1;b[p+51]=1;b[p+52]=7;b[p+56]=60;
+        if count==2 && i==1 {b[p+8]=11;b[p+24]=80;b[p+32]=3;b[p+48]=1;b[p+50]=4;b[p+51]=0;b[p+52]=0;b[p+56]=30;}
+        i=i+1;
+    }
+    return b;
+}
+fn main()->u8 {
+    let one:[u8;32]=[94,23,44,10,106,80,228,47,236,239,169,72,146,17,145,218,248,57,86,68,113,202,160,159,0,254,247,238,201,220,92,111];
+    let two:[u8;32]=[58,181,246,79,53,253,99,114,16,135,166,124,193,190,117,108,35,247,155,23,127,3,118,20,24,243,217,203,137,202,158,22];
+    let largest:[u8;32]=[231,18,38,61,30,137,104,104,70,10,196,249,124,244,205,135,161,33,173,78,24,238,108,240,153,243,27,108,179,31,129,124];
+    if verified_cfg(fixture(1),104,one)!=0 {return 1;}
+    if verified_cfg(fixture(2),168,two)!=0 {return 2;}
+    if verified_cfg(fixture(16),1064,largest)!=0 {return 3;}
+    if verified_cfg(fixture(1),104,two)!=11 {return 4;}
+    if verified_cfg(fixture(1),103,one)!=10 {return 5;}
+    if verified_cfg(fixture(16),1065,largest)!=10 {return 6;}
+    let mut b=fixture(2);
+    let mut i:usize=0;
+    while i<168 {
+        b[i]=b[i]^1;
+        if verified_cfg(b,168,two)==0 {return 7;}
+        b[i]=b[i]^1;
+        i=i+1;
+    }
+    let mut hidden=fixture(1);hidden[104]=1;
+    if verified_cfg(hidden,104,one)==0 {return 8;}
+    return 0;
+}

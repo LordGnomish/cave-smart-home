@@ -1,3 +1,4 @@
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("@rattle//bazel:rules.bzl", "rattle_binary", "rattle_library", "rattle_test")
 
 rattle_library(
@@ -191,4 +192,23 @@ rattle_test(
     name = "runtime_binding_test",
     size = "small",
     crate = ":runtime_binding",
+)
+
+# Separate conditional foreign-function research executable; never part of production.
+cc_library(
+    name = "config_digest_boundary",
+    srcs = ["research/config_digest/digest_boundary.c"],
+    hdrs = ["research/config_digest/digest_boundary.h"],
+    linkopts = ["-lcrypto"],
+    tags = ["manual"],
+)
+rattle_binary(
+    name = "config_digest_native",
+    root = "src/config_digest_native.rt",
+    srcs = ["src/config_digest_native.rt"],
+    cc_deps = [":config_digest_boundary"],
+    axioms = ["config_digest_native::cave_cfg_digest_match"],
+    fallback = False,
+    tags = ["manual"],
+    deps = [":config_admission", "@rattle//library/std"],
 )
