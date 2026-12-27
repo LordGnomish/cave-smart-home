@@ -15,9 +15,8 @@ def run(messages):
     out={}
     for line in p.stdout.splitlines():
         r=json.loads(line)
-        if r.get("id") is not None:
-            assert r["id"] not in out
-            out[r["id"]]=r
+        assert "id" in r and r["id"] not in out
+        out[r["id"]]=r
     return out
 
 h=struct.pack("<8sHHIQQQ",b"CAVECFG1",1,1,0,7,8,90)
@@ -94,7 +93,11 @@ def shadow_verify(out,base):
         row=out[base+i]
         assert "error" not in row and not row["result"].get("isError",False),row
         assert json.loads(row["result"]["content"][0]["text"])=={"scenario":name,"status":status,"domain_status":domain,"op":op,"expires":expires,"source":"none" if name=="real_read" else "synthetic_fixture","trusted":False,"control_enabled":False,"real_read_enabled":False,"clock":"fixture_logical"},row
-    for i in range(base+6,base+14):denied(out[i])
+    for i in range(base+6,base+14):
+        if i==base+10:
+            # Jansson rejects embedded NUL at JSON parse boundary, before reading request ID.
+            assert i not in out and out[None]["error"]["code"]==-32700 and out[None]["id"] is None
+        else:denied(out[i])
     assert json.loads(out[base+14]["result"]["content"][0]["text"])==json.loads(out[base]["result"]["content"][0]["text"])
 shadow_verify(run(legacy[:2]+shadow_suite(50,None)),50)
 shadow_verify(run(shadow_suite(70,meta)),70)
