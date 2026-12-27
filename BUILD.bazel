@@ -280,3 +280,15 @@ rattle_binary(
     tags = ["manual"],
     deps = [":hue_observation", "@rattle//library/std"],
 )
+
+# Separate synthetic wire-to-client fixture; normal room fixture remains pure.
+rattle_binary(
+    name = "hue_wire_room_client_fixture",
+    root = "src/hue_wire_room_client_fixture.rt",
+    srcs = ["src/hue_wire_room_client_fixture.rt"],
+    cc_deps = [":hue_wire_boundary"],
+    axioms = ["hue_wire_room_client_fixture::cave_hue_wire_fixture"],
+    fallback = False,
+    tags = ["manual"],
+    deps = [":hue_observation", "@rattle//library/std"],
+)
