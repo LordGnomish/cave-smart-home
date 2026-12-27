@@ -143,3 +143,15 @@ rattle_test(
     size = "small",
     crate = ":snapshot_receipt",
 )
+
+rattle_library(
+    name = "lighting_intent",
+    root = "src/lighting_intent.rt",
+    srcs = ["src/lighting_intent.rt"],
+    deps = ["@rattle//library/std"],
+)
+rattle_test(
+    name = "lighting_intent_test",
+    size = "small",
+    crate = ":lighting_intent",
+)

@@ -1,0 +1,850 @@
+{
+  "schema": "generic-lighting-intent-v1",
+  "scope": "one inert proposal, no vendor schema or device operations",
+  "baseline": {
+    "expected_controller": 11,
+    "expected_resource": 22,
+    "expected_binding": 3,
+    "controller": 11,
+    "resource": 22,
+    "binding": 3,
+    "expected_profile": 4,
+    "profile": 4,
+    "expected_lease": 5,
+    "lease": 5,
+    "observation_seq": 101,
+    "last_observation_seq": 100,
+    "intent_seq": 11,
+    "last_intent_seq": 10,
+    "now": 1000,
+    "capture": 990,
+    "ttl": 100,
+    "verified": true,
+    "lease_verified": true,
+    "reachable": true,
+    "enabled": true,
+    "safety_hold": false,
+    "hold": false,
+    "scene": false,
+    "transition": false,
+    "manual": false,
+    "manual_policy": 1,
+    "manual_grace_done": true,
+    "power": 1,
+    "want_power": 0,
+    "level_mode": 0,
+    "level_supported": true,
+    "level_known": true,
+    "level": 7500,
+    "want_level": 4000,
+    "min_level": 1,
+    "max_level": 10000,
+    "ct_mode": 0,
+    "ct_supported": true,
+    "ct_known": true,
+    "ct": 250,
+    "want_ct": 300,
+    "min_ct": 153,
+    "max_ct": 500,
+    "off_adjust": true
+  },
+  "cases": [
+    {
+      "name": "off_retained_noop",
+      "mutations": [],
+      "expected": {
+        "status": 0,
+        "op": 0,
+        "value": 0
+      }
+    },
+    {
+      "name": "explicit_on",
+      "mutations": [
+        "want_power=2"
+      ],
+      "expected": {
+        "status": 1,
+        "op": 2,
+        "value": 1
+      }
+    },
+    {
+      "name": "explicit_off",
+      "mutations": [
+        "power=2",
+        "want_power=1"
+      ],
+      "expected": {
+        "status": 1,
+        "op": 1,
+        "value": 0
+      }
+    },
+    {
+      "name": "off_level_stored",
+      "mutations": [
+        "level_mode=1"
+      ],
+      "expected": {
+        "status": 1,
+        "op": 3,
+        "value": 4000
+      }
+    },
+    {
+      "name": "off_level_drift_no_inferred_on",
+      "mutations": [
+        "level_mode=1",
+        "want_power=1"
+      ],
+      "expected": {
+        "status": 1,
+        "op": 3,
+        "value": 4000
+      }
+    },
+    {
+      "name": "on_transition_preload_level",
+      "mutations": [
+        "want_power=2",
+        "level_mode=1"
+      ],
+      "expected": {
+        "status": 1,
+        "op": 3,
+        "value": 4000
+      }
+    },
+    {
+      "name": "on_transition_preload_ct",
+      "mutations": [
+        "want_power=2",
+        "ct_mode=1"
+      ],
+      "expected": {
+        "status": 1,
+        "op": 5,
+        "value": 300
+      }
+    },
+    {
+      "name": "turn_off_before_level",
+      "mutations": [
+        "power=2",
+        "want_power=1",
+        "level_mode=1"
+      ],
+      "expected": {
+        "status": 1,
+        "op": 1,
+        "value": 0
+      }
+    },
+    {
+      "name": "turn_off_before_ct",
+      "mutations": [
+        "power=2",
+        "want_power=1",
+        "ct_mode=1"
+      ],
+      "expected": {
+        "status": 1,
+        "op": 1,
+        "value": 0
+      }
+    },
+    {
+      "name": "on_level",
+      "mutations": [
+        "power=2",
+        "level_mode=1"
+      ],
+      "expected": {
+        "status": 1,
+        "op": 4,
+        "value": 4000
+      }
+    },
+    {
+      "name": "on_ct",
+      "mutations": [
+        "power=2",
+        "ct_mode=1"
+      ],
+      "expected": {
+        "status": 1,
+        "op": 6,
+        "value": 300
+      }
+    },
+    {
+      "name": "on_level_before_ct",
+      "mutations": [
+        "power=2",
+        "level_mode=1",
+        "ct_mode=1"
+      ],
+      "expected": {
+        "status": 1,
+        "op": 4,
+        "value": 4000
+      }
+    },
+    {
+      "name": "off_ct_store",
+      "mutations": [
+        "ct_mode=1"
+      ],
+      "expected": {
+        "status": 1,
+        "op": 5,
+        "value": 300
+      }
+    },
+    {
+      "name": "off_adjust_unknown",
+      "mutations": [
+        "level_mode=1",
+        "off_adjust=false"
+      ],
+      "expected": {
+        "status": 5,
+        "op": 0,
+        "value": 0
+      }
+    },
+    {
+      "name": "on_with_unavailable_preload",
+      "mutations": [
+        "want_power=2",
+        "level_mode=1",
+        "off_adjust=false"
+      ],
+      "expected": {
+        "status": 5,
+        "op": 0,
+        "value": 0
+      }
+    },
+    {
+      "name": "on_no_preload_needed",
+      "mutations": [
+        "want_power=2",
+        "level_mode=1",
+        "want_level=7500",
+        "off_adjust=false"
+      ],
+      "expected": {
+        "status": 1,
+        "op": 2,
+        "value": 1
+      }
+    },
+    {
+      "name": "off_ct_unknown",
+      "mutations": [
+        "ct_mode=1",
+        "off_adjust=false"
+      ],
+      "expected": {
+        "status": 5,
+        "op": 0,
+        "value": 0
+      }
+    },
+    {
+      "name": "invalid_ct_aborts_off",
+      "mutations": [
+        "power=2",
+        "want_power=1",
+        "ct_mode=1",
+        "want_ct=501"
+      ],
+      "expected": {
+        "status": 3,
+        "op": 0,
+        "value": 0
+      }
+    },
+    {
+      "name": "unsupported_ct_aborts_off",
+      "mutations": [
+        "power=2",
+        "want_power=1",
+        "ct_mode=1",
+        "ct_supported=false"
+      ],
+      "expected": {
+        "status": 5,
+        "op": 0,
+        "value": 0
+      }
+    },
+    {
+      "name": "unknown_current_power",
+      "mutations": [
+        "power=0",
+        "want_power=2"
+      ],
+      "expected": {
+        "status": 6,
+        "op": 0,
+        "value": 0
+      }
+    },
+    {
+      "name": "invalid_target_power",
+      "mutations": [
+        "want_power=3"
+      ],
+      "expected": {
+        "status": 3,
+        "op": 0,
+        "value": 0
+      }
+    },
+    {
+      "name": "unknown_level_target",
+      "mutations": [
+        "level_mode=2"
+      ],
+      "expected": {
+        "status": 3,
+        "op": 0,
+        "value": 0
+      }
+    },
+    {
+      "name": "unknown_ct_target",
+      "mutations": [
+        "ct_mode=2"
+      ],
+      "expected": {
+        "status": 3,
+        "op": 0,
+        "value": 0
+      }
+    },
+    {
+      "name": "level_above_range",
+      "mutations": [
+        "level_mode=1",
+        "want_level=10001"
+      ],
+      "expected": {
+        "status": 3,
+        "op": 0,
+        "value": 0
+      }
+    },
+    {
+      "name": "level_below_range",
+      "mutations": [
+        "level_mode=1",
+        "want_level=0"
+      ],
+      "expected": {
+        "status": 3,
+        "op": 0,
+        "value": 0
+      }
+    },
+    {
+      "name": "on_target_zero_even_capability",
+      "mutations": [
+        "want_power=2",
+        "level_mode=1",
+        "want_level=0",
+        "min_level=0"
+      ],
+      "expected": {
+        "status": 3,
+        "op": 0,
+        "value": 0
+      }
+    },
+    {
+      "name": "zero_retained_on",
+      "mutations": [
+        "want_power=2",
+        "level=0",
+        "min_level=0"
+      ],
+      "expected": {
+        "status": 6,
+        "op": 0,
+        "value": 0
+      }
+    },
+    {
+      "name": "unknown_retained_on",
+      "mutations": [
+        "want_power=2",
+        "level_known=false"
+      ],
+      "expected": {
+        "status": 6,
+        "op": 0,
+        "value": 0
+      }
+    },
+    {
+      "name": "power_only_switch",
+      "mutations": [
+        "want_power=2",
+        "level_supported=false",
+        "level_known=false"
+      ],
+      "expected": {
+        "status": 1,
+        "op": 2,
+        "value": 1
+      }
+    },
+    {
+      "name": "level_unsupported",
+      "mutations": [
+        "level_mode=1",
+        "level_supported=false"
+      ],
+      "expected": {
+        "status": 5,
+        "op": 0,
+        "value": 0
+      }
+    },
+    {
+      "name": "level_unverified",
+      "mutations": [
+        "level_mode=1",
+        "level_known=false"
+      ],
+      "expected": {
+        "status": 6,
+        "op": 0,
+        "value": 0
+      }
+    },
+    {
+      "name": "ct_unverified",
+      "mutations": [
+        "ct_mode=1",
+        "ct_known=false"
+      ],
+      "expected": {
+        "status": 6,
+        "op": 0,
+        "value": 0
+      }
+    },
+    {
+      "name": "wrong_bridge_same_resource",
+      "mutations": [
+        "controller=12",
+        "want_power=2"
+      ],
+      "expected": {
+        "status": 6,
+        "op": 0,
+        "value": 0
+      }
+    },
+    {
+      "name": "wrong_resource",
+      "mutations": [
+        "resource=23",
+        "want_power=2"
+      ],
+      "expected": {
+        "status": 6,
+        "op": 0,
+        "value": 0
+      }
+    },
+    {
+      "name": "old_binding",
+      "mutations": [
+        "binding=2",
+        "want_power=2"
+      ],
+      "expected": {
+        "status": 6,
+        "op": 0,
+        "value": 0
+      }
+    },
+    {
+      "name": "profile_changed",
+      "mutations": [
+        "profile=5",
+        "want_power=2"
+      ],
+      "expected": {
+        "status": 6,
+        "op": 0,
+        "value": 0
+      }
+    },
+    {
+      "name": "stale_writer",
+      "mutations": [
+        "lease=4",
+        "want_power=2"
+      ],
+      "expected": {
+        "status": 6,
+        "op": 0,
+        "value": 0
+      }
+    },
+    {
+      "name": "lease_unverified",
+      "mutations": [
+        "lease_verified=false",
+        "want_power=2"
+      ],
+      "expected": {
+        "status": 6,
+        "op": 0,
+        "value": 0
+      }
+    },
+    {
+      "name": "revoked_identity",
+      "mutations": [
+        "verified=false",
+        "want_power=2"
+      ],
+      "expected": {
+        "status": 6,
+        "op": 0,
+        "value": 0
+      }
+    },
+    {
+      "name": "zero_expected_binding",
+      "mutations": [
+        "binding=0",
+        "expected_binding=0",
+        "want_power=2"
+      ],
+      "expected": {
+        "status": 3,
+        "op": 0,
+        "value": 0
+      }
+    },
+    {
+      "name": "unreachable",
+      "mutations": [
+        "reachable=false",
+        "want_power=2"
+      ],
+      "expected": {
+        "status": 6,
+        "op": 0,
+        "value": 0
+      }
+    },
+    {
+      "name": "disabled",
+      "mutations": [
+        "enabled=false",
+        "want_power=2"
+      ],
+      "expected": {
+        "status": 2,
+        "op": 0,
+        "value": 0
+      }
+    },
+    {
+      "name": "safety",
+      "mutations": [
+        "safety_hold=true",
+        "want_power=2"
+      ],
+      "expected": {
+        "status": 2,
+        "op": 0,
+        "value": 0
+      }
+    },
+    {
+      "name": "maintenance_hold",
+      "mutations": [
+        "hold=true",
+        "want_power=2"
+      ],
+      "expected": {
+        "status": 2,
+        "op": 0,
+        "value": 0
+      }
+    },
+    {
+      "name": "scene_active",
+      "mutations": [
+        "scene=true",
+        "want_power=2"
+      ],
+      "expected": {
+        "status": 2,
+        "op": 0,
+        "value": 0
+      }
+    },
+    {
+      "name": "transition_active",
+      "mutations": [
+        "transition=true",
+        "want_power=2"
+      ],
+      "expected": {
+        "status": 2,
+        "op": 0,
+        "value": 0
+      }
+    },
+    {
+      "name": "manual_yield",
+      "mutations": [
+        "manual=true",
+        "manual_policy=2",
+        "want_power=2"
+      ],
+      "expected": {
+        "status": 2,
+        "op": 0,
+        "value": 0
+      }
+    },
+    {
+      "name": "manual_ask",
+      "mutations": [
+        "manual=true",
+        "manual_policy=3",
+        "want_power=2"
+      ],
+      "expected": {
+        "status": 2,
+        "op": 0,
+        "value": 0
+      }
+    },
+    {
+      "name": "manual_enforce_grace",
+      "mutations": [
+        "manual=true",
+        "manual_grace_done=false",
+        "want_power=2"
+      ],
+      "expected": {
+        "status": 2,
+        "op": 0,
+        "value": 0
+      }
+    },
+    {
+      "name": "manual_enforce_fresh",
+      "mutations": [
+        "manual=true",
+        "want_power=2"
+      ],
+      "expected": {
+        "status": 1,
+        "op": 2,
+        "value": 1
+      }
+    },
+    {
+      "name": "invalid_manual_policy",
+      "mutations": [
+        "manual_policy=0",
+        "want_power=2"
+      ],
+      "expected": {
+        "status": 3,
+        "op": 0,
+        "value": 0
+      }
+    },
+    {
+      "name": "old_observation",
+      "mutations": [
+        "observation_seq=100",
+        "want_power=2"
+      ],
+      "expected": {
+        "status": 4,
+        "op": 0,
+        "value": 0
+      }
+    },
+    {
+      "name": "old_intent",
+      "mutations": [
+        "intent_seq=10",
+        "want_power=2"
+      ],
+      "expected": {
+        "status": 4,
+        "op": 0,
+        "value": 0
+      }
+    },
+    {
+      "name": "future_capture",
+      "mutations": [
+        "capture=1001",
+        "want_power=2"
+      ],
+      "expected": {
+        "status": 4,
+        "op": 0,
+        "value": 0
+      }
+    },
+    {
+      "name": "ttl_boundary",
+      "mutations": [
+        "capture=900",
+        "want_power=2"
+      ],
+      "expected": {
+        "status": 4,
+        "op": 0,
+        "value": 0
+      }
+    },
+    {
+      "name": "ttl_fresh_edge",
+      "mutations": [
+        "capture=901",
+        "want_power=2"
+      ],
+      "expected": {
+        "status": 1,
+        "op": 2,
+        "value": 1
+      }
+    },
+    {
+      "name": "ttl_zero",
+      "mutations": [
+        "ttl=0",
+        "want_power=2"
+      ],
+      "expected": {
+        "status": 3,
+        "op": 0,
+        "value": 0
+      }
+    },
+    {
+      "name": "configured_invalid_range",
+      "mutations": [
+        "level_mode=1",
+        "min_level=9000",
+        "max_level=8000"
+      ],
+      "expected": {
+        "status": 3,
+        "op": 0,
+        "value": 0
+      }
+    },
+    {
+      "name": "current_level_outside_range",
+      "mutations": [
+        "level_mode=1",
+        "level=10001"
+      ],
+      "expected": {
+        "status": 6,
+        "op": 0,
+        "value": 0
+      }
+    },
+    {
+      "name": "current_ct_outside_range",
+      "mutations": [
+        "ct_mode=1",
+        "ct=600"
+      ],
+      "expected": {
+        "status": 6,
+        "op": 0,
+        "value": 0
+      }
+    },
+    {
+      "name": "matched_on_noop",
+      "mutations": [
+        "power=2",
+        "want_power=2",
+        "level_mode=1",
+        "want_level=7500"
+      ],
+      "expected": {
+        "status": 0,
+        "op": 0,
+        "value": 0
+      }
+    },
+    {
+      "name": "matched_off_noop",
+      "mutations": [
+        "want_power=1",
+        "level_mode=1",
+        "want_level=7500"
+      ],
+      "expected": {
+        "status": 0,
+        "op": 0,
+        "value": 0
+      }
+    },
+    {
+      "name": "off_min_level_zero_if_supported",
+      "mutations": [
+        "level_mode=1",
+        "want_level=0",
+        "min_level=0"
+      ],
+      "expected": {
+        "status": 1,
+        "op": 3,
+        "value": 0
+      }
+    },
+    {
+      "name": "next_on_after_preload",
+      "mutations": [
+        "want_power=2",
+        "level_mode=1",
+        "level=4000"
+      ],
+      "expected": {
+        "status": 1,
+        "op": 2,
+        "value": 1
+      }
+    },
+    {
+      "name": "live_zero_without_explicit_off",
+      "mutations": [
+        "power=2",
+        "level_mode=1",
+        "min_level=0",
+        "want_level=0"
+      ],
+      "expected": {
+        "status": 3,
+        "op": 0,
+        "value": 0
+      }
+    }
+  ]
+}
