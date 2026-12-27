@@ -21,7 +21,7 @@ jobs:
           set -euo pipefail
           sudo apt-get update -q
           sudo apt-get install -y --no-install-recommends libcurl4-openssl-dev libssl-dev openssl libjansson-dev
-          dpkg-query -W libcurl4-openssl-dev openssl libjansson-dev
+          dpkg-query -W libcurl4-openssl-dev libssl-dev openssl libjansson-dev
       - name: Compile strict production and test-only fixtures
         run: |
           set -euo pipefail
@@ -29,7 +29,7 @@ jobs:
           pkg-config --modversion libcurl
           cc -std=c11 -O2 -Wall -Wextra -Werror $(pkg-config --cflags libcurl) -c hue_direct.c -o "$RUNNER_TEMP/hue-direct.o"
           if nm "$RUNNER_TEMP/hue-direct.o" | grep -q cave_hue_http_fixture; then exit 1; fi
-          cc -std=c11 -O2 -Wall -Wextra -Werror $(pkg-config --cflags libcurl) test_hue_client.c $(pkg-config --libs libcurl) -o "$RUNNER_TEMP/hue-direct-test"
+          cc -std=c11 -O2 -Wall -Wextra -Werror $(pkg-config --cflags libcurl) test_hue_client.c $(pkg-config --libs libcurl openssl) -o "$RUNNER_TEMP/hue-direct-test"
           cc -std=c11 -O2 -Wall -Wextra -Wpedantic -Werror hue_no_key_fixture.c -lssl -lcrypto -o "$RUNNER_TEMP/hue-no-key-test"
           timeout 90 python3 test_hue_tls.py "$RUNNER_TEMP/hue-direct-test" "$RUNNER_TEMP/hue-no-key-test"
       - name: Strict raw three-resource projection

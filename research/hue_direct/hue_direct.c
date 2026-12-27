@@ -1,5 +1,8 @@
 #define _POSIX_C_SOURCE 200809L
 #include <curl/curl.h>
+#include <openssl/ssl.h>
+#include <openssl/x509v3.h>
+#include <openssl/crypto.h>
 #include <arpa/inet.h>
 #include <stdint.h>
 #include <stddef.h>
@@ -15,6 +18,46 @@
  * SHA/identity bindings and device-specific profile must be independently verified.
  * This is a legacy device read boundary, separate from strict service-plane PQC. */
 static int initialized=0;
+/* OpenSSL-only extra leaf admission BEFORE any HTTP request, independently
+ * of libcurl's own chain and host verification. libcurl 8.18 opens its context
+ * with VERIFY_NONE for later checks; explicitly require default peer verification
+ * here, never accept a pre-verification failure. The later curl checks remain on. */
+typedef struct { const char *hostname; int armed,leaf_seen,leaf_accepted; } ExactSAN;
+static CRYPTO_ONCE hue_ex_once=CRYPTO_ONCE_STATIC_INIT;
+static int hue_ex_index=-1;
+static void hue_ex_init(void){hue_ex_index=SSL_CTX_get_ex_new_index(0,NULL,NULL,NULL,NULL);}
+static int exact_leaf(int preverify,X509_STORE_CTX *store){
+ if(!preverify||!store)return 0;
+ if(X509_STORE_CTX_get_error_depth(store)!=0)return 1;
+ SSL *ssl=X509_STORE_CTX_get_ex_data(store,SSL_get_ex_data_X509_STORE_CTX_idx());
+ SSL_CTX *ctx=ssl?SSL_get_SSL_CTX(ssl):NULL;
+ ExactSAN *state=ctx?SSL_CTX_get_ex_data(ctx,hue_ex_index):NULL;
+ if(!state||!state->armed||state->leaf_seen||!state->hostname)goto reject;
+ state->leaf_seen=1;
+ X509 *leaf=X509_STORE_CTX_get_current_cert(store);
+ if(!leaf||X509_check_host(leaf,state->hostname,0,X509_CHECK_FLAG_NEVER_CHECK_SUBJECT|X509_CHECK_FLAG_NO_WILDCARDS,NULL)!=1)goto reject;
+ state->leaf_accepted=1;
+ return 1;
+ reject:X509_STORE_CTX_set_error(store,X509_V_ERR_APPLICATION_VERIFICATION);return 0;
+}
+static CURLcode exact_ctx(CURL *easy,void *sslctx,void *data){
+ (void)easy; SSL_CTX *ctx=sslctx; ExactSAN *state=data;
+ if(!ctx||!state||state->armed||SSL_CTX_get_verify_callback(ctx)!=NULL||
+    (SSL_CTX_get_verify_mode(ctx)&~SSL_VERIFY_PEER)!=0)return CURLE_SSL_CONNECT_ERROR;
+ if(!CRYPTO_THREAD_run_once(&hue_ex_once,hue_ex_init)||hue_ex_index<0||
+    SSL_CTX_get_ex_data(ctx,hue_ex_index)!=NULL||
+    SSL_CTX_set_ex_data(ctx,hue_ex_index,state)!=1)return CURLE_SSL_CONNECT_ERROR;
+ SSL_CTX_set_verify(ctx,SSL_VERIFY_PEER,exact_leaf);
+ SSL_CTX_set_keylog_callback(ctx,NULL);
+ SSL_CTX_set_session_cache_mode(ctx,SSL_SESS_CACHE_OFF);
+ state->armed=1;return CURLE_OK;
+}
+static int openssl_backend(void){
+ const curl_version_info_data *v=curl_version_info(CURLVERSION_NOW);
+ return v&&v->ssl_version&&!strncmp(v->ssl_version,"OpenSSL/",8);
+}
+
+
 typedef struct {
  uint8_t body[32768];
  size_t used,header_bytes;
@@ -162,7 +205,7 @@ static uint8_t hue_fixed(
 ){
  if(!out||!len)return 0;
  memset(*out,0,32768);*len=0;
- if(!initialized||!hostname_ok(host)||!uuid_ok(uuid)||!ca_ok(ca_file,ca_dir)||!key||key_len==0||key_len>128)return 0;
+ if(!initialized||!openssl_backend()||!hostname_ok(host)||!uuid_ok(uuid)||!ca_ok(ca_file,ca_dir)||!key||key_len==0||key_len>128)return 0;
  for(size_t i=0;i<key_len;++i)if(key[i]<0x21||key[i]>0x7e)return 0;
  const char *kind=resource==1?"light":resource==2?"device":resource==3?"zigbee_connectivity":NULL;
  if(!kind)return 0;
@@ -175,7 +218,7 @@ static uint8_t hue_fixed(
  const char label[]="hue-application-key: ";
  memcpy(header,label,sizeof(label)-1);memcpy(header+sizeof(label)-1,key,key_len);
  uint64_t start=now_ms();if(start>UINT64_MAX-2000){wipe(header,sizeof header);return 0;}
- Sink x={0};x.deadline=start+2000;
+ Sink x={0};x.deadline=start+2000; ExactSAN verify_state={host,0,0,0};
  CURL *h=curl_easy_init();
  struct curl_slist *hs=NULL,*res=NULL,*next=NULL;
  int ok=0;
@@ -188,7 +231,8 @@ static uint8_t hue_fixed(
  OPT(CURLOPT_URL,url);OPT(CURLOPT_HTTPGET,1L);
  OPT(CURLOPT_PROTOCOLS_STR,"https");OPT(CURLOPT_SSL_VERIFYPEER,1L);OPT(CURLOPT_SSL_VERIFYHOST,2L);
  OPT(CURLOPT_SSLVERSION,(long)CURL_SSLVERSION_TLSv1_2);
- OPT(CURLOPT_CAINFO,ca_file);OPT(CURLOPT_CAPATH,ca_dir);
+ OPT(CURLOPT_CAINFO,ca_file);OPT(CURLOPT_CAPATH,ca_dir);OPT(CURLOPT_CA_CACHE_TIMEOUT,0L);
+ OPT(CURLOPT_SSL_CTX_FUNCTION,exact_ctx);OPT(CURLOPT_SSL_CTX_DATA,&verify_state);OPT(CURLOPT_SSL_SESSIONID_CACHE,0L);
  OPT(CURLOPT_RESOLVE,res);OPT(CURLOPT_PROXY,"");OPT(CURLOPT_NOPROXY,"*");OPT(CURLOPT_NETRC,(long)CURL_NETRC_IGNORED);
  OPT(CURLOPT_FOLLOWLOCATION,0L);OPT(CURLOPT_MAXREDIRS,0L);OPT(CURLOPT_IPRESOLVE,(long)CURL_IPRESOLVE_V4);
  OPT(CURLOPT_HTTP_VERSION,(long)CURL_HTTP_VERSION_1_1);OPT(CURLOPT_NOSIGNAL,1L);OPT(CURLOPT_FRESH_CONNECT,1L);OPT(CURLOPT_FORBID_REUSE,1L);
@@ -196,7 +240,7 @@ static uint8_t hue_fixed(
  OPT(CURLOPT_HEADERFUNCTION,headers);OPT(CURLOPT_HEADERDATA,&x);OPT(CURLOPT_WRITEFUNCTION,body);OPT(CURLOPT_WRITEDATA,&x);
  uint64_t t=now_ms();if(t>=x.deadline)goto end;
  long left=(long)(x.deadline-t);OPT(CURLOPT_TIMEOUT_MS,left);OPT(CURLOPT_CONNECTTIMEOUT_MS,left<500?left:500L);
- if(curl_easy_perform(h)!=CURLE_OK)goto end;
+ if(curl_easy_perform(h)!=CURLE_OK||!verify_state.armed||!verify_state.leaf_seen||!verify_state.leaf_accepted)goto end;
  long status=0,peerport=0,connections=0,redirects=0,verify=1;char *ip=NULL,*effective=NULL;uint8_t peer[4];
  if(curl_easy_getinfo(h,CURLINFO_RESPONSE_CODE,&status)!=CURLE_OK||curl_easy_getinfo(h,CURLINFO_PRIMARY_IP,&ip)!=CURLE_OK||
  curl_easy_getinfo(h,CURLINFO_PRIMARY_PORT,&peerport)!=CURLE_OK||curl_easy_getinfo(h,CURLINFO_NUM_CONNECTS,&connections)!=CURLE_OK||
