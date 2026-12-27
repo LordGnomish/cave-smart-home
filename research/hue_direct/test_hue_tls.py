@@ -133,6 +133,9 @@ def no_key_cases(d,contexts,bin_path):
         c.load_cert_chain(cert,key)
         return c
     def probe(name,context,ca,good=False,stall=False):
+        # TLS 1.3 post-handshake tickets are unnecessary in a one-shot fixture.
+        # Avoid a server-side write racing the intentional immediate client close.
+        if context is not None: context.num_tickets=0
         listener=socket.socket();listener.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)
         listener.bind(("127.0.0.1",18444));listener.listen(2);listener.settimeout(4)
         handshakes=[];data=[];extra=[];errors=[]
@@ -149,7 +152,7 @@ def no_key_cases(d,contexts,bin_path):
                                 handshakes.append(conn.getpeercert())
                                 try:data.append(conn.recv(4096))
                                 except (ConnectionResetError,ssl.SSLEOFError):data.append(b"")
-                        except ssl.SSLError:
+                        except (ssl.SSLError,ConnectionResetError,BrokenPipeError):
                             if good:errors.append("unexpected TLS rejection")
                 listener.settimeout(.1)
                 try:
