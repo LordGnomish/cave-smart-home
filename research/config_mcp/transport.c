@@ -10,7 +10,7 @@
 
 typedef struct {
     uint8_t wire[1064], digest[32];
-    uint64_t len, previous, registry;
+    uint64_t len, previous, registry, scenario;
 } CaveMcpRequest;
 static json_t *pending_id=NULL;
 static int legacy_initialized=0, legacy_negotiated=0;
@@ -40,7 +40,7 @@ static int exact_string(json_t *v,const char *wanted){
 static int valid_id(json_t *id){
     return json_is_integer(id)||(json_is_string(id)&&json_string_length(id)>0&&json_string_length(id)<=128);
 }
-static const char *tools_json="{\"tools\":[{\"name\":\"config_wire_check\",\"description\":\"Check synthetic config bytes and supplied digest; no authority or activation\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"wire_hex\":{\"type\":\"string\",\"maxLength\":2128,\"pattern\":\"^[0-9a-f]*$\"},\"sha256\":{\"type\":\"string\",\"minLength\":64,\"maxLength\":64,\"pattern\":\"^[0-9a-f]{64}$\"},\"previous\":{\"type\":\"string\",\"maxLength\":20,\"pattern\":\"^(0|[1-9][0-9]*)$\"},\"registry\":{\"type\":\"string\",\"maxLength\":20,\"pattern\":\"^(0|[1-9][0-9]*)$\"}},\"required\":[\"wire_hex\",\"sha256\",\"previous\",\"registry\"],\"additionalProperties\":false},\"annotations\":{\"readOnlyHint\":true,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false}}]}";
+static const char *tools_json="{\"tools\":[{\"name\":\"config_wire_check\",\"description\":\"Check synthetic config bytes and supplied digest; no authority or activation\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"wire_hex\":{\"type\":\"string\",\"maxLength\":2128,\"pattern\":\"^[0-9a-f]*$\"},\"sha256\":{\"type\":\"string\",\"minLength\":64,\"maxLength\":64,\"pattern\":\"^[0-9a-f]{64}$\"},\"previous\":{\"type\":\"string\",\"maxLength\":20,\"pattern\":\"^(0|[1-9][0-9]*)$\"},\"registry\":{\"type\":\"string\",\"maxLength\":20,\"pattern\":\"^(0|[1-9][0-9]*)$\"}},\"required\":[\"wire_hex\",\"sha256\",\"previous\",\"registry\"],\"additionalProperties\":false},\"annotations\":{\"readOnlyHint\":true,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false}},{\"name\":\"shadow_fixture_check\",\"description\":\"Execute a closed native synthetic shadow fixture; no real reads or device control\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"scenario\":{\"type\":\"string\",\"enum\":[\"hue_on\",\"hue_revoked\",\"ventilation_boost\",\"ventilation_stale_safety\",\"ventilation_stove_hold\",\"real_read\"]}},\"required\":[\"scenario\"],\"additionalProperties\":false},\"annotations\":{\"readOnlyHint\":true,\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":false}}]}";
 static int modern(json_t *params){
     json_t *m=json_object_get(params,"_meta");
     return json_is_object(m)&&exact_string(json_object_get(m,"io.modelcontextprotocol/protocolVersion"),"2026-07-28")&&json_is_object(json_object_get(m,"io.modelcontextprotocol/clientCapabilities"));
@@ -69,7 +69,15 @@ static int decode_args(json_t *params,CaveMcpRequest *r){
        !decode_u64(json_object_get(args,"previous"),&r->previous)||!decode_u64(json_object_get(args,"registry"),&r->registry))return 0;
     r->len=n;return 1;
 }
-/* returns 0 EOF, 1 valid typed request, 2 handled protocol message,
+static int decode_shadow(json_t *params,CaveMcpRequest *r){
+    json_t *args=json_object_get(params,"arguments");
+    if(!json_is_object(args)||json_object_size(args)!=1)return 0;
+    json_t *name=json_object_get(args,"scenario");
+    static const char *names[]={"hue_on","hue_revoked","ventilation_boost","ventilation_stale_safety","ventilation_stove_hold","real_read"};
+    for(size_t i=0;i<6;++i)if(exact_string(name,names[i])){memset(r,0,sizeof *r);r->scenario=(uint64_t)i+1;return 1;}
+    return 0;
+}
+/* returns 0 EOF, 1 valid config request, 2 handled protocol message, 4 valid shadow request,
  * 3 unrecoverable input/output. Never retains the borrowed output pointer. */
 uint8_t cave_mcp_next(CaveMcpRequest *req) {
     if(!req||pending_id)return 3;
@@ -106,6 +114,10 @@ uint8_t cave_mcp_next(CaveMcpRequest *req) {
         result=output(id,json_loads(tools_json,JSON_REJECT_DUPLICATES,NULL),0)?2:3;goto finish;
     }
     if(exact_string(method,"tools/call")) {
+        if(json_is_object(params)&&exact_string(json_object_get(params,"name"),"shadow_fixture_check")) {
+            if(!decode_shadow(params,req)){result=tool_error(id)?2:3;goto finish;}
+            pending_id=json_incref(id);result=4;goto finish;
+        }
         if(!json_is_object(params)||!exact_string(json_object_get(params,"name"),"config_wire_check")||!decode_args(params,req)){
             result=tool_error(id)?2:3;goto finish;
         }
@@ -121,6 +133,17 @@ uint8_t cave_mcp_reply(uint8_t code,uint64_t generation,uint32_t count){
      * known numeric-only result with a bounded snprintf, no untrusted strings.
      * Jansson still encloses and escapes it as MCP text content. */
     char body[256];int n=snprintf(body,sizeof body,"{\"code\":%u,\"generation\":%llu,\"count\":%u,\"trusted\":false,\"mode\":\"synthetic_config_digest_only\"}",(unsigned)code,(unsigned long long)generation,(unsigned)count);
+    json_t *id=pending_id;pending_id=NULL;
+    int ok=n>0&&(size_t)n<sizeof body&&output(id,json_pack("{s:[{s:s,s:s}]}","content","type","text","text",body),0);
+    json_decref(id);return (uint8_t)ok;
+}
+
+uint8_t cave_mcp_shadow_reply(uint64_t scenario,uint8_t status,uint8_t domain_status,uint8_t op,uint64_t expires){
+    if(!pending_id||scenario<1||scenario>6)return 0;
+    static const char *names[]={"hue_on","hue_revoked","ventilation_boost","ventilation_stale_safety","ventilation_stove_hold","real_read"};
+    if(scenario==6&&(status!=34||domain_status!=0||op!=0||expires!=0))return 0;
+    char body[512];
+    int n=snprintf(body,sizeof body,"{\"scenario\":\"%s\",\"status\":%u,\"domain_status\":%u,\"op\":%u,\"expires\":%llu,\"source\":\"%s\",\"trusted\":false,\"control_enabled\":false,\"real_read_enabled\":false,\"clock\":\"fixture_logical\"}",names[scenario-1],(unsigned)status,(unsigned)domain_status,(unsigned)op,(unsigned long long)expires,scenario==6?"none":"synthetic_fixture");
     json_t *id=pending_id;pending_id=NULL;
     int ok=n>0&&(size_t)n<sizeof body&&output(id,json_pack("{s:[{s:s,s:s}]}","content","type","text","text",body),0);
     json_decref(id);return (uint8_t)ok;

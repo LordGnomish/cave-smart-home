@@ -238,8 +238,8 @@ rattle_binary(
     root = "src/config_mcp_native.rt",
     srcs = ["src/config_mcp_native.rt"],
     cc_deps = [":config_digest_boundary", ":config_mcp_transport"],
-    axioms = ["config_mcp_native::cave_cfg_digest_match", "config_mcp_native::cave_mcp_next", "config_mcp_native::cave_mcp_reply"],
+    axioms = ["config_mcp_native::cave_cfg_digest_match", "config_mcp_native::cave_mcp_next", "config_mcp_native::cave_mcp_reply", "config_mcp_native::cave_mcp_shadow_reply"],
     fallback = False,
     tags = ["manual"],
-    deps = [":config_admission", "@rattle//library/std"],
+    deps = [":config_admission", ":runtime_binding", "@rattle//library/std"],
 )

@@ -2049,3 +2049,63 @@ fn zehnder_safety_stale_constituent_9() {
 fn zehnder_safety_oldest_source() {
     let r=runtime_context();let mut leased=runtime_row();leased.kind=5;let c=runtime_candidate();let e=runtime_evidence(c);let x=runtime_vent();let b=runtime_config_fixture(5,1,22,100);let h=zehnder_runtime_read();let mut proof=zehnder_runtime_receipt(r,c,h,x);let authority=zehnder_runtime_authority();let mut s=zehnder_runtime_safety();s.capture[3]=996;proof.safety=s;let v=runtime_zehnder_observation(r,b,1,leased,c,e,x,h,proof,77,authority,s);assert!(v.proposal.status==1 && v.proposal.expires==1001 && v.safety_expiry==1001 && v.observation_expiry==1020 && v.state_generation==10 && v.state_seq==65);
 }
+
+// Closed synthetic MCP scenarios; never accept caller telemetry or route to real device.
+#[derive(Copy, Clone)]
+pub struct ShadowFixtureVerdict {pub status:u8,pub domain_status:u8,pub op:u8,pub expires:u64}
+fn shadow_from_runtime(v:RuntimeProposal)->ShadowFixtureVerdict {return ShadowFixtureVerdict {status:v.status,domain_status:v.domain_status,op:v.op,expires:v.expires};}
+pub fn shadow_fixture_check(scenario:u64)->ShadowFixtureVerdict {
+    if scenario==6 {return ShadowFixtureVerdict {status:34,domain_status:0,op:0,expires:0};}
+    if scenario<1 || scenario>6 {return ShadowFixtureVerdict {status:35,domain_status:0,op:0,expires:0};}
+    let r=runtime_context();
+    let c=runtime_candidate();
+    let e=runtime_evidence(c);
+    if scenario<=2 {
+        let leased=runtime_row();
+        let mut x=runtime_light();
+        x.ct_supported=false;
+        x.ct_known=false;
+        x.ct=0;
+        x.want_ct=0;
+        x.min_ct=0;
+        x.max_ct=0;
+        let b=runtime_config_fixture(4,1,22,100);
+        let h=hue_runtime_report();
+        let proof=hue_runtime_receipt(r,c,h,x);
+        let mut authority=hue_runtime_authority();
+        if scenario==2 {authority.policy_generation=43;}
+        return shadow_from_runtime(runtime_hue_observation(r,b,1,leased,c,e,x,h,proof,77,authority).proposal);
+    }
+    let mut leased=runtime_row();
+    leased.kind=5;
+    let mut x=runtime_vent();
+    if scenario==5 {x.stove_hold=true;}
+    let b=runtime_config_fixture(5,1,22,100);
+    let h=zehnder_runtime_read();
+    let mut proof=zehnder_runtime_receipt(r,c,h,x);
+    let authority=zehnder_runtime_authority();
+    let mut s=zehnder_runtime_safety();
+    if scenario==4 {s.capture[3]=995;proof.safety=s;}
+    return shadow_from_runtime(runtime_zehnder_observation(r,b,1,leased,c,e,x,h,proof,77,authority,s).proposal);
+}
+
+#[test]
+fn shadow_fixture_case_1() {let v=shadow_fixture_check(1);assert!(v.status==1 && v.domain_status==1 && v.op==2 && v.expires==1020);}
+
+#[test]
+fn shadow_fixture_case_2() {let v=shadow_fixture_check(2);assert!(v.status==24 && v.domain_status==0 && v.op==0 && v.expires==0);}
+
+#[test]
+fn shadow_fixture_case_3() {let v=shadow_fixture_check(3);assert!(v.status==1 && v.domain_status==1 && v.op==2 && v.expires==1003);}
+
+#[test]
+fn shadow_fixture_case_4() {let v=shadow_fixture_check(4);assert!(v.status==33 && v.domain_status==2 && v.op==0 && v.expires==0);}
+
+#[test]
+fn shadow_fixture_case_5() {let v=shadow_fixture_check(5);assert!(v.status==18 && v.domain_status==2 && v.op==0 && v.expires==0);}
+
+#[test]
+fn shadow_fixture_case_6() {let v=shadow_fixture_check(6);assert!(v.status==34 && v.domain_status==0 && v.op==0 && v.expires==0);}
+
+#[test]
+fn shadow_fixture_case_7() {let v=shadow_fixture_check(7);assert!(v.status==35 && v.domain_status==0 && v.op==0 && v.expires==0);}

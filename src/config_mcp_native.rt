@@ -1,12 +1,14 @@
 #![targets("x86_64-linux")]
+use runtime_binding::{shadow_fixture_check};
 use config_admission::{cfg_decode,cfg_bind_manifest,cfg_digest_words,cfg_bound_verdict,CfgVerdict};
 #[derive(Copy, Clone)]
 #[repr(C)]
-struct CaveMcpRequest {wire:[u8;1064],digest:[u8;32],len:u64,previous:u64,registry:u64}
+struct CaveMcpRequest {wire:[u8;1064],digest:[u8;32],len:u64,previous:u64,registry:u64,scenario:u64}
 unsafe extern "C" {
     safe fn cave_cfg_digest_match(buffer:&[u8;1064],len:u64,expected:&[u8;32])->u8;
     safe fn cave_mcp_next(req:&mut CaveMcpRequest)->u8;
     safe fn cave_mcp_reply(code:u8,generation:u64,count:u32)->u8;
+    safe fn cave_mcp_shadow_reply(scenario:u64,status:u8,domain_status:u8,op:u8,expires:u64)->u8;
 }
 fn denied(code:u8)->CfgVerdict {return CfgVerdict {code:code,generation:0,count:0};}
 fn project(buffer:[u8;1064],len:u64,expected:[u8;32],previous:u64,registry:u64)->CfgVerdict {
@@ -32,12 +34,15 @@ fn project(buffer:[u8;1064],len:u64,expected:[u8;32],previous:u64,registry:u64)-
 fn main()->u8 {
     // All transport handling stays in the explicit foreign boundary; native Rattle validates the typed immutable request.
     loop {
-        let mut req=CaveMcpRequest {wire:[0u8;1064],digest:[0u8;32],len:0,previous:0,registry:0};
+        let mut req=CaveMcpRequest {wire:[0u8;1064],digest:[0u8;32],len:0,previous:0,registry:0,scenario:0};
         let action=cave_mcp_next(&mut req);
         if action==0 {return 0;}
         if action==1 {
             let v=project(req.wire,req.len,req.digest,req.previous,req.registry);
             if cave_mcp_reply(v.code,v.generation,v.count)!=1 {return 3;}
+        } else if action==4 {
+            let v=shadow_fixture_check(req.scenario);
+            if cave_mcp_shadow_reply(req.scenario,v.status,v.domain_status,v.op,v.expires)!=1 {return 3;}
         } else if action!=2 {return 3;}
     }
 }

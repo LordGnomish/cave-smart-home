@@ -42,7 +42,9 @@ def denied(row):
 
 def verify_tools(out,idx):
     tools=out[idx]["result"]["tools"]
-    assert [t["name"] for t in tools]==["config_wire_check"]
+    assert [t["name"] for t in tools]==["config_wire_check","shadow_fixture_check"]
+    assert tools[1]["annotations"]["readOnlyHint"] is True and tools[1]["annotations"]["destructiveHint"] is False
+    assert tools[1]["inputSchema"]["additionalProperties"] is False and tools[1]["inputSchema"]["required"]==["scenario"]
     a=tools[0]["annotations"]
     assert a["readOnlyHint"] is True and a["destructiveHint"] is False
     schema=tools[0]["inputSchema"]
@@ -81,3 +83,19 @@ assert line["error"]["code"]==-32700 and line["id"] is None
 p=subprocess.run([str(binpath)],input="x"*4097+"\n",text=True,capture_output=True,timeout=5)
 assert p.returncode==3 and p.stdout=="" and p.stderr==""
 print("2 additional transport boundary cases PASS (duplicate keys and overlong frame)")
+
+# Actual native fixture gate requests, not a static health announcement.
+shadow_cases=[["hue_on",1,1,2,1020],["hue_revoked",24,0,0,0],["ventilation_boost",1,1,2,1003],["ventilation_stale_safety",33,2,0,0],["ventilation_stove_hold",18,2,0,0],["real_read",34,0,0,0]]
+shadow_bad=[{},{"scenario":1},{"scenario":None},{"scenario":"HUE_ON"},{"scenario":"hue_on\u0000"},{"scenario":"../hue_on"},{"scenario":"x"*129},{"scenario":"hue_on","telemetry":{"co2":9000}}]
+def shadow_suite(base,meta):
+    return [call(base+i,{"scenario":name},meta,"shadow_fixture_check") for i,(name,*_) in enumerate(shadow_cases)]+[call(base+6+i,a,meta,"shadow_fixture_check") for i,a in enumerate(shadow_bad)]+[call(base+14,{"scenario":"hue_on"},meta,"shadow_fixture_check")]
+def shadow_verify(out,base):
+    for i,(name,status,domain,op,expires) in enumerate(shadow_cases):
+        row=out[base+i]
+        assert "error" not in row and not row["result"].get("isError",False),row
+        assert json.loads(row["result"]["content"][0]["text"])=={"scenario":name,"status":status,"domain_status":domain,"op":op,"expires":expires,"source":"none" if name=="real_read" else "synthetic_fixture","trusted":False,"control_enabled":False,"real_read_enabled":False,"clock":"fixture_logical"},row
+    for i in range(base+6,base+14):denied(out[i])
+    assert json.loads(out[base+14]["result"]["content"][0]["text"])==json.loads(out[base]["result"]["content"][0]["text"])
+shadow_verify(run(legacy[:2]+shadow_suite(50,None)),50)
+shadow_verify(run(shadow_suite(70,meta)),70)
+print("30 additional actual native shadow MCP request cases PASS; fixture only, real_read disabled")
