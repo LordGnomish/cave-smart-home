@@ -89,7 +89,7 @@ with socket.socket(socket.AF_INET,socket.SOCK_STREAM) as s:
     assert proc.returncode==1 and proc.stdout==""
     count+=1
 
-bad=[[],["0","4","18"],["65536","4","18"],["PORT","4","18"],["PORT","3","18"],["PORT","5","4"],["PORT","6","7"],["PORT","15","4"],["PORT","16","8"],["PORT","255","0"],["PORT","4","6"],["PORT","4","27"],["PORT","2","3"],["PORT","2","5"],["PORT","4","65536"],["PORT","256","18"],["PORT","4"],["PORT","4","18",""],["PORT","4","18","bad"],["PORT","04","18"],["PORT","4","+18"],["PORT","4","018"],["PORT","4","-1"],["PORT","4","1e1"]]
+bad=[[],["0","4","18"],["65536","4","18"],["PORTx","4","18"],["PORT","3","18"],["PORT","5","4"],["PORT","6","7"],["PORT","15","4"],["PORT","16","8"],["PORT","255","0"],["PORT","4","6"],["PORT","4","27"],["PORT","2","3"],["PORT","2","5"],["PORT","4","65536"],["PORT","256","18"],["PORT","4"],["PORT","4","18",""],["PORT","4","18","bad"],["PORT","04","18"],["PORT","4","+18"],["PORT","4","018"],["PORT","4","-1"],["PORT","4","1e1"]]
 # Socket listens during all rejected argv; no SYN/accept allowed.
 with socket.socket(socket.AF_INET,socket.SOCK_STREAM) as listener:
     listener.bind(("127.0.0.1",0))
