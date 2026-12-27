@@ -228,7 +228,7 @@ rattle_binary(
 cc_library(
     name = "config_mcp_transport",
     srcs = ["research/config_mcp/transport.c"],
-    hdrs = glob(["research/config_mcp/jansson-headers/*.h"]),
+    hdrs = glob(["research/config_mcp/jansson-headers/*.h"], allow_empty = True),
     includes = ["research/config_mcp/jansson-headers"],
     linkopts = ["-l:libjansson.so.4"],
     tags = ["manual"],
