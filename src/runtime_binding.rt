@@ -510,6 +510,17 @@ fn runtime_cfg_vent_wrong_kind(){let mut r=runtime_context();let mut leased=runt
 #[test]
 fn runtime_cfg_vent_manual(){let mut r=runtime_context();let mut leased=runtime_row();leased.kind=5;let c=runtime_candidate();let e=runtime_evidence(c);let mut x=runtime_vent();x.manual=true;let b=runtime_config_fixture(5,1,22,100);let p=runtime_ventilation_config(r,b,1,leased,c,e,x);assert!(p.status==18 && p.domain_status==2 && p.op==0 && p.physical==0 && p.loop_id==0 && p.expires==0);}
 
+
+// Shared immutable receipt scope. Exact equality only; domain denial order remains at each caller.
+#[derive(Copy, Clone)]
+struct RuntimeReceiptCommon {verified:bool,id:u64,generation:u64,registry:u64,config_digest:[u64;4],candidate_hash:[u64;4],state_hash:[u64;4],snapshot_revision:u64,snapshot_fence:u64,loop_id:u64,lease_id:u64,lease_fence:u64}
+fn runtime_receipt_common_ok(p:RuntimeReceiptCommon,r:RuntimeContext,c:SnapshotCandidate,loop_id:u64,expected_receipt:u64)->bool {
+    return p.verified && p.id==expected_receipt && expected_receipt!=0 && p.generation==r.generation && p.registry==r.registry && runtime_equal(p.config_digest,r.config_digest) && runtime_equal(p.candidate_hash,c.candidate_hash) && runtime_equal(p.state_hash,c.next.state) && p.snapshot_revision==c.next.revision && p.snapshot_fence==c.next.fence && p.loop_id==loop_id && p.lease_id==r.lease_id && p.lease_fence==r.lease_fence;
+}
+fn runtime_receipt_common_fixture(r:RuntimeContext,c:SnapshotCandidate)->RuntimeReceiptCommon {
+    return RuntimeReceiptCommon {verified:true,id:77,generation:r.generation,registry:r.registry,config_digest:r.config_digest,candidate_hash:c.candidate_hash,state_hash:c.next.state,snapshot_revision:c.next.revision,snapshot_fence:c.next.fence,loop_id:1,lease_id:r.lease_id,lease_fence:r.lease_fence};
+}
+
 // Synthetic normalized Hue observation-to-lighting-config proposal. Independent
 // receipt/mapping attestations are conditional input; no TLS implementation,
 // physical power inference, command, or target-side receipt consumption.
@@ -526,7 +537,7 @@ pub fn runtime_hue_observation(r:RuntimeContext,b:CfgBound,loop_id:u64,leased:Cf
     let selected=cfg_select(b,r.generation,r.registry,r.config_digest,loop_id,4,true);
     if selected.code!=0 {return hue_runtime_empty(runtime_empty(19,selected.code));}
     let a=selected.row;
-    if !p.verified || p.id!=expected_receipt || expected_receipt==0 || p.generation!=r.generation || p.registry!=r.registry || !runtime_equal(p.config_digest,r.config_digest) || !runtime_equal(p.candidate_hash,c.candidate_hash) || !runtime_equal(p.state_hash,c.next.state) || p.snapshot_revision!=c.next.revision || p.snapshot_fence!=c.next.fence || p.loop_id!=loop_id || p.lease_id!=r.lease_id || p.lease_fence!=r.lease_fence || !hue_report_equal(h,p.report) {return hue_runtime_empty(runtime_empty(20,0));}
+    if !runtime_receipt_common_ok(RuntimeReceiptCommon {verified:p.verified,id:p.id,generation:p.generation,registry:p.registry,config_digest:p.config_digest,candidate_hash:p.candidate_hash,state_hash:p.state_hash,snapshot_revision:p.snapshot_revision,snapshot_fence:p.snapshot_fence,loop_id:p.loop_id,lease_id:p.lease_id,lease_fence:p.lease_fence},r,c,loop_id,expected_receipt) || !hue_report_equal(h,p.report) {return hue_runtime_empty(runtime_empty(20,0));}
     if !p.mapping_verified || p.mapped_profile!=a.profile || p.mapped_revision!=a.profile_revision || h.expected_bridge!=a.controller || h.expected_light!=a.physical || h.expected_binding!=a.binding || h.expected_scope!=r.registry || h.expected_clock!=c.next.clock || h.seq!=r.obs_seq || h.last_seq!=r.last_obs_seq || r.now>18446744073709551u64 || r.capture>r.now || a.ttl>86400 || h.now!=r.now*1000 || h.capture!=r.capture*1000 || h.ttl>a.ttl*1000 {return hue_runtime_empty(runtime_empty(21,0));}
     if !authority.verified || authority.pair_epoch==0 || authority.policy_generation==0 || p.pair_epoch!=authority.pair_epoch || p.policy_generation!=authority.policy_generation || p.policy_until!=authority.policy_until || authority.policy_until<=r.now || authority.controller!=a.controller || authority.physical!=a.physical || authority.binding!=a.binding || authority.registry!=r.registry {return hue_runtime_empty(runtime_empty(24,0));}
     if !hue_intent_equal(x,p.intent) {return hue_runtime_empty(runtime_empty(25,0));}
@@ -1586,7 +1597,7 @@ pub fn runtime_zehnder_observation(r:RuntimeContext,b:CfgBound,loop_id:u64,lease
     let selected=cfg_select(b,r.generation,r.registry,r.config_digest,loop_id,5,true);
     if selected.code!=0 {return zehnder_runtime_empty(runtime_empty(19,selected.code));}
     let a=selected.row;
-    if !p.verified || p.id!=expected_receipt || expected_receipt==0 || p.generation!=r.generation || p.registry!=r.registry || !runtime_equal(p.config_digest,r.config_digest) || !runtime_equal(p.candidate_hash,c.candidate_hash) || !runtime_equal(p.state_hash,c.next.state) || p.snapshot_revision!=c.next.revision || p.snapshot_fence!=c.next.fence || p.loop_id!=loop_id || p.lease_id!=r.lease_id || p.lease_fence!=r.lease_fence || !zehnder_read_equal(h,p.obs) {return zehnder_runtime_empty(runtime_empty(26,0));}
+    if !runtime_receipt_common_ok(RuntimeReceiptCommon {verified:p.verified,id:p.id,generation:p.generation,registry:p.registry,config_digest:p.config_digest,candidate_hash:p.candidate_hash,state_hash:p.state_hash,snapshot_revision:p.snapshot_revision,snapshot_fence:p.snapshot_fence,loop_id:p.loop_id,lease_id:p.lease_id,lease_fence:p.lease_fence},r,c,loop_id,expected_receipt) || !zehnder_read_equal(h,p.obs) {return zehnder_runtime_empty(runtime_empty(26,0));}
     if !authority.verified || authority.epoch==0 || authority.map_generation==0 || authority.session==0 || authority.policy_generation==0 || authority.policy_until<=r.now || p.policy_generation!=authority.policy_generation || p.policy_until!=authority.policy_until || authority.controller!=a.controller || authority.physical!=a.physical || authority.binding!=a.binding || authority.registry!=r.registry || authority.epoch!=h.epoch || authority.session!=h.session || authority.map_generation!=h.map_generation || authority.co2_addr!=h.co2_addr {return zehnder_runtime_empty(runtime_empty(27,0));}
     if !h.profile_verified || !h.mapping_verified || !h.transport_verified || !h.correlation_verified || !h.sensor_presence_verified || h.controller!=a.controller || h.physical!=a.physical || h.binding!=a.binding || h.registry!=r.registry || h.profile!=a.profile || h.profile_revision!=a.profile_revision || h.clock!=c.next.clock || h.seq!=r.obs_seq || h.last_seq!=r.last_obs_seq || h.co2_addr<18 || h.co2_addr>25 || h.rh_addr!=13 || h.co2_req==0 || h.rh_req==0 || h.co2_req==h.rh_req || h.now!=r.now {return zehnder_runtime_empty(runtime_empty(28,0));}
     let low=if h.co2_capture<h.rh_capture {h.co2_capture} else {h.rh_capture};
@@ -2109,3 +2120,93 @@ fn shadow_fixture_case_6() {let v=shadow_fixture_check(6);assert!(v.status==34 &
 
 #[test]
 fn shadow_fixture_case_7() {let v=shadow_fixture_check(7);assert!(v.status==35 && v.domain_status==0 && v.op==0 && v.expires==0);}
+
+#[test]
+fn common_receipt_valid() {
+    let r=runtime_context();let c=runtime_candidate();let mut p=runtime_receipt_common_fixture(r,c);let mut expected=77u64;assert!(runtime_receipt_common_ok(p,r,c,1,expected));
+}
+
+#[test]
+fn common_receipt_verified() {
+    let r=runtime_context();let c=runtime_candidate();let mut p=runtime_receipt_common_fixture(r,c);let mut expected=77u64;p.verified=false;assert!(!runtime_receipt_common_ok(p,r,c,1,expected));
+}
+
+#[test]
+fn common_receipt_receipt_id() {
+    let r=runtime_context();let c=runtime_candidate();let mut p=runtime_receipt_common_fixture(r,c);let mut expected=77u64;p.id=78;assert!(!runtime_receipt_common_ok(p,r,c,1,expected));
+}
+
+#[test]
+fn common_receipt_zero_expected() {
+    let r=runtime_context();let c=runtime_candidate();let mut p=runtime_receipt_common_fixture(r,c);let mut expected=77u64;p.id=0;expected=0;assert!(!runtime_receipt_common_ok(p,r,c,1,expected));
+}
+
+#[test]
+fn common_receipt_generation() {
+    let r=runtime_context();let c=runtime_candidate();let mut p=runtime_receipt_common_fixture(r,c);let mut expected=77u64;p.generation=3;assert!(!runtime_receipt_common_ok(p,r,c,1,expected));
+}
+
+#[test]
+fn common_receipt_registry() {
+    let r=runtime_context();let c=runtime_candidate();let mut p=runtime_receipt_common_fixture(r,c);let mut expected=77u64;p.registry=4;assert!(!runtime_receipt_common_ok(p,r,c,1,expected));
+}
+
+#[test]
+fn common_receipt_config_digest() {
+    let r=runtime_context();let c=runtime_candidate();let mut p=runtime_receipt_common_fixture(r,c);let mut expected=77u64;p.config_digest[1]=0;assert!(!runtime_receipt_common_ok(p,r,c,1,expected));
+}
+
+#[test]
+fn common_receipt_candidate_hash() {
+    let r=runtime_context();let c=runtime_candidate();let mut p=runtime_receipt_common_fixture(r,c);let mut expected=77u64;p.candidate_hash[1]=0;assert!(!runtime_receipt_common_ok(p,r,c,1,expected));
+}
+
+#[test]
+fn common_receipt_state_hash() {
+    let r=runtime_context();let c=runtime_candidate();let mut p=runtime_receipt_common_fixture(r,c);let mut expected=77u64;p.state_hash[1]=0;assert!(!runtime_receipt_common_ok(p,r,c,1,expected));
+}
+
+#[test]
+fn common_receipt_snapshot_revision() {
+    let r=runtime_context();let c=runtime_candidate();let mut p=runtime_receipt_common_fixture(r,c);let mut expected=77u64;p.snapshot_revision=12;assert!(!runtime_receipt_common_ok(p,r,c,1,expected));
+}
+
+#[test]
+fn common_receipt_snapshot_fence_lower() {
+    let r=runtime_context();let c=runtime_candidate();let mut p=runtime_receipt_common_fixture(r,c);let mut expected=77u64;p.snapshot_fence=20;assert!(!runtime_receipt_common_ok(p,r,c,1,expected));
+}
+
+#[test]
+fn common_receipt_snapshot_fence_higher() {
+    let r=runtime_context();let c=runtime_candidate();let mut p=runtime_receipt_common_fixture(r,c);let mut expected=77u64;p.snapshot_fence=22;assert!(!runtime_receipt_common_ok(p,r,c,1,expected));
+}
+
+#[test]
+fn common_receipt_loop() {
+    let r=runtime_context();let c=runtime_candidate();let mut p=runtime_receipt_common_fixture(r,c);let mut expected=77u64;p.loop_id=2;assert!(!runtime_receipt_common_ok(p,r,c,1,expected));
+}
+
+#[test]
+fn common_receipt_lease() {
+    let r=runtime_context();let c=runtime_candidate();let mut p=runtime_receipt_common_fixture(r,c);let mut expected=77u64;p.lease_id=6;assert!(!runtime_receipt_common_ok(p,r,c,1,expected));
+}
+
+#[test]
+fn common_receipt_lease_fence_lower() {
+    let r=runtime_context();let c=runtime_candidate();let mut p=runtime_receipt_common_fixture(r,c);let mut expected=77u64;p.lease_fence=6;assert!(!runtime_receipt_common_ok(p,r,c,1,expected));
+}
+
+#[test]
+fn common_receipt_lease_fence_higher() {
+    let r=runtime_context();let c=runtime_candidate();let mut p=runtime_receipt_common_fixture(r,c);let mut expected=77u64;p.lease_fence=8;assert!(!runtime_receipt_common_ok(p,r,c,1,expected));
+}
+
+#[test]
+fn common_receipt_hue_precedence() {
+    let r=runtime_context();let leased=runtime_row();let c=runtime_candidate();let e=runtime_evidence(c);let mut x=runtime_light();x.ct_supported=false;x.ct_known=false;x.ct=0;x.want_ct=0;x.min_ct=0;x.max_ct=0;let b=runtime_config_fixture(4,1,22,100);let h=hue_runtime_report();let mut p=hue_runtime_receipt(r,c,h,x);p.lease_fence=8;let mut a=hue_runtime_authority();a.policy_generation=43;let v=runtime_hue_observation(r,b,1,leased,c,e,x,h,p,77,a);assert!(v.proposal.status==20 && v.proposal.op==0 && v.proposal.expires==0 && v.receipt==0);
+}
+
+#[test]
+fn common_receipt_zehnder_precedence() {
+    let r=runtime_context();let mut leased=runtime_row();leased.kind=5;let c=runtime_candidate();let e=runtime_evidence(c);let x=runtime_vent();let b=runtime_config_fixture(5,1,22,100);let h=zehnder_runtime_read();let mut p=zehnder_runtime_receipt(r,c,h,x);p.lease_fence=8;let mut a=zehnder_runtime_authority();a.policy_generation=43;let v=runtime_zehnder_observation(r,b,1,leased,c,e,x,h,p,77,a,zehnder_runtime_safety());assert!(v.proposal.status==26 && v.proposal.op==0 && v.proposal.expires==0 && v.receipt==0);
+}
