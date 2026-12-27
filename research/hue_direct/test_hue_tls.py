@@ -22,6 +22,58 @@ def fixture_cert(d):
     context.load_cert_chain(d/"server.pem",d/"server.key")
     return context
 
+def chain_fixtures(d):
+    # Independently created fictional trust anchor. No certificate comes from a peer.
+    root=d/"chain-root.pem"; inter=d/"inter.pem"
+    openssl("req","-x509","-newkey","rsa:2048","-nodes","-days","2","-subj","/CN=Fixture Chain Root","-addext","basicConstraints=critical,CA:TRUE,pathlen:1","-addext","keyUsage=critical,keyCertSign,cRLSign","-keyout",str(d/"chain-root.key"),"-out",str(root))
+    openssl("req","-newkey","rsa:2048","-nodes","-subj","/CN=Fixture Intermediate","-keyout",str(d/"inter.key"),"-out",str(d/"inter.csr"))
+    (d/"inter.ext").write_text("basicConstraints=critical,CA:TRUE,pathlen:0\nkeyUsage=critical,keyCertSign,cRLSign\nsubjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid,issuer\n")
+    openssl("x509","-req","-in",str(d/"inter.csr"),"-CA",str(root),"-CAkey",str(d/"chain-root.key"),"-CAcreateserial","-days","2","-extfile",str(d/"inter.ext"),"-out",str(inter))
+    (d/"issued").mkdir(); (d/"index.txt").write_text(""); (d/"serial").write_text("1000\n")
+    def leaf(stem,san,expired=False):
+        key=d/(stem+".key"); csr=d/(stem+".csr"); cert=d/(stem+".pem")
+        # A matching CN must not rescue a mismatched SAN.
+        openssl("req","-newkey","rsa:2048","-nodes","-subj",f"/CN={HOST}","-keyout",str(key),"-out",str(csr))
+        conf=d/(stem+".cnf")
+        conf.write_text(f"""[ca]
+default_ca=fixture
+[fixture]
+database={d/"index.txt"}
+new_certs_dir={d/"issued"}
+certificate={inter}
+private_key={d/"inter.key"}
+serial={d/"serial"}
+default_md=sha256
+default_days=1
+policy=policy
+unique_subject=no
+x509_extensions=leaf
+[policy]
+commonName=supplied
+[leaf]
+basicConstraints=critical,CA:FALSE
+keyUsage=critical,digitalSignature,keyEncipherment
+extendedKeyUsage=serverAuth
+subjectAltName=DNS:{san}
+subjectKeyIdentifier=hash
+authorityKeyIdentifier=keyid,issuer
+""")
+        dates=["-startdate","20200101000000Z","-enddate","20210101000000Z"] if expired else ["-days","1"]
+        openssl("ca","-batch","-config",str(conf),"-in",str(csr),"-out",str(cert),"-notext",*dates)
+        chain=d/(stem+"-chain.pem"); chain.write_bytes(cert.read_bytes()+inter.read_bytes())
+        return cert,key,chain
+    valid=leaf("chain-valid",HOST)
+    wrong=leaf("chain-wrong-san","other.fixture.test")
+    expired=leaf("chain-expired",HOST,True)
+    # Verify chain without hostname only as an offline diagnostic, never as the HTTPS client.
+    openssl("verify","-purpose","sslserver","-CAfile",str(root),"-no-CApath","-no-CAstore","-untrusted",str(inter),str(wrong[0]))
+    def ctx(item,with_inter=True):
+        c=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        c.minimum_version=ssl.TLSVersion.TLSv1_2
+        c.load_cert_chain(item[2] if with_inter else item[0],item[1])
+        return c
+    return ctx(valid),ctx(valid,False),ctx(wrong),ctx(expired)
+
 def require(cond,case):
     if not cond: raise AssertionError(case)
 
@@ -84,4 +136,10 @@ with tempfile.TemporaryDirectory() as tmp:
         p=subprocess.run([BIN,*args],capture_output=True,timeout=5)
         require(p.returncode==0 and p.stdout.strip()==b"DENIED_ZERO_OUTPUT" and not p.stderr,name)
         print("PASS",name)
-print("11/11 synthetic direct HTTPS transport cases passed")
+    valid_chain,missing_inter,wrong_san,expired_chain=chain_fixtures(d)
+    run(d,valid_chain,"trusted intermediate + matching SAN",response(),good=True,ca="chain-root.pem")
+    run(d,missing_inter,"missing intermediate",response(),ca="chain-root.pem",expect_request=False)
+    run(d,wrong_san,"valid chain but mismatched SAN with matching CN",response(),ca="chain-root.pem",expect_request=False)
+    run(d,valid_chain,"valid chain but unrelated trust anchor",response(),ca="wrong.pem",expect_request=False)
+    run(d,expired_chain,"expired leaf",response(),ca="chain-root.pem",expect_request=False)
+print("16/16 synthetic direct HTTPS transport cases passed")
