@@ -50,7 +50,7 @@ def run(d,ctx,name,wire,good=False,host=HOST,ca="ca.pem",expect_request=True):
                             seen.append(req)
                             try:conn.sendall(wire)
                             except (OSError,ssl.SSLError):pass
-                except (ssl.SSLError,ConnectionResetError):
+                except OSError:
                     if expect_request:errors.append("unexpected TLS failure")
             listener.settimeout(.1)
             try:
@@ -61,8 +61,8 @@ def run(d,ctx,name,wire,good=False,host=HOST,ca="ca.pem",expect_request=True):
     th=threading.Thread(target=thread);th.start()
     p=subprocess.run([BIN,host,UUID,str(d/ca),str(d/"empty-ca"),"normal"],capture_output=True,timeout=5,env=dict(os.environ,https_proxy="http://127.0.0.1:1",HTTPS_PROXY="http://127.0.0.1:1"))
     th.join(5)
-    require(not th.is_alive() and not errors,name)
-    require(p.returncode==0 and p.stdout.strip()==(b"VERIFIED_FIXTURE" if good else b"DENIED_ZERO_OUTPUT") and not p.stderr,name)
+    require(not th.is_alive() and not errors,(name,'fixture server',errors,'alive',th.is_alive()))
+    require(p.returncode==0 and p.stdout.strip()==(b"VERIFIED_FIXTURE" if good else b"DENIED_ZERO_OUTPUT") and not p.stderr,(name,"client status",p.returncode,p.stdout,p.stderr))
     if expect_request:
         require(len(seen)==1 and seen[0].split(b"\r\n")[0]==PATH,name)
         require(b"\r\nhue-application-key: synthetic-key\r\n" in seen[0].lower(),name)
