@@ -1,29 +1,22 @@
-/* Synthetic loopback only. No live endpoint or command. */
-#define CAVE_HUE_FIXTURE_TEST 1
-#include "hue_direct.c"
-#include "hue_wire.h"
+#define _POSIX_C_SOURCE 200809L
+#include "hue_acquire.h"
+#include <fcntl.h>
+#include <stdio.h>
+#include <unistd.h>
+#include <string.h>
 #define LIGHT_ID "11111111-1111-1111-1111-111111111111"
 #define DEVICE_ID "22222222-2222-2222-2222-222222222222"
 #define ZIGBEE_ID "33333333-3333-3333-3333-333333333333"
 int main(int argc,char **argv){
- if(argc!=4||!cave_hue_direct_init())return 2;
- const char*ids[3]={LIGHT_ID,DEVICE_ID,ZIGBEE_ID};
- const uint8_t key[]="synthetic-key";
- uint8_t raw[3][CAVE_HUE_WIRE_CAP]={0};
- uint64_t lengths[3]={0};
- CaveHueWireStatus status={0};
- CaveHueWireDoc docs[3]={0};
- uint64_t start=now_ms();int valid=1;
- for(unsigned i=0;i<3;i++){
-    if(now_ms()-start>=5000 || !cave_hue_http_fixture(argv[1],ids[i],(uint8_t)(i+1),argv[2],argv[3],key,sizeof(key)-1,&raw[i],&lengths[i])){
-        valid=0;break;
-    }
-    docs[i].body=(const char*)raw[i];docs[i].len=(size_t)lengths[i];
- }
- if(valid && now_ms()-start<5000)valid=cave_hue_wire_parse(docs,ids[0],ids[1],ids[2],&status);
- else valid=0;
- if(!valid)memset(&status,0,sizeof status);
+ if(argc!=5)return 2;
+ int fd=open(argv[4],O_RDONLY|O_DIRECTORY|O_CLOEXEC|O_NOFOLLOW);if(fd<0)return 2;
+ CaveHueReadBinding b={{0},0,argv[1],LIGHT_ID,DEVICE_ID,ZIGBEE_ID,argv[2],argv[3],fd};
+ CaveHueAcquisition result;memset(&result,0xA5,sizeof result);
+ int valid=cave_hue_acquire_fixture(&b,&result);close(fd);
+ if(valid){if(result.completed_ms<result.started_ms||result.completed_ms-result.started_ms>=5000)return 3;}
+ else for(size_t i=0;i<sizeof result;i++)if(((uint8_t*)&result)[i])return 3;
+ CaveHueWireStatus status=result.status;
  printf("{\"valid\":%s,\"connected\":%u,\"on_present\":%u,\"on\":%u,\"dimmable\":%u,\"brightness_present\":%u,\"brightness_bp\":%u}\n",
     valid?"true":"false",(unsigned)status.connected,(unsigned)status.on_present,(unsigned)status.on,(unsigned)status.dimmable,(unsigned)status.brightness_present,(unsigned)status.brightness_basis_points);
- wipe(raw,sizeof raw);return 0;
+ return 0;
 }

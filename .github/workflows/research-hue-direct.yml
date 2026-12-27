@@ -40,11 +40,13 @@ jobs:
           cc -std=c11 -O2 -Wall -Wextra -Werror hue_wire.c test_hue_wire.c $(pkg-config --cflags --libs jansson) -lm -o "$RUNNER_TEMP/hue-wire-test"
           "$RUNNER_TEMP/hue-wire-test"
 
-      - name: Synthetic authenticated HTTPS to normalized wire chain
+      - name: Synthetic protected-key HTTPS to normalized wire acquisition
         run: |
           set -euo pipefail
           cd research/hue_direct
-          cc -std=c11 -O2 -Wall -Wextra -Werror $(pkg-config --cflags libcurl jansson) test_hue_chain.c hue_wire.c $(pkg-config --libs libcurl openssl jansson) -lm -o "$RUNNER_TEMP/hue-chain-test"
+          cc -std=c11 -O2 -Wall -Wextra -Werror $(pkg-config --cflags libcurl jansson) -DCAVE_HUE_FIXTURE_TEST test_hue_chain.c hue_direct.c hue_acquire.c hue_app_key.c hue_wire.c $(pkg-config --libs libcurl openssl jansson) -lm -o "$RUNNER_TEMP/hue-chain-test"
+          cc -std=c11 -O2 -Wall -Wextra -Werror -c hue_acquire.c -o "$RUNNER_TEMP/hue-acquire.o"
+          if nm "$RUNNER_TEMP/hue-acquire.o" | grep -q cave_hue_acquire_fixture; then exit 1; fi
           timeout 90 python3 test_hue_chain.py "$RUNNER_TEMP/hue-chain-test"
 
       - name: Synthetic protected app-key file admission

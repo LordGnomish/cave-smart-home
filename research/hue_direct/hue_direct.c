@@ -199,7 +199,7 @@ static int ca_ok(const char *file,const char *dir){
 }
 uint8_t cave_hue_direct_init(void){if(initialized)return 1;if(curl_global_init(CURL_GLOBAL_DEFAULT)!=CURLE_OK)return 0;initialized=1;return 1;}
 static uint8_t hue_fixed(
- const uint8_t ip4[4],long port,const char *host,const char *uuid,uint8_t resource,uint8_t operation,
+ const uint8_t ip4[4],long port,const char *host,const char *uuid,uint8_t resource,uint8_t operation,uint64_t total_deadline,
  const char *ca_file,const char *ca_dir,const uint8_t *key,size_t key_len,
  uint8_t (*out)[32768],uint64_t *len
 ){
@@ -222,7 +222,7 @@ static uint8_t hue_fixed(
  const char label[]="hue-application-key: ";
  memcpy(header,label,sizeof(label)-1);memcpy(header+sizeof(label)-1,key,key_len);
  uint64_t start=now_ms();if(start>UINT64_MAX-2000){wipe(header,sizeof header);return 0;}
- Sink x={0};x.deadline=start+2000; ExactSAN verify_state={host,0,0,0};
+ Sink x={0};x.deadline=start+2000;if(total_deadline<x.deadline)x.deadline=total_deadline;if(start>=x.deadline){wipe(header,sizeof header);return 0;} ExactSAN verify_state={host,0,0,0};
  CURL *h=curl_easy_init();
  struct curl_slist *hs=NULL,*res=NULL,*next=NULL;
  int ok=0;
@@ -269,19 +269,30 @@ uint8_t cave_hue_http_read(const uint8_t ip4[4],uint8_t prefix,const char *host,
  if(!out||!len)return 0;
  memset(*out,0,32768);*len=0;
  if(!rfc1918_allowed(ip4,prefix))return 0;
- return hue_fixed(ip4,443,host,uuid,resource,0,ca_file,ca_dir,key,key_len,out,len);
+ return hue_fixed(ip4,443,host,uuid,resource,0,UINT64_MAX,ca_file,ca_dir,key,key_len,out,len);
+}
+uint8_t cave_hue_http_read_until(const uint8_t ip4[4],uint8_t prefix,const char *host,const char *uuid,uint8_t resource,const char *ca_file,const char *ca_dir,const uint8_t *key,size_t key_len,uint8_t (*out)[32768],uint64_t *len,uint64_t deadline){
+ if(!out||!len)return 0;
+ memset(*out,0,32768);*len=0;
+ if(!rfc1918_allowed(ip4,prefix))return 0;
+ return hue_fixed(ip4,443,host,uuid,resource,0,deadline,ca_file,ca_dir,key,key_len,out,len);
 }
 #ifdef CAVE_HUE_FIXTURE_TEST
+uint8_t cave_hue_http_fixture_until(const uint8_t ip4[4],uint8_t prefix,const char *host,const char *uuid,uint8_t resource,const char *ca_file,const char *ca_dir,const uint8_t *key,size_t key_len,uint8_t (*out)[32768],uint64_t *len,uint64_t deadline){
+ (void)ip4;(void)prefix;
+ static const uint8_t loop[4]={127,0,0,1};
+ return hue_fixed(loop,18443,host,uuid,resource,0,deadline,ca_file,ca_dir,key,key_len,out,len);
+}
 /* Only this fixture binary may reach loopback, with synthetic CA/key. */
 uint8_t cave_hue_http_fixture(const char *host,const char *uuid,uint8_t resource,const char *ca_file,const char *ca_dir,const uint8_t *key,size_t key_len,uint8_t (*out)[32768],uint64_t *len){
  static const uint8_t ip4[4]={127,0,0,1};
- return hue_fixed(ip4,18443,host,uuid,resource,0,ca_file,ca_dir,key,key_len,out,len);
+ return hue_fixed(ip4,18443,host,uuid,resource,0,UINT64_MAX,ca_file,ca_dir,key,key_len,out,len);
 }
 uint8_t cave_hue_http_set_light_fixture(const char *host,const char *uuid,uint8_t operation,const char *ca_file,const char *ca_dir,const uint8_t *key,size_t key_len,uint8_t (*out)[32768],uint64_t *len){
  static const uint8_t ip4[4]={127,0,0,1};
  if(!out||!len)return 0;
  memset(*out,0,32768);*len=0;
  if(operation!=1&&operation!=2)return 0;
- return hue_fixed(ip4,18443,host,uuid,1,operation,ca_file,ca_dir,key,key_len,out,len);
+ return hue_fixed(ip4,18443,host,uuid,1,operation,UINT64_MAX,ca_file,ca_dir,key,key_len,out,len);
 }
 #endif
