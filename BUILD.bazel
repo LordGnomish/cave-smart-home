@@ -243,3 +243,15 @@ rattle_binary(
     tags = ["manual"],
     deps = [":config_admission", ":runtime_binding", "@rattle//library/std"],
 )
+
+rattle_library(
+    name = "environment_observation",
+    root = "src/environment_observation.rt",
+    srcs = ["src/environment_observation.rt"],
+    deps = ["@rattle//library/std"],
+)
+rattle_test(
+    name = "environment_observation_test",
+    size = "small",
+    crate = ":environment_observation",
+)

@@ -1,0 +1,343 @@
+#![targets("x86_64-linux")]
+// Conditional normalized synthetic observations, not actual vendor mappings or control. Fixed units and conservative research bounds only.
+#[derive(Copy, Clone)]
+pub struct EnvObservationMeta {pub expected_source:u64,pub expected_device:u64,pub expected_binding:u64,pub expected_profile:u64,pub expected_revision:u64,pub expected_clock:u64,pub expected_epoch:u64,pub expected_message:u64,pub source:u64,pub device:u64,pub binding:u64,pub profile:u64,pub revision:u64,pub clock:u64,pub epoch:u64,pub message:u64,pub seq:u64,pub last_seq:u64,pub now:u64,pub capture:u64,pub ttl:u64,pub identity_verified:bool,pub profile_verified:bool,pub transport_verified:bool,pub capture_verified:bool,pub association_verified:bool,pub retained:bool,pub duplicate:bool}
+#[derive(Copy, Clone)]
+pub struct EnvDatum {pub present:bool,pub quality:u8,pub unit:u8,pub value:i32}
+#[derive(Copy, Clone)]
+pub struct DysonAirInput {pub meta:EnvObservationMeta,pub cap:u8,pub required:u8,pub temp:EnvDatum,pub rh:EnvDatum,pub pm25:EnvDatum,pub pm10:EnvDatum,pub voc:EnvDatum,pub no2:EnvDatum}
+#[derive(Copy, Clone)]
+pub struct DysonAirVerdict {pub code:u8,pub expiry:u64,pub mask:u8,pub temp:i32,pub rh:i32,pub pm25:i32,pub pm10:i32,pub voc:i32,pub no2:i32}
+#[derive(Copy, Clone)]
+pub struct WeatherReadInput {pub meta:EnvObservationMeta,pub cap:u8,pub required:u8,pub temp:EnvDatum,pub rh:EnvDatum,pub wind:EnvDatum,pub gust:EnvDatum,pub direction:EnvDatum,pub total:EnvDatum,pub indicator_verified:bool,pub rain_state:u8,pub previous_verified:bool,pub previous_epoch:u64,pub previous_seq:u64,pub previous_total:i32}
+#[derive(Copy, Clone)]
+pub struct WeatherReadVerdict {pub code:u8,pub expiry:u64,pub mask:u8,pub temp:i32,pub rh:i32,pub wind:i32,pub gust:i32,pub direction:i32,pub total:i32,pub rain_state:u8,pub delta_known:bool,pub delta:i32,pub reset:bool}
+fn env_expiry(m:EnvObservationMeta,cap:u64)->u64 {
+    if m.expected_source==0 || m.source!=m.expected_source || m.expected_device==0 || m.device!=m.expected_device || m.expected_binding==0 || m.binding!=m.expected_binding || m.expected_profile==0 || m.profile!=m.expected_profile || m.expected_revision==0 || m.revision!=m.expected_revision || m.expected_clock==0 || m.clock!=m.expected_clock || m.expected_epoch==0 || m.epoch!=m.expected_epoch || m.expected_message==0 || m.message!=m.expected_message || !m.identity_verified || !m.profile_verified || !m.transport_verified || !m.capture_verified || !m.association_verified || m.retained || m.duplicate || m.seq<=m.last_seq || m.capture==0 || m.capture>m.now || m.ttl==0 || m.ttl>86400 {return 0;}
+    let ttl=if m.ttl<cap {m.ttl} else {cap};
+    let Some(age)=m.now.checked_sub(m.capture) else {return 0;};
+    let Some(expiry)=m.capture.checked_add(ttl) else {return 0;};
+    if age>=ttl {return 0;}
+    return expiry;
+}
+fn env_value_ok(v:EnvDatum,u:u8,min:i32,max:i32)->bool {
+    if !v.present {return v.quality==0 && v.unit==0 && v.value==0;}
+    return v.quality==1 && v.unit==u && v.value>=min && v.value<=max;
+}
+fn env_absent()->EnvDatum {
+    return EnvDatum {present:false,quality:0,unit:0,value:0};
+}
+fn env_value(u:u8,v:i32)->EnvDatum {
+    return EnvDatum {present:true,quality:1,unit:u,value:v};
+}
+fn env_mask(a:EnvDatum,b:EnvDatum,c:EnvDatum,d:EnvDatum,e:EnvDatum,f:EnvDatum)->u8 {
+    return (if a.present {1u8}else{0u8}) | (if b.present {2u8}else{0u8}) | (if c.present {4u8}else{0u8}) | (if d.present {8u8}else{0u8}) | (if e.present {16u8}else{0u8}) | (if f.present {32u8}else{0u8});
+}
+fn dyson_empty(c:u8)->DysonAirVerdict {
+    return DysonAirVerdict {code:c,expiry:0,mask:0,temp:0,rh:0,pm25:0,pm10:0,voc:0,no2:0};
+}
+pub fn dyson_air_read(x:DysonAirInput)->DysonAirVerdict {
+    let expiry=env_expiry(x.meta,60);
+    if expiry==0 {return dyson_empty(4);}
+    if !env_value_ok(x.temp,1,-10000,10000) || !env_value_ok(x.rh,2,0,10000) || !env_value_ok(x.pm25,3,0,1000000) || !env_value_ok(x.pm10,3,0,1000000) || !env_value_ok(x.voc,4,0,1000000) || !env_value_ok(x.no2,4,0,1000000) {return dyson_empty(2);}
+    let mask=env_mask(x.temp,x.rh,x.pm25,x.pm10,x.voc,x.no2);
+    if x.cap>63 || x.required==0 || x.required>63 || (mask & x.cap)!=mask || (mask & x.required)!=x.required {return dyson_empty(3);}
+    return DysonAirVerdict {code:1,expiry:expiry,mask:mask,temp:x.temp.value,rh:x.rh.value,pm25:x.pm25.value,pm10:x.pm10.value,voc:x.voc.value,no2:x.no2.value};
+}
+fn weather_empty(c:u8)->WeatherReadVerdict {
+    return WeatherReadVerdict {code:c,expiry:0,mask:0,temp:0,rh:0,wind:0,gust:0,direction:0,total:0,rain_state:0,delta_known:false,delta:0,reset:false};
+}
+pub fn weather_read(x:WeatherReadInput)->WeatherReadVerdict {
+    let expiry=env_expiry(x.meta,120);
+    if expiry==0 {return weather_empty(4);}
+    if !env_value_ok(x.temp,1,-10000,10000) || !env_value_ok(x.rh,2,0,10000) || !env_value_ok(x.wind,5,0,100000) || !env_value_ok(x.gust,5,0,100000) || !env_value_ok(x.direction,6,0,3600) || !env_value_ok(x.total,7,0,2147483647) || (x.wind.present && x.gust.present && x.gust.value<x.wind.value) || x.rain_state>2 || (!x.indicator_verified && x.rain_state!=0) {return weather_empty(2);}
+    let mask=env_mask(x.temp,x.rh,x.wind,x.gust,x.direction,x.total);
+    if x.cap>63 || x.required==0 || x.required>63 || (mask & x.cap)!=mask || (mask & x.required)!=x.required {return weather_empty(3);}
+    if !x.previous_verified && (x.previous_epoch!=0 || x.previous_seq!=0 || x.previous_total!=0) {return weather_empty(3);}
+    if x.previous_verified && (!x.total.present || x.previous_epoch!=x.meta.epoch || x.previous_seq==0 || x.previous_seq>=x.meta.seq || x.previous_total<0) {return weather_empty(3);}
+    let reset=x.previous_verified && x.total.value<x.previous_total;
+    let known=x.previous_verified && !reset;
+    let mut delta=0i32;
+    if known {let Some(d)=x.total.value.checked_sub(x.previous_total) else {return weather_empty(3);};delta=d;}
+    let rain=if reset {0u8} else {x.rain_state};
+    return WeatherReadVerdict {code:1,expiry:expiry,mask:mask,temp:x.temp.value,rh:x.rh.value,wind:x.wind.value,gust:x.gust.value,direction:x.direction.value,total:x.total.value,rain_state:rain,delta_known:known,delta:delta,reset:reset};
+}
+fn env_meta_fixture()->EnvObservationMeta {
+    return EnvObservationMeta {expected_source:1,expected_device:2,expected_binding:3,expected_profile:4,expected_revision:5,expected_clock:6,expected_epoch:7,expected_message:8,source:1,device:2,binding:3,profile:4,revision:5,clock:6,epoch:7,message:8,seq:10,last_seq:9,now:1000,capture:990,ttl:300,identity_verified:true,profile_verified:true,transport_verified:true,capture_verified:true,association_verified:true,retained:false,duplicate:false};
+}
+fn dyson_air_fixture()->DysonAirInput {
+    return DysonAirInput {meta:env_meta_fixture(),cap:63,required:3,temp:env_value(1,2200),rh:env_value(2,4500),pm25:env_value(3,3),pm10:env_value(3,4),voc:env_value(4,6),no2:env_value(4,0)};
+}
+fn weather_read_fixture()->WeatherReadInput {
+    return WeatherReadInput {meta:env_meta_fixture(),cap:63,required:3,temp:env_value(1,1850),rh:env_value(2,6200),wind:env_value(5,320),gust:env_value(5,410),direction:env_value(6,2250),total:env_value(7,1240),indicator_verified:true,rain_state:1,previous_verified:true,previous_epoch:7,previous_seq:9,previous_total:1220};
+}
+
+#[test]
+fn environment_air_positive() {
+    let mut x=dyson_air_fixture();let v=dyson_air_read(x);assert!(v.code==1 && v.expiry==1050 && v.mask==63 && v.temp==2200 && v.rh==4500 && v.pm25==3 && v.pm10==4 && v.voc==6 && v.no2==0);
+}
+
+#[test]
+fn environment_air_optional_missing() {
+    let mut x=dyson_air_fixture();x.voc=env_absent();x.no2=env_absent();let v=dyson_air_read(x);assert!(v.code==1 && v.mask==15 && v.voc==0 && v.no2==0);
+}
+
+#[test]
+fn environment_air_wrong_source() {
+    let mut x=dyson_air_fixture();x.meta.source=44;let v=dyson_air_read(x);assert!(v.code==4 && v.expiry==0 && v.mask==0 && v.temp==0 && v.rh==0 && v.pm25==0 && v.pm10==0 && v.voc==0 && v.no2==0);
+}
+
+#[test]
+fn environment_air_wrong_device() {
+    let mut x=dyson_air_fixture();x.meta.device=44;let v=dyson_air_read(x);assert!(v.code==4 && v.expiry==0 && v.mask==0 && v.temp==0 && v.rh==0 && v.pm25==0 && v.pm10==0 && v.voc==0 && v.no2==0);
+}
+
+#[test]
+fn environment_air_wrong_binding() {
+    let mut x=dyson_air_fixture();x.meta.binding=44;let v=dyson_air_read(x);assert!(v.code==4 && v.expiry==0 && v.mask==0 && v.temp==0 && v.rh==0 && v.pm25==0 && v.pm10==0 && v.voc==0 && v.no2==0);
+}
+
+#[test]
+fn environment_air_wrong_profile() {
+    let mut x=dyson_air_fixture();x.meta.profile=44;let v=dyson_air_read(x);assert!(v.code==4 && v.expiry==0 && v.mask==0 && v.temp==0 && v.rh==0 && v.pm25==0 && v.pm10==0 && v.voc==0 && v.no2==0);
+}
+
+#[test]
+fn environment_air_wrong_revision() {
+    let mut x=dyson_air_fixture();x.meta.revision=44;let v=dyson_air_read(x);assert!(v.code==4 && v.expiry==0 && v.mask==0 && v.temp==0 && v.rh==0 && v.pm25==0 && v.pm10==0 && v.voc==0 && v.no2==0);
+}
+
+#[test]
+fn environment_air_wrong_clock() {
+    let mut x=dyson_air_fixture();x.meta.clock=44;let v=dyson_air_read(x);assert!(v.code==4 && v.expiry==0 && v.mask==0 && v.temp==0 && v.rh==0 && v.pm25==0 && v.pm10==0 && v.voc==0 && v.no2==0);
+}
+
+#[test]
+fn environment_air_wrong_epoch() {
+    let mut x=dyson_air_fixture();x.meta.epoch=44;let v=dyson_air_read(x);assert!(v.code==4 && v.expiry==0 && v.mask==0 && v.temp==0 && v.rh==0 && v.pm25==0 && v.pm10==0 && v.voc==0 && v.no2==0);
+}
+
+#[test]
+fn environment_air_unknown_epoch() {
+    let mut x=dyson_air_fixture();x.meta.epoch=0;x.meta.expected_epoch=0;let v=dyson_air_read(x);assert!(v.code==4 && v.expiry==0 && v.mask==0 && v.temp==0 && v.rh==0 && v.pm25==0 && v.pm10==0 && v.voc==0 && v.no2==0);
+}
+
+#[test]
+fn environment_air_wrong_message() {
+    let mut x=dyson_air_fixture();x.meta.message=44;let v=dyson_air_read(x);assert!(v.code==4 && v.expiry==0 && v.mask==0 && v.temp==0 && v.rh==0 && v.pm25==0 && v.pm10==0 && v.voc==0 && v.no2==0);
+}
+
+#[test]
+fn environment_air_identity_unverified() {
+    let mut x=dyson_air_fixture();x.meta.identity_verified=false;let v=dyson_air_read(x);assert!(v.code==4 && v.expiry==0 && v.mask==0 && v.temp==0 && v.rh==0 && v.pm25==0 && v.pm10==0 && v.voc==0 && v.no2==0);
+}
+
+#[test]
+fn environment_air_transport_unverified() {
+    let mut x=dyson_air_fixture();x.meta.transport_verified=false;let v=dyson_air_read(x);assert!(v.code==4 && v.expiry==0 && v.mask==0 && v.temp==0 && v.rh==0 && v.pm25==0 && v.pm10==0 && v.voc==0 && v.no2==0);
+}
+
+#[test]
+fn environment_air_profile_unverified() {
+    let mut x=dyson_air_fixture();x.meta.profile_verified=false;let v=dyson_air_read(x);assert!(v.code==4 && v.expiry==0 && v.mask==0 && v.temp==0 && v.rh==0 && v.pm25==0 && v.pm10==0 && v.voc==0 && v.no2==0);
+}
+
+#[test]
+fn environment_air_capture_unverified() {
+    let mut x=dyson_air_fixture();x.meta.capture_verified=false;let v=dyson_air_read(x);assert!(v.code==4 && v.expiry==0 && v.mask==0 && v.temp==0 && v.rh==0 && v.pm25==0 && v.pm10==0 && v.voc==0 && v.no2==0);
+}
+
+#[test]
+fn environment_air_association_unverified() {
+    let mut x=dyson_air_fixture();x.meta.association_verified=false;let v=dyson_air_read(x);assert!(v.code==4 && v.expiry==0 && v.mask==0 && v.temp==0 && v.rh==0 && v.pm25==0 && v.pm10==0 && v.voc==0 && v.no2==0);
+}
+
+#[test]
+fn environment_air_retained() {
+    let mut x=dyson_air_fixture();x.meta.retained=true;let v=dyson_air_read(x);assert!(v.code==4 && v.expiry==0 && v.mask==0 && v.temp==0 && v.rh==0 && v.pm25==0 && v.pm10==0 && v.voc==0 && v.no2==0);
+}
+
+#[test]
+fn environment_air_duplicate() {
+    let mut x=dyson_air_fixture();x.meta.duplicate=true;let v=dyson_air_read(x);assert!(v.code==4 && v.expiry==0 && v.mask==0 && v.temp==0 && v.rh==0 && v.pm25==0 && v.pm10==0 && v.voc==0 && v.no2==0);
+}
+
+#[test]
+fn environment_air_replay() {
+    let mut x=dyson_air_fixture();x.meta.seq=9;let v=dyson_air_read(x);assert!(v.code==4 && v.expiry==0 && v.mask==0 && v.temp==0 && v.rh==0 && v.pm25==0 && v.pm10==0 && v.voc==0 && v.no2==0);
+}
+
+#[test]
+fn environment_air_future() {
+    let mut x=dyson_air_fixture();x.meta.capture=1001;let v=dyson_air_read(x);assert!(v.code==4 && v.expiry==0 && v.mask==0 && v.temp==0 && v.rh==0 && v.pm25==0 && v.pm10==0 && v.voc==0 && v.no2==0);
+}
+
+#[test]
+fn environment_air_stale() {
+    let mut x=dyson_air_fixture();x.meta.capture=940;let v=dyson_air_read(x);assert!(v.code==4 && v.expiry==0 && v.mask==0 && v.temp==0 && v.rh==0 && v.pm25==0 && v.pm10==0 && v.voc==0 && v.no2==0);
+}
+
+#[test]
+fn environment_air_ttl_zero() {
+    let mut x=dyson_air_fixture();x.meta.ttl=0;let v=dyson_air_read(x);assert!(v.code==4 && v.expiry==0 && v.mask==0 && v.temp==0 && v.rh==0 && v.pm25==0 && v.pm10==0 && v.voc==0 && v.no2==0);
+}
+
+#[test]
+fn environment_air_wrong_voc_unit() {
+    let mut x=dyson_air_fixture();x.voc.unit=3;let v=dyson_air_read(x);assert!(v.code==2 && v.expiry==0 && v.mask==0 && v.temp==0 && v.rh==0 && v.pm25==0 && v.pm10==0 && v.voc==0 && v.no2==0);
+}
+
+#[test]
+fn environment_air_wrong_no2_unit() {
+    let mut x=dyson_air_fixture();x.no2.unit=3;let v=dyson_air_read(x);assert!(v.code==2 && v.expiry==0 && v.mask==0 && v.temp==0 && v.rh==0 && v.pm25==0 && v.pm10==0 && v.voc==0 && v.no2==0);
+}
+
+#[test]
+fn environment_air_pm_negative() {
+    let mut x=dyson_air_fixture();x.pm25.value=-1;let v=dyson_air_read(x);assert!(v.code==2 && v.expiry==0 && v.mask==0 && v.temp==0 && v.rh==0 && v.pm25==0 && v.pm10==0 && v.voc==0 && v.no2==0);
+}
+
+#[test]
+fn environment_air_rh_over() {
+    let mut x=dyson_air_fixture();x.rh.value=10001;let v=dyson_air_read(x);assert!(v.code==2 && v.expiry==0 && v.mask==0 && v.temp==0 && v.rh==0 && v.pm25==0 && v.pm10==0 && v.voc==0 && v.no2==0);
+}
+
+#[test]
+fn environment_air_temp_out_of_policy() {
+    let mut x=dyson_air_fixture();x.temp.value=10001;let v=dyson_air_read(x);assert!(v.code==2 && v.expiry==0 && v.mask==0 && v.temp==0 && v.rh==0 && v.pm25==0 && v.pm10==0 && v.voc==0 && v.no2==0);
+}
+
+#[test]
+fn environment_air_missing_with_value() {
+    let mut x=dyson_air_fixture();x.rh.present=false;x.rh.quality=0;x.rh.unit=0;let v=dyson_air_read(x);assert!(v.code==2 && v.expiry==0 && v.mask==0 && v.temp==0 && v.rh==0 && v.pm25==0 && v.pm10==0 && v.voc==0 && v.no2==0);
+}
+
+#[test]
+fn environment_air_present_bad_quality() {
+    let mut x=dyson_air_fixture();x.pm10.quality=2;let v=dyson_air_read(x);assert!(v.code==2 && v.expiry==0 && v.mask==0 && v.temp==0 && v.rh==0 && v.pm25==0 && v.pm10==0 && v.voc==0 && v.no2==0);
+}
+
+#[test]
+fn environment_air_required_missing() {
+    let mut x=dyson_air_fixture();x.rh=env_absent();let v=dyson_air_read(x);assert!(v.code==3 && v.expiry==0 && v.mask==0 && v.temp==0 && v.rh==0 && v.pm25==0 && v.pm10==0 && v.voc==0 && v.no2==0);
+}
+
+#[test]
+fn environment_air_capability_mismatch() {
+    let mut x=dyson_air_fixture();x.cap=31;let v=dyson_air_read(x);assert!(v.code==3 && v.expiry==0 && v.mask==0 && v.temp==0 && v.rh==0 && v.pm25==0 && v.pm10==0 && v.voc==0 && v.no2==0);
+}
+
+#[test]
+fn environment_air_required_outside_cap() {
+    let mut x=dyson_air_fixture();x.required=64;let v=dyson_air_read(x);assert!(v.code==3 && v.expiry==0 && v.mask==0 && v.temp==0 && v.rh==0 && v.pm25==0 && v.pm10==0 && v.voc==0 && v.no2==0);
+}
+
+#[test]
+fn environment_weather_positive() {
+    let mut x=weather_read_fixture();let v=weather_read(x);assert!(v.code==1 && v.expiry==1110 && v.mask==63 && v.rain_state==1 && v.delta_known && v.delta==20 && !v.reset);
+}
+
+#[test]
+fn environment_weather_unknown_rain() {
+    let mut x=weather_read_fixture();x.indicator_verified=false;x.rain_state=0;let v=weather_read(x);assert!(v.code==1 && v.rain_state==0 && v.delta_known && v.delta==20);
+}
+
+#[test]
+fn environment_weather_unverified_dry() {
+    let mut x=weather_read_fixture();x.indicator_verified=false;let v=weather_read(x);assert!(v.code==2 && v.expiry==0 && v.mask==0 && v.rain_state==0 && !v.delta_known && v.delta==0 && !v.reset);
+}
+
+#[test]
+fn environment_weather_bad_rain_enum() {
+    let mut x=weather_read_fixture();x.rain_state=3;let v=weather_read(x);assert!(v.code==2 && v.expiry==0 && v.mask==0 && v.rain_state==0 && !v.delta_known && v.delta==0 && !v.reset);
+}
+
+#[test]
+fn environment_weather_wrong_wind_unit() {
+    let mut x=weather_read_fixture();x.wind.unit=3;let v=weather_read(x);assert!(v.code==2 && v.expiry==0 && v.mask==0 && v.rain_state==0 && !v.delta_known && v.delta==0 && !v.reset);
+}
+
+#[test]
+fn environment_weather_wind_negative() {
+    let mut x=weather_read_fixture();x.wind.value=-1;let v=weather_read(x);assert!(v.code==2 && v.expiry==0 && v.mask==0 && v.rain_state==0 && !v.delta_known && v.delta==0 && !v.reset);
+}
+
+#[test]
+fn environment_weather_gust_below_wind() {
+    let mut x=weather_read_fixture();x.gust.value=200;let v=weather_read(x);assert!(v.code==2 && v.expiry==0 && v.mask==0 && v.rain_state==0 && !v.delta_known && v.delta==0 && !v.reset);
+}
+
+#[test]
+fn environment_weather_direction_over() {
+    let mut x=weather_read_fixture();x.direction.value=3601;let v=weather_read(x);assert!(v.code==2 && v.expiry==0 && v.mask==0 && v.rain_state==0 && !v.delta_known && v.delta==0 && !v.reset);
+}
+
+#[test]
+fn environment_weather_rh_over() {
+    let mut x=weather_read_fixture();x.rh.value=10001;let v=weather_read(x);assert!(v.code==2 && v.expiry==0 && v.mask==0 && v.rain_state==0 && !v.delta_known && v.delta==0 && !v.reset);
+}
+
+#[test]
+fn environment_weather_rain_total_negative() {
+    let mut x=weather_read_fixture();x.total.value=-1;let v=weather_read(x);assert!(v.code==2 && v.expiry==0 && v.mask==0 && v.rain_state==0 && !v.delta_known && v.delta==0 && !v.reset);
+}
+
+#[test]
+fn environment_weather_old_epoch() {
+    let mut x=weather_read_fixture();x.previous_epoch=99;let v=weather_read(x);assert!(v.code==3 && v.expiry==0 && v.mask==0 && v.rain_state==0 && !v.delta_known && v.delta==0 && !v.reset);
+}
+
+#[test]
+fn environment_weather_old_seq() {
+    let mut x=weather_read_fixture();x.previous_seq=10;let v=weather_read(x);assert!(v.code==3 && v.expiry==0 && v.mask==0 && v.rain_state==0 && !v.delta_known && v.delta==0 && !v.reset);
+}
+
+#[test]
+fn environment_weather_previous_leak() {
+    let mut x=weather_read_fixture();x.previous_verified=false;let v=weather_read(x);assert!(v.code==3 && v.expiry==0 && v.mask==0 && v.rain_state==0 && !v.delta_known && v.delta==0 && !v.reset);
+}
+
+#[test]
+fn environment_weather_reset_unknown() {
+    let mut x=weather_read_fixture();x.previous_total=2000;let v=weather_read(x);assert!(v.code==1 && v.rain_state==0 && !v.delta_known && v.delta==0 && v.reset);
+}
+
+#[test]
+fn environment_weather_fresh_wet() {
+    let mut x=weather_read_fixture();x.rain_state=2;let v=weather_read(x);assert!(v.code==1 && v.rain_state==2 && v.delta_known && v.delta==20);
+}
+
+#[test]
+fn environment_weather_same_counter_dry() {
+    let mut x=weather_read_fixture();x.previous_total=1240;let v=weather_read(x);assert!(v.code==1 && v.rain_state==1 && v.delta_known && v.delta==0);
+}
+
+#[test]
+fn environment_weather_missing_counter() {
+    let mut x=weather_read_fixture();x.total=env_absent();x.previous_verified=false;x.previous_epoch=0;x.previous_seq=0;x.previous_total=0;let v=weather_read(x);assert!(v.code==1 && v.rain_state==1 && !v.delta_known && v.mask==31 && v.total==0);
+}
+
+#[test]
+fn environment_weather_stale_weather() {
+    let mut x=weather_read_fixture();x.meta.capture=880;let v=weather_read(x);assert!(v.code==4 && v.expiry==0 && v.mask==0 && v.rain_state==0 && !v.delta_known && v.delta==0 && !v.reset);
+}
+
+#[test]
+fn environment_weather_future_weather() {
+    let mut x=weather_read_fixture();x.meta.capture=1001;let v=weather_read(x);assert!(v.code==4 && v.expiry==0 && v.mask==0 && v.rain_state==0 && !v.delta_known && v.delta==0 && !v.reset);
+}
+
+#[test]
+fn environment_weather_weather_unknown_epoch() {
+    let mut x=weather_read_fixture();x.meta.epoch=0;x.meta.expected_epoch=0;let v=weather_read(x);assert!(v.code==4 && v.expiry==0 && v.mask==0 && v.rain_state==0 && !v.delta_known && v.delta==0 && !v.reset);
+}
+
+#[test]
+fn environment_weather_weather_wrong_identity() {
+    let mut x=weather_read_fixture();x.meta.device=44;let v=weather_read(x);assert!(v.code==4 && v.expiry==0 && v.mask==0 && v.rain_state==0 && !v.delta_known && v.delta==0 && !v.reset);
+}
+
+#[test]
+fn environment_weather_explicit_zero() {
+    let mut x=weather_read_fixture();x.temp=env_value(1,0);x.rh=env_value(2,0);x.wind=env_value(5,0);x.gust=env_value(5,0);let v=weather_read(x);assert!(v.code==1 && v.mask==63 && v.temp==0 && v.rh==0 && v.wind==0 && v.gust==0);
+}
