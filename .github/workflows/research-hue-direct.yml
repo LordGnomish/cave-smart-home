@@ -55,3 +55,10 @@ jobs:
           if nm "$RUNNER_TEMP/hue-key.o" | grep -q cave_hue_key_test_hook; then exit 1; fi
           cc -std=c11 -O2 -Wall -Wextra -Werror -DCAVE_HUE_KEY_TEST hue_app_key.c test_hue_app_key.c -o "$RUNNER_TEMP/hue-key-test"
           timeout 10 "$RUNNER_TEMP/hue-key-test"
+
+      - name: Synthetic exact client intent admission
+        run: |
+          set -euo pipefail
+          cd research/hue_direct
+          cc -std=c11 -O2 -Wall -Wextra -Werror hue_intent.c test_hue_intent.c $(pkg-config --cflags --libs jansson) -o "$RUNNER_TEMP/hue-intent-test"
+          timeout 10 "$RUNNER_TEMP/hue-intent-test"
