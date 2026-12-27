@@ -64,3 +64,12 @@ jobs:
           cd research/hue_direct
           cc -std=c11 -O2 -Wall -Wextra -Werror hue_intent.c test_hue_intent.c $(pkg-config --cflags --libs jansson) -o "$RUNNER_TEMP/hue-intent-test"
           timeout 10 "$RUNNER_TEMP/hue-intent-test"
+
+      - name: Protected synthetic binding configuration
+        run: |
+          set -euo pipefail
+          cd research/hue_direct
+          cc -std=c11 -O2 -Wall -Wextra -Werror -c hue_binding.c $(pkg-config --cflags jansson) -o "$RUNNER_TEMP/hue-binding.o"
+          if nm "$RUNNER_TEMP/hue-binding.o" | grep -q cave_hue_binding_test_hook; then exit 1; fi
+          cc -std=c11 -O2 -Wall -Wextra -Werror -DCAVE_HUE_BINDING_TEST hue_binding.c test_hue_binding.c $(pkg-config --cflags --libs jansson) -o "$RUNNER_TEMP/hue-binding-test"
+          timeout 10 "$RUNNER_TEMP/hue-binding-test"
