@@ -1,0 +1,198 @@
+#![targets("x86_64-linux")]
+// Synthetic projection only; named fields represent conditional facts.
+#[derive(Copy, Clone)]
+pub struct RoomProjectionInput { pub verified_identity: bool, pub verified_source: bool, pub present: bool, pub capability_supported: bool, pub conflict: bool, pub quality: u8, pub temp_centi: i32, pub observed: u64, pub capture: u64, pub now: u64, pub ttl: u64 }
+#[derive(Copy, Clone)]
+pub struct RoomProjectionOutput { pub code: u8, pub present: bool, pub temp_centi: i32 }
+fn room_absent(code:u8) -> RoomProjectionOutput { return RoomProjectionOutput { code:code, present:false, temp_centi:0 }; }
+pub fn room_projection(x:RoomProjectionInput) -> RoomProjectionOutput {
+    if !x.verified_identity || !x.verified_source || x.observed == 0 || x.capture == 0 || x.now == 0 || x.observed > x.capture || x.capture > x.now || x.ttl == 0 || x.ttl > 86400 || x.quality > 2 { return room_absent(7); }
+    if !x.capability_supported && x.conflict { return room_absent(7); }
+    if !x.present && (x.quality != 0 || x.temp_centi != 0) { return room_absent(7); }
+    if x.present && (!x.capability_supported || x.conflict || x.quality == 0 || x.temp_centi < -10000 || x.temp_centi > 15000) { return room_absent(7); }
+    if x.now - x.observed >= x.ttl { return room_absent(6); }
+    if !x.capability_supported { return room_absent(4); }
+    if x.conflict { return room_absent(5); }
+    if !x.present { return room_absent(3); }
+    if x.quality == 1 { return RoomProjectionOutput { code:1,present:true,temp_centi:x.temp_centi }; }
+    return RoomProjectionOutput { code:2,present:true,temp_centi:x.temp_centi };
+}
+#[test]
+fn room_projection_measured() {
+    let o = room_projection(RoomProjectionInput { verified_identity:true, verified_source:true, present:true, capability_supported:true, conflict:false, quality:1, temp_centi:2100, observed:100, capture:102, now:110, ttl:60 });
+    assert!(o.code == 1 && o.present == true && o.temp_centi == 2100);
+}
+
+#[test]
+fn room_projection_zero() {
+    let o = room_projection(RoomProjectionInput { verified_identity:true, verified_source:true, present:true, capability_supported:true, conflict:false, quality:1, temp_centi:0, observed:100, capture:102, now:110, ttl:60 });
+    assert!(o.code == 1 && o.present == true && o.temp_centi == 0);
+}
+
+#[test]
+fn room_projection_estimated() {
+    let o = room_projection(RoomProjectionInput { verified_identity:true, verified_source:true, present:true, capability_supported:true, conflict:false, quality:2, temp_centi:2100, observed:100, capture:102, now:110, ttl:60 });
+    assert!(o.code == 2 && o.present == true && o.temp_centi == 2100);
+}
+
+#[test]
+fn room_projection_missing() {
+    let o = room_projection(RoomProjectionInput { verified_identity:true, verified_source:true, present:false, capability_supported:true, conflict:false, quality:0, temp_centi:0, observed:100, capture:102, now:110, ttl:60 });
+    assert!(o.code == 3 && o.present == false && o.temp_centi == 0);
+}
+
+#[test]
+fn room_projection_unsupported() {
+    let o = room_projection(RoomProjectionInput { verified_identity:true, verified_source:true, present:false, capability_supported:false, conflict:false, quality:0, temp_centi:0, observed:100, capture:102, now:110, ttl:60 });
+    assert!(o.code == 4 && o.present == false && o.temp_centi == 0);
+}
+
+#[test]
+fn room_projection_contradictory() {
+    let o = room_projection(RoomProjectionInput { verified_identity:true, verified_source:true, present:false, capability_supported:true, conflict:true, quality:0, temp_centi:0, observed:100, capture:102, now:110, ttl:60 });
+    assert!(o.code == 5 && o.present == false && o.temp_centi == 0);
+}
+
+#[test]
+fn room_projection_expired() {
+    let o = room_projection(RoomProjectionInput { verified_identity:true, verified_source:true, present:true, capability_supported:true, conflict:false, quality:1, temp_centi:2100, observed:100, capture:102, now:160, ttl:60 });
+    assert!(o.code == 6 && o.present == false && o.temp_centi == 0);
+}
+
+#[test]
+fn room_projection_past_expiry() {
+    let o = room_projection(RoomProjectionInput { verified_identity:true, verified_source:true, present:true, capability_supported:true, conflict:false, quality:1, temp_centi:2100, observed:100, capture:102, now:161, ttl:60 });
+    assert!(o.code == 6 && o.present == false && o.temp_centi == 0);
+}
+
+#[test]
+fn room_projection_fresh_edge() {
+    let o = room_projection(RoomProjectionInput { verified_identity:true, verified_source:true, present:true, capability_supported:true, conflict:false, quality:1, temp_centi:2100, observed:100, capture:102, now:159, ttl:60 });
+    assert!(o.code == 1 && o.present == true && o.temp_centi == 2100);
+}
+
+#[test]
+fn room_projection_wrong_identity() {
+    let o = room_projection(RoomProjectionInput { verified_identity:false, verified_source:true, present:true, capability_supported:true, conflict:false, quality:1, temp_centi:2100, observed:100, capture:102, now:110, ttl:60 });
+    assert!(o.code == 7 && o.present == false && o.temp_centi == 0);
+}
+
+#[test]
+fn room_projection_wrong_source() {
+    let o = room_projection(RoomProjectionInput { verified_identity:true, verified_source:false, present:true, capability_supported:true, conflict:false, quality:1, temp_centi:2100, observed:100, capture:102, now:110, ttl:60 });
+    assert!(o.code == 7 && o.present == false && o.temp_centi == 0);
+}
+
+#[test]
+fn room_projection_zero_obs() {
+    let o = room_projection(RoomProjectionInput { verified_identity:true, verified_source:true, present:true, capability_supported:true, conflict:false, quality:1, temp_centi:2100, observed:0, capture:102, now:110, ttl:60 });
+    assert!(o.code == 7 && o.present == false && o.temp_centi == 0);
+}
+
+#[test]
+fn room_projection_zero_capture() {
+    let o = room_projection(RoomProjectionInput { verified_identity:true, verified_source:true, present:true, capability_supported:true, conflict:false, quality:1, temp_centi:2100, observed:100, capture:0, now:110, ttl:60 });
+    assert!(o.code == 7 && o.present == false && o.temp_centi == 0);
+}
+
+#[test]
+fn room_projection_zero_now() {
+    let o = room_projection(RoomProjectionInput { verified_identity:true, verified_source:true, present:true, capability_supported:true, conflict:false, quality:1, temp_centi:2100, observed:100, capture:102, now:0, ttl:60 });
+    assert!(o.code == 7 && o.present == false && o.temp_centi == 0);
+}
+
+#[test]
+fn room_projection_reverse() {
+    let o = room_projection(RoomProjectionInput { verified_identity:true, verified_source:true, present:true, capability_supported:true, conflict:false, quality:1, temp_centi:2100, observed:103, capture:102, now:110, ttl:60 });
+    assert!(o.code == 7 && o.present == false && o.temp_centi == 0);
+}
+
+#[test]
+fn room_projection_future() {
+    let o = room_projection(RoomProjectionInput { verified_identity:true, verified_source:true, present:true, capability_supported:true, conflict:false, quality:1, temp_centi:2100, observed:100, capture:111, now:110, ttl:60 });
+    assert!(o.code == 7 && o.present == false && o.temp_centi == 0);
+}
+
+#[test]
+fn room_projection_ttl_zero() {
+    let o = room_projection(RoomProjectionInput { verified_identity:true, verified_source:true, present:true, capability_supported:true, conflict:false, quality:1, temp_centi:2100, observed:100, capture:102, now:110, ttl:0 });
+    assert!(o.code == 7 && o.present == false && o.temp_centi == 0);
+}
+
+#[test]
+fn room_projection_ttl_over() {
+    let o = room_projection(RoomProjectionInput { verified_identity:true, verified_source:true, present:true, capability_supported:true, conflict:false, quality:1, temp_centi:2100, observed:100, capture:102, now:110, ttl:86401 });
+    assert!(o.code == 7 && o.present == false && o.temp_centi == 0);
+}
+
+#[test]
+fn room_projection_ttl_max() {
+    let o = room_projection(RoomProjectionInput { verified_identity:true, verified_source:true, present:true, capability_supported:true, conflict:false, quality:1, temp_centi:2100, observed:100, capture:102, now:110, ttl:86400 });
+    assert!(o.code == 1 && o.present == true && o.temp_centi == 2100);
+}
+
+#[test]
+fn room_projection_quality_over() {
+    let o = room_projection(RoomProjectionInput { verified_identity:true, verified_source:true, present:true, capability_supported:true, conflict:false, quality:3, temp_centi:2100, observed:100, capture:102, now:110, ttl:60 });
+    assert!(o.code == 7 && o.present == false && o.temp_centi == 0);
+}
+
+#[test]
+fn room_projection_absent_smuggled() {
+    let o = room_projection(RoomProjectionInput { verified_identity:true, verified_source:true, present:false, capability_supported:true, conflict:false, quality:1, temp_centi:2100, observed:100, capture:102, now:110, ttl:60 });
+    assert!(o.code == 7 && o.present == false && o.temp_centi == 0);
+}
+
+#[test]
+fn room_projection_absent_value() {
+    let o = room_projection(RoomProjectionInput { verified_identity:true, verified_source:true, present:false, capability_supported:true, conflict:false, quality:0, temp_centi:2100, observed:100, capture:102, now:110, ttl:60 });
+    assert!(o.code == 7 && o.present == false && o.temp_centi == 0);
+}
+
+#[test]
+fn room_projection_present_none() {
+    let o = room_projection(RoomProjectionInput { verified_identity:true, verified_source:true, present:true, capability_supported:true, conflict:false, quality:0, temp_centi:2100, observed:100, capture:102, now:110, ttl:60 });
+    assert!(o.code == 7 && o.present == false && o.temp_centi == 0);
+}
+
+#[test]
+fn room_projection_present_unsupported() {
+    let o = room_projection(RoomProjectionInput { verified_identity:true, verified_source:true, present:true, capability_supported:false, conflict:false, quality:1, temp_centi:2100, observed:100, capture:102, now:110, ttl:60 });
+    assert!(o.code == 7 && o.present == false && o.temp_centi == 0);
+}
+
+#[test]
+fn room_projection_present_conflict() {
+    let o = room_projection(RoomProjectionInput { verified_identity:true, verified_source:true, present:true, capability_supported:true, conflict:true, quality:1, temp_centi:2100, observed:100, capture:102, now:110, ttl:60 });
+    assert!(o.code == 7 && o.present == false && o.temp_centi == 0);
+}
+
+#[test]
+fn room_projection_unsupported_conflict() {
+    let o = room_projection(RoomProjectionInput { verified_identity:true, verified_source:true, present:false, capability_supported:false, conflict:true, quality:0, temp_centi:0, observed:100, capture:102, now:110, ttl:60 });
+    assert!(o.code == 7 && o.present == false && o.temp_centi == 0);
+}
+
+#[test]
+fn room_projection_temp_min() {
+    let o = room_projection(RoomProjectionInput { verified_identity:true, verified_source:true, present:true, capability_supported:true, conflict:false, quality:1, temp_centi:-10000, observed:100, capture:102, now:110, ttl:60 });
+    assert!(o.code == 1 && o.present == true && o.temp_centi == -10000);
+}
+
+#[test]
+fn room_projection_temp_max() {
+    let o = room_projection(RoomProjectionInput { verified_identity:true, verified_source:true, present:true, capability_supported:true, conflict:false, quality:1, temp_centi:15000, observed:100, capture:102, now:110, ttl:60 });
+    assert!(o.code == 1 && o.present == true && o.temp_centi == 15000);
+}
+
+#[test]
+fn room_projection_temp_under() {
+    let o = room_projection(RoomProjectionInput { verified_identity:true, verified_source:true, present:true, capability_supported:true, conflict:false, quality:1, temp_centi:-10001, observed:100, capture:102, now:110, ttl:60 });
+    assert!(o.code == 7 && o.present == false && o.temp_centi == 0);
+}
+
+#[test]
+fn room_projection_temp_over() {
+    let o = room_projection(RoomProjectionInput { verified_identity:true, verified_source:true, present:true, capability_supported:true, conflict:false, quality:1, temp_centi:15001, observed:100, capture:102, now:110, ttl:60 });
+    assert!(o.code == 7 && o.present == false && o.temp_centi == 0);
+}

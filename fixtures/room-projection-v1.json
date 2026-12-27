@@ -1,0 +1,636 @@
+{
+  "contract": "room-observation-projection-v1",
+  "note": "synthetic typed facts only, no source authentication or hardware",
+  "vectors": [
+    {
+      "name": "measured",
+      "input": {
+        "verified_identity": true,
+        "verified_source": true,
+        "present": true,
+        "capability_supported": true,
+        "conflict": false,
+        "quality": 1,
+        "temp_centi": 2100,
+        "observed": 100,
+        "capture": 102,
+        "now": 110,
+        "ttl": 60
+      },
+      "expected": {
+        "code": 1,
+        "present": true,
+        "temp_centi": 2100
+      }
+    },
+    {
+      "name": "zero",
+      "input": {
+        "verified_identity": true,
+        "verified_source": true,
+        "present": true,
+        "capability_supported": true,
+        "conflict": false,
+        "quality": 1,
+        "temp_centi": 0,
+        "observed": 100,
+        "capture": 102,
+        "now": 110,
+        "ttl": 60
+      },
+      "expected": {
+        "code": 1,
+        "present": true,
+        "temp_centi": 0
+      }
+    },
+    {
+      "name": "estimated",
+      "input": {
+        "verified_identity": true,
+        "verified_source": true,
+        "present": true,
+        "capability_supported": true,
+        "conflict": false,
+        "quality": 2,
+        "temp_centi": 2100,
+        "observed": 100,
+        "capture": 102,
+        "now": 110,
+        "ttl": 60
+      },
+      "expected": {
+        "code": 2,
+        "present": true,
+        "temp_centi": 2100
+      }
+    },
+    {
+      "name": "missing",
+      "input": {
+        "verified_identity": true,
+        "verified_source": true,
+        "present": false,
+        "capability_supported": true,
+        "conflict": false,
+        "quality": 0,
+        "temp_centi": 0,
+        "observed": 100,
+        "capture": 102,
+        "now": 110,
+        "ttl": 60
+      },
+      "expected": {
+        "code": 3,
+        "present": false,
+        "temp_centi": 0
+      }
+    },
+    {
+      "name": "unsupported",
+      "input": {
+        "verified_identity": true,
+        "verified_source": true,
+        "present": false,
+        "capability_supported": false,
+        "conflict": false,
+        "quality": 0,
+        "temp_centi": 0,
+        "observed": 100,
+        "capture": 102,
+        "now": 110,
+        "ttl": 60
+      },
+      "expected": {
+        "code": 4,
+        "present": false,
+        "temp_centi": 0
+      }
+    },
+    {
+      "name": "contradictory",
+      "input": {
+        "verified_identity": true,
+        "verified_source": true,
+        "present": false,
+        "capability_supported": true,
+        "conflict": true,
+        "quality": 0,
+        "temp_centi": 0,
+        "observed": 100,
+        "capture": 102,
+        "now": 110,
+        "ttl": 60
+      },
+      "expected": {
+        "code": 5,
+        "present": false,
+        "temp_centi": 0
+      }
+    },
+    {
+      "name": "expired",
+      "input": {
+        "verified_identity": true,
+        "verified_source": true,
+        "present": true,
+        "capability_supported": true,
+        "conflict": false,
+        "quality": 1,
+        "temp_centi": 2100,
+        "observed": 100,
+        "capture": 102,
+        "now": 160,
+        "ttl": 60
+      },
+      "expected": {
+        "code": 6,
+        "present": false,
+        "temp_centi": 0
+      }
+    },
+    {
+      "name": "past_expiry",
+      "input": {
+        "verified_identity": true,
+        "verified_source": true,
+        "present": true,
+        "capability_supported": true,
+        "conflict": false,
+        "quality": 1,
+        "temp_centi": 2100,
+        "observed": 100,
+        "capture": 102,
+        "now": 161,
+        "ttl": 60
+      },
+      "expected": {
+        "code": 6,
+        "present": false,
+        "temp_centi": 0
+      }
+    },
+    {
+      "name": "fresh_edge",
+      "input": {
+        "verified_identity": true,
+        "verified_source": true,
+        "present": true,
+        "capability_supported": true,
+        "conflict": false,
+        "quality": 1,
+        "temp_centi": 2100,
+        "observed": 100,
+        "capture": 102,
+        "now": 159,
+        "ttl": 60
+      },
+      "expected": {
+        "code": 1,
+        "present": true,
+        "temp_centi": 2100
+      }
+    },
+    {
+      "name": "wrong_identity",
+      "input": {
+        "verified_identity": false,
+        "verified_source": true,
+        "present": true,
+        "capability_supported": true,
+        "conflict": false,
+        "quality": 1,
+        "temp_centi": 2100,
+        "observed": 100,
+        "capture": 102,
+        "now": 110,
+        "ttl": 60
+      },
+      "expected": {
+        "code": 7,
+        "present": false,
+        "temp_centi": 0
+      }
+    },
+    {
+      "name": "wrong_source",
+      "input": {
+        "verified_identity": true,
+        "verified_source": false,
+        "present": true,
+        "capability_supported": true,
+        "conflict": false,
+        "quality": 1,
+        "temp_centi": 2100,
+        "observed": 100,
+        "capture": 102,
+        "now": 110,
+        "ttl": 60
+      },
+      "expected": {
+        "code": 7,
+        "present": false,
+        "temp_centi": 0
+      }
+    },
+    {
+      "name": "zero_obs",
+      "input": {
+        "verified_identity": true,
+        "verified_source": true,
+        "present": true,
+        "capability_supported": true,
+        "conflict": false,
+        "quality": 1,
+        "temp_centi": 2100,
+        "observed": 0,
+        "capture": 102,
+        "now": 110,
+        "ttl": 60
+      },
+      "expected": {
+        "code": 7,
+        "present": false,
+        "temp_centi": 0
+      }
+    },
+    {
+      "name": "zero_capture",
+      "input": {
+        "verified_identity": true,
+        "verified_source": true,
+        "present": true,
+        "capability_supported": true,
+        "conflict": false,
+        "quality": 1,
+        "temp_centi": 2100,
+        "observed": 100,
+        "capture": 0,
+        "now": 110,
+        "ttl": 60
+      },
+      "expected": {
+        "code": 7,
+        "present": false,
+        "temp_centi": 0
+      }
+    },
+    {
+      "name": "zero_now",
+      "input": {
+        "verified_identity": true,
+        "verified_source": true,
+        "present": true,
+        "capability_supported": true,
+        "conflict": false,
+        "quality": 1,
+        "temp_centi": 2100,
+        "observed": 100,
+        "capture": 102,
+        "now": 0,
+        "ttl": 60
+      },
+      "expected": {
+        "code": 7,
+        "present": false,
+        "temp_centi": 0
+      }
+    },
+    {
+      "name": "reverse",
+      "input": {
+        "verified_identity": true,
+        "verified_source": true,
+        "present": true,
+        "capability_supported": true,
+        "conflict": false,
+        "quality": 1,
+        "temp_centi": 2100,
+        "observed": 103,
+        "capture": 102,
+        "now": 110,
+        "ttl": 60
+      },
+      "expected": {
+        "code": 7,
+        "present": false,
+        "temp_centi": 0
+      }
+    },
+    {
+      "name": "future",
+      "input": {
+        "verified_identity": true,
+        "verified_source": true,
+        "present": true,
+        "capability_supported": true,
+        "conflict": false,
+        "quality": 1,
+        "temp_centi": 2100,
+        "observed": 100,
+        "capture": 111,
+        "now": 110,
+        "ttl": 60
+      },
+      "expected": {
+        "code": 7,
+        "present": false,
+        "temp_centi": 0
+      }
+    },
+    {
+      "name": "ttl_zero",
+      "input": {
+        "verified_identity": true,
+        "verified_source": true,
+        "present": true,
+        "capability_supported": true,
+        "conflict": false,
+        "quality": 1,
+        "temp_centi": 2100,
+        "observed": 100,
+        "capture": 102,
+        "now": 110,
+        "ttl": 0
+      },
+      "expected": {
+        "code": 7,
+        "present": false,
+        "temp_centi": 0
+      }
+    },
+    {
+      "name": "ttl_over",
+      "input": {
+        "verified_identity": true,
+        "verified_source": true,
+        "present": true,
+        "capability_supported": true,
+        "conflict": false,
+        "quality": 1,
+        "temp_centi": 2100,
+        "observed": 100,
+        "capture": 102,
+        "now": 110,
+        "ttl": 86401
+      },
+      "expected": {
+        "code": 7,
+        "present": false,
+        "temp_centi": 0
+      }
+    },
+    {
+      "name": "ttl_max",
+      "input": {
+        "verified_identity": true,
+        "verified_source": true,
+        "present": true,
+        "capability_supported": true,
+        "conflict": false,
+        "quality": 1,
+        "temp_centi": 2100,
+        "observed": 100,
+        "capture": 102,
+        "now": 110,
+        "ttl": 86400
+      },
+      "expected": {
+        "code": 1,
+        "present": true,
+        "temp_centi": 2100
+      }
+    },
+    {
+      "name": "quality_over",
+      "input": {
+        "verified_identity": true,
+        "verified_source": true,
+        "present": true,
+        "capability_supported": true,
+        "conflict": false,
+        "quality": 3,
+        "temp_centi": 2100,
+        "observed": 100,
+        "capture": 102,
+        "now": 110,
+        "ttl": 60
+      },
+      "expected": {
+        "code": 7,
+        "present": false,
+        "temp_centi": 0
+      }
+    },
+    {
+      "name": "absent_smuggled",
+      "input": {
+        "verified_identity": true,
+        "verified_source": true,
+        "present": false,
+        "capability_supported": true,
+        "conflict": false,
+        "quality": 1,
+        "temp_centi": 2100,
+        "observed": 100,
+        "capture": 102,
+        "now": 110,
+        "ttl": 60
+      },
+      "expected": {
+        "code": 7,
+        "present": false,
+        "temp_centi": 0
+      }
+    },
+    {
+      "name": "absent_value",
+      "input": {
+        "verified_identity": true,
+        "verified_source": true,
+        "present": false,
+        "capability_supported": true,
+        "conflict": false,
+        "quality": 0,
+        "temp_centi": 2100,
+        "observed": 100,
+        "capture": 102,
+        "now": 110,
+        "ttl": 60
+      },
+      "expected": {
+        "code": 7,
+        "present": false,
+        "temp_centi": 0
+      }
+    },
+    {
+      "name": "present_none",
+      "input": {
+        "verified_identity": true,
+        "verified_source": true,
+        "present": true,
+        "capability_supported": true,
+        "conflict": false,
+        "quality": 0,
+        "temp_centi": 2100,
+        "observed": 100,
+        "capture": 102,
+        "now": 110,
+        "ttl": 60
+      },
+      "expected": {
+        "code": 7,
+        "present": false,
+        "temp_centi": 0
+      }
+    },
+    {
+      "name": "present_unsupported",
+      "input": {
+        "verified_identity": true,
+        "verified_source": true,
+        "present": true,
+        "capability_supported": false,
+        "conflict": false,
+        "quality": 1,
+        "temp_centi": 2100,
+        "observed": 100,
+        "capture": 102,
+        "now": 110,
+        "ttl": 60
+      },
+      "expected": {
+        "code": 7,
+        "present": false,
+        "temp_centi": 0
+      }
+    },
+    {
+      "name": "present_conflict",
+      "input": {
+        "verified_identity": true,
+        "verified_source": true,
+        "present": true,
+        "capability_supported": true,
+        "conflict": true,
+        "quality": 1,
+        "temp_centi": 2100,
+        "observed": 100,
+        "capture": 102,
+        "now": 110,
+        "ttl": 60
+      },
+      "expected": {
+        "code": 7,
+        "present": false,
+        "temp_centi": 0
+      }
+    },
+    {
+      "name": "unsupported_conflict",
+      "input": {
+        "verified_identity": true,
+        "verified_source": true,
+        "present": false,
+        "capability_supported": false,
+        "conflict": true,
+        "quality": 0,
+        "temp_centi": 0,
+        "observed": 100,
+        "capture": 102,
+        "now": 110,
+        "ttl": 60
+      },
+      "expected": {
+        "code": 7,
+        "present": false,
+        "temp_centi": 0
+      }
+    },
+    {
+      "name": "temp_min",
+      "input": {
+        "verified_identity": true,
+        "verified_source": true,
+        "present": true,
+        "capability_supported": true,
+        "conflict": false,
+        "quality": 1,
+        "temp_centi": -10000,
+        "observed": 100,
+        "capture": 102,
+        "now": 110,
+        "ttl": 60
+      },
+      "expected": {
+        "code": 1,
+        "present": true,
+        "temp_centi": -10000
+      }
+    },
+    {
+      "name": "temp_max",
+      "input": {
+        "verified_identity": true,
+        "verified_source": true,
+        "present": true,
+        "capability_supported": true,
+        "conflict": false,
+        "quality": 1,
+        "temp_centi": 15000,
+        "observed": 100,
+        "capture": 102,
+        "now": 110,
+        "ttl": 60
+      },
+      "expected": {
+        "code": 1,
+        "present": true,
+        "temp_centi": 15000
+      }
+    },
+    {
+      "name": "temp_under",
+      "input": {
+        "verified_identity": true,
+        "verified_source": true,
+        "present": true,
+        "capability_supported": true,
+        "conflict": false,
+        "quality": 1,
+        "temp_centi": -10001,
+        "observed": 100,
+        "capture": 102,
+        "now": 110,
+        "ttl": 60
+      },
+      "expected": {
+        "code": 7,
+        "present": false,
+        "temp_centi": 0
+      }
+    },
+    {
+      "name": "temp_over",
+      "input": {
+        "verified_identity": true,
+        "verified_source": true,
+        "present": true,
+        "capability_supported": true,
+        "conflict": false,
+        "quality": 1,
+        "temp_centi": 15001,
+        "observed": 100,
+        "capture": 102,
+        "now": 110,
+        "ttl": 60
+      },
+      "expected": {
+        "code": 7,
+        "present": false,
+        "temp_centi": 0
+      }
+    }
+  ]
+}

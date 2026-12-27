@@ -255,3 +255,6 @@ rattle_test(
     size = "small",
     crate = ":environment_observation",
 )
+
+rattle_library(name="room_projection",root="src/room_projection.rt",srcs=["src/room_projection.rt"],deps=["@rattle//library/std"])
+rattle_test(name="room_projection_test",size="small",crate=":room_projection")
