@@ -1,0 +1,46 @@
+rules:
+  - id: cave-reference-no-dynamic-code
+    languages: [python]
+    severity: ERROR
+    message: Synthetic reference must not execute dynamic code.
+    pattern-either:
+      - pattern: eval(...)
+      - pattern: exec(...)
+      - pattern: compile(...)
+      - pattern: __import__(...)
+      - pattern: importlib.import_module(...)
+  - id: cave-reference-no-process-execution
+    languages: [python]
+    severity: ERROR
+    message: Provider/process execution must stay outside the read-only reference.
+    pattern-either:
+      - pattern: import subprocess
+      - pattern: from subprocess import $X
+      - pattern: os.system(...)
+      - pattern: os.popen(...)
+      - pattern: subprocess.$F(...)
+  - id: cave-reference-no-network-import
+    languages: [python]
+    severity: ERROR
+    message: Public fictional reference must not access network/device services.
+    pattern-either:
+      - pattern: import socket
+      - pattern: from socket import $X
+      - pattern: import requests
+      - pattern: from requests import $X
+      - pattern: import httpx
+      - pattern: from httpx import $X
+      - pattern: import urllib.request
+      - pattern: from urllib.request import $X
+      - pattern: import http.client
+      - pattern: from http.client import $X
+  - id: cave-reference-no-unsafe-deserialization
+    languages: [python]
+    severity: ERROR
+    message: Untrusted fixture data must use the bounded strict JSON parser.
+    pattern-either:
+      - pattern: pickle.load(...)
+      - pattern: pickle.loads(...)
+      - pattern: marshal.load(...)
+      - pattern: marshal.loads(...)
+      - pattern: yaml.unsafe_load(...)
