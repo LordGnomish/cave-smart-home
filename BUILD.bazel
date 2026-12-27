@@ -155,3 +155,15 @@ rattle_test(
     size = "small",
     crate = ":lighting_intent",
 )
+
+rattle_library(
+    name = "ventilation_intent",
+    root = "src/ventilation_intent.rt",
+    srcs = ["src/ventilation_intent.rt"],
+    deps = ["@rattle//library/std"],
+)
+rattle_test(
+    name = "ventilation_intent_test",
+    size = "small",
+    crate = ":ventilation_intent",
+)

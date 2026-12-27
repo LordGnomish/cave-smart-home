@@ -1,0 +1,926 @@
+{
+  "schema": "ventilation-comfort-intent-v1",
+  "scope": "generic configured comfort only; no physical fan setting, write or device control",
+  "baseline": {
+    "now": 1000,
+    "capture": 990,
+    "ttl": 100,
+    "proposal_ttl": 60,
+    "lease_expires": 1100,
+    "expected_lease": 11,
+    "lease": 11,
+    "expected_binding": 2,
+    "binding": 2,
+    "snapshot_seq": 11,
+    "last_seq": 10,
+    "safety_verified": true,
+    "safety_fresh": true,
+    "installer_certified": true,
+    "frost": false,
+    "fire": false,
+    "pressure": false,
+    "stove_hold": false,
+    "maintenance": false,
+    "manual": false,
+    "lease_verified": true,
+    "snapshot_verified": true,
+    "state_verified": true,
+    "co2_present": true,
+    "co2_quality": 0,
+    "co2": 850,
+    "co2_low": 800,
+    "co2_high": 1000,
+    "rh_present": true,
+    "rh_quality": 0,
+    "rh": 5000,
+    "rh_low": 4500,
+    "rh_high": 6000,
+    "temp_required": false,
+    "temp_present": false,
+    "temp_quality": 1,
+    "current": 1,
+    "dwell": 30,
+    "interval": 60,
+    "last_change": 900,
+    "pending_continuous_verified": false,
+    "pending_target": 0,
+    "pending_since": 0,
+    "filter_verified": true,
+    "filter_fresh": true,
+    "filter_status": 0
+  },
+  "cases": [
+    {
+      "name": "deadband_base",
+      "mutations": [],
+      "expected": {
+        "status": 0,
+        "request": 0,
+        "track": 0,
+        "since": 0
+      }
+    },
+    {
+      "name": "co2_high_track",
+      "mutations": [
+        "co2=1000"
+      ],
+      "expected": {
+        "status": 5,
+        "request": 0,
+        "track": 2,
+        "since": 1000
+      }
+    },
+    {
+      "name": "rh_high_track",
+      "mutations": [
+        "rh=6000"
+      ],
+      "expected": {
+        "status": 5,
+        "request": 0,
+        "track": 2,
+        "since": 1000
+      }
+    },
+    {
+      "name": "high_dominates_low",
+      "mutations": [
+        "co2=1000",
+        "rh=4000"
+      ],
+      "expected": {
+        "status": 5,
+        "request": 0,
+        "track": 2,
+        "since": 1000
+      }
+    },
+    {
+      "name": "deadband_boost_retains",
+      "mutations": [
+        "current=2"
+      ],
+      "expected": {
+        "status": 0,
+        "request": 0,
+        "track": 0,
+        "since": 0
+      }
+    },
+    {
+      "name": "both_low_track_base",
+      "mutations": [
+        "current=2",
+        "co2=800",
+        "rh=4500"
+      ],
+      "expected": {
+        "status": 5,
+        "request": 0,
+        "track": 1,
+        "since": 1000
+      }
+    },
+    {
+      "name": "one_low_not_enough",
+      "mutations": [
+        "current=2",
+        "co2=800"
+      ],
+      "expected": {
+        "status": 0,
+        "request": 0,
+        "track": 0,
+        "since": 0
+      }
+    },
+    {
+      "name": "dwell_exact_boost",
+      "mutations": [
+        "co2=1000",
+        "pending_target=2",
+        "pending_since=970",
+        "pending_continuous_verified=true"
+      ],
+      "expected": {
+        "status": 1,
+        "request": 2,
+        "track": 0,
+        "since": 0
+      }
+    },
+    {
+      "name": "dwell_exact_base",
+      "mutations": [
+        "current=2",
+        "co2=700",
+        "rh=4000",
+        "pending_target=1",
+        "pending_since=970",
+        "pending_continuous_verified=true"
+      ],
+      "expected": {
+        "status": 1,
+        "request": 1,
+        "track": 0,
+        "since": 0
+      }
+    },
+    {
+      "name": "dwell_not_met",
+      "mutations": [
+        "co2=1000",
+        "pending_target=2",
+        "pending_since=971",
+        "pending_continuous_verified=true"
+      ],
+      "expected": {
+        "status": 6,
+        "request": 0,
+        "track": 2,
+        "since": 971
+      }
+    },
+    {
+      "name": "different_pending_target",
+      "mutations": [
+        "co2=1000",
+        "pending_target=1",
+        "pending_since=900",
+        "pending_continuous_verified=true"
+      ],
+      "expected": {
+        "status": 5,
+        "request": 0,
+        "track": 2,
+        "since": 1000
+      }
+    },
+    {
+      "name": "continuity_missing",
+      "mutations": [
+        "co2=1000",
+        "pending_target=2",
+        "pending_since=900"
+      ],
+      "expected": {
+        "status": 5,
+        "request": 0,
+        "track": 2,
+        "since": 1000
+      }
+    },
+    {
+      "name": "future_pending",
+      "mutations": [
+        "co2=1000",
+        "pending_target=2",
+        "pending_since=1001",
+        "pending_continuous_verified=true"
+      ],
+      "expected": {
+        "status": 4,
+        "request": 0,
+        "track": 0,
+        "since": 0
+      }
+    },
+    {
+      "name": "min_interval",
+      "mutations": [
+        "co2=1000",
+        "pending_target=2",
+        "pending_since=970",
+        "pending_continuous_verified=true",
+        "last_change=941"
+      ],
+      "expected": {
+        "status": 7,
+        "request": 0,
+        "track": 2,
+        "since": 970
+      }
+    },
+    {
+      "name": "interval_exact",
+      "mutations": [
+        "co2=1000",
+        "pending_target=2",
+        "pending_since=970",
+        "pending_continuous_verified=true",
+        "last_change=940"
+      ],
+      "expected": {
+        "status": 1,
+        "request": 2,
+        "track": 0,
+        "since": 0
+      }
+    },
+    {
+      "name": "future_last_change",
+      "mutations": [
+        "last_change=1001"
+      ],
+      "expected": {
+        "status": 4,
+        "request": 0,
+        "track": 0,
+        "since": 0
+      }
+    },
+    {
+      "name": "stale_safety",
+      "mutations": [
+        "safety_fresh=false",
+        "co2=2000"
+      ],
+      "expected": {
+        "status": 4,
+        "request": 0,
+        "track": 0,
+        "since": 0
+      }
+    },
+    {
+      "name": "unverified_safety",
+      "mutations": [
+        "safety_verified=false"
+      ],
+      "expected": {
+        "status": 4,
+        "request": 0,
+        "track": 0,
+        "since": 0
+      }
+    },
+    {
+      "name": "installer_unverified",
+      "mutations": [
+        "installer_certified=false"
+      ],
+      "expected": {
+        "status": 4,
+        "request": 0,
+        "track": 0,
+        "since": 0
+      }
+    },
+    {
+      "name": "frost_hold",
+      "mutations": [
+        "frost=true",
+        "co2=2000"
+      ],
+      "expected": {
+        "status": 2,
+        "request": 0,
+        "track": 0,
+        "since": 0
+      }
+    },
+    {
+      "name": "fire_hold",
+      "mutations": [
+        "fire=true",
+        "co2=2000"
+      ],
+      "expected": {
+        "status": 2,
+        "request": 0,
+        "track": 0,
+        "since": 0
+      }
+    },
+    {
+      "name": "pressure_hold",
+      "mutations": [
+        "pressure=true",
+        "co2=2000"
+      ],
+      "expected": {
+        "status": 2,
+        "request": 0,
+        "track": 0,
+        "since": 0
+      }
+    },
+    {
+      "name": "stove_hold_hold",
+      "mutations": [
+        "stove_hold=true",
+        "co2=2000"
+      ],
+      "expected": {
+        "status": 2,
+        "request": 0,
+        "track": 0,
+        "since": 0
+      }
+    },
+    {
+      "name": "maintenance_hold",
+      "mutations": [
+        "maintenance=true",
+        "co2=2000"
+      ],
+      "expected": {
+        "status": 2,
+        "request": 0,
+        "track": 0,
+        "since": 0
+      }
+    },
+    {
+      "name": "manual_hold",
+      "mutations": [
+        "manual=true",
+        "co2=2000"
+      ],
+      "expected": {
+        "status": 2,
+        "request": 0,
+        "track": 0,
+        "since": 0
+      }
+    },
+    {
+      "name": "fire_before_lease",
+      "mutations": [
+        "fire=true",
+        "lease_verified=false"
+      ],
+      "expected": {
+        "status": 2,
+        "request": 0,
+        "track": 0,
+        "since": 0
+      }
+    },
+    {
+      "name": "lease_expired",
+      "mutations": [
+        "lease_expires=1000"
+      ],
+      "expected": {
+        "status": 8,
+        "request": 0,
+        "track": 0,
+        "since": 0
+      }
+    },
+    {
+      "name": "lease_unverified",
+      "mutations": [
+        "lease_verified=false"
+      ],
+      "expected": {
+        "status": 8,
+        "request": 0,
+        "track": 0,
+        "since": 0
+      }
+    },
+    {
+      "name": "lease_mismatch",
+      "mutations": [
+        "lease=12"
+      ],
+      "expected": {
+        "status": 8,
+        "request": 0,
+        "track": 0,
+        "since": 0
+      }
+    },
+    {
+      "name": "binding_mismatch",
+      "mutations": [
+        "binding=3"
+      ],
+      "expected": {
+        "status": 8,
+        "request": 0,
+        "track": 0,
+        "since": 0
+      }
+    },
+    {
+      "name": "zero_lease",
+      "mutations": [
+        "lease=0",
+        "expected_lease=0"
+      ],
+      "expected": {
+        "status": 3,
+        "request": 0,
+        "track": 0,
+        "since": 0
+      }
+    },
+    {
+      "name": "zero_binding",
+      "mutations": [
+        "binding=0",
+        "expected_binding=0"
+      ],
+      "expected": {
+        "status": 3,
+        "request": 0,
+        "track": 0,
+        "since": 0
+      }
+    },
+    {
+      "name": "missing_co2",
+      "mutations": [
+        "co2_present=false",
+        "co2=0"
+      ],
+      "expected": {
+        "status": 4,
+        "request": 0,
+        "track": 0,
+        "since": 0
+      }
+    },
+    {
+      "name": "missing_rh",
+      "mutations": [
+        "rh_present=false",
+        "rh=0"
+      ],
+      "expected": {
+        "status": 4,
+        "request": 0,
+        "track": 0,
+        "since": 0
+      }
+    },
+    {
+      "name": "zero_co2_unavailable",
+      "mutations": [
+        "co2=0"
+      ],
+      "expected": {
+        "status": 4,
+        "request": 0,
+        "track": 0,
+        "since": 0
+      }
+    },
+    {
+      "name": "bad_co2_quality",
+      "mutations": [
+        "co2_quality=2"
+      ],
+      "expected": {
+        "status": 4,
+        "request": 0,
+        "track": 0,
+        "since": 0
+      }
+    },
+    {
+      "name": "bad_rh_quality",
+      "mutations": [
+        "rh_quality=1"
+      ],
+      "expected": {
+        "status": 4,
+        "request": 0,
+        "track": 0,
+        "since": 0
+      }
+    },
+    {
+      "name": "rh_outside_percent",
+      "mutations": [
+        "rh=10001"
+      ],
+      "expected": {
+        "status": 4,
+        "request": 0,
+        "track": 0,
+        "since": 0
+      }
+    },
+    {
+      "name": "optional_temp_missing",
+      "mutations": [],
+      "expected": {
+        "status": 0,
+        "request": 0,
+        "track": 0,
+        "since": 0
+      }
+    },
+    {
+      "name": "required_temp_missing",
+      "mutations": [
+        "temp_required=true"
+      ],
+      "expected": {
+        "status": 4,
+        "request": 0,
+        "track": 0,
+        "since": 0
+      }
+    },
+    {
+      "name": "required_temp_valid",
+      "mutations": [
+        "temp_required=true",
+        "temp_present=true",
+        "temp_quality=0"
+      ],
+      "expected": {
+        "status": 0,
+        "request": 0,
+        "track": 0,
+        "since": 0
+      }
+    },
+    {
+      "name": "required_temp_invalid",
+      "mutations": [
+        "temp_required=true",
+        "temp_present=true",
+        "temp_quality=3"
+      ],
+      "expected": {
+        "status": 4,
+        "request": 0,
+        "track": 0,
+        "since": 0
+      }
+    },
+    {
+      "name": "snapshot_unverified",
+      "mutations": [
+        "snapshot_verified=false"
+      ],
+      "expected": {
+        "status": 4,
+        "request": 0,
+        "track": 0,
+        "since": 0
+      }
+    },
+    {
+      "name": "cursor_state_unverified",
+      "mutations": [
+        "state_verified=false"
+      ],
+      "expected": {
+        "status": 4,
+        "request": 0,
+        "track": 0,
+        "since": 0
+      }
+    },
+    {
+      "name": "replayed_snapshot",
+      "mutations": [
+        "snapshot_seq=10"
+      ],
+      "expected": {
+        "status": 4,
+        "request": 0,
+        "track": 0,
+        "since": 0
+      }
+    },
+    {
+      "name": "future_capture",
+      "mutations": [
+        "capture=1001"
+      ],
+      "expected": {
+        "status": 4,
+        "request": 0,
+        "track": 0,
+        "since": 0
+      }
+    },
+    {
+      "name": "ttl_boundary",
+      "mutations": [
+        "capture=900"
+      ],
+      "expected": {
+        "status": 4,
+        "request": 0,
+        "track": 0,
+        "since": 0
+      }
+    },
+    {
+      "name": "ttl_edge",
+      "mutations": [
+        "capture=901"
+      ],
+      "expected": {
+        "status": 0,
+        "request": 0,
+        "track": 0,
+        "since": 0
+      }
+    },
+    {
+      "name": "bad_co2_threshold",
+      "mutations": [
+        "co2_low=1000"
+      ],
+      "expected": {
+        "status": 3,
+        "request": 0,
+        "track": 0,
+        "since": 0
+      }
+    },
+    {
+      "name": "bad_rh_threshold",
+      "mutations": [
+        "rh_high=10001"
+      ],
+      "expected": {
+        "status": 3,
+        "request": 0,
+        "track": 0,
+        "since": 0
+      }
+    },
+    {
+      "name": "bad_rh_order",
+      "mutations": [
+        "rh_low=6000"
+      ],
+      "expected": {
+        "status": 3,
+        "request": 0,
+        "track": 0,
+        "since": 0
+      }
+    },
+    {
+      "name": "zero_dwell",
+      "mutations": [
+        "dwell=0"
+      ],
+      "expected": {
+        "status": 3,
+        "request": 0,
+        "track": 0,
+        "since": 0
+      }
+    },
+    {
+      "name": "zero_interval",
+      "mutations": [
+        "interval=0"
+      ],
+      "expected": {
+        "status": 3,
+        "request": 0,
+        "track": 0,
+        "since": 0
+      }
+    },
+    {
+      "name": "zero_ttl",
+      "mutations": [
+        "ttl=0"
+      ],
+      "expected": {
+        "status": 3,
+        "request": 0,
+        "track": 0,
+        "since": 0
+      }
+    },
+    {
+      "name": "zero_proposal_ttl",
+      "mutations": [
+        "proposal_ttl=0"
+      ],
+      "expected": {
+        "status": 3,
+        "request": 0,
+        "track": 0,
+        "since": 0
+      }
+    },
+    {
+      "name": "unknown_current",
+      "mutations": [
+        "current=0"
+      ],
+      "expected": {
+        "status": 4,
+        "request": 0,
+        "track": 0,
+        "since": 0
+      }
+    },
+    {
+      "name": "invalid_pending",
+      "mutations": [
+        "pending_target=3"
+      ],
+      "expected": {
+        "status": 3,
+        "request": 0,
+        "track": 0,
+        "since": 0
+      }
+    },
+    {
+      "name": "filter_alarm_advisory",
+      "mutations": [
+        "filter_status=2"
+      ],
+      "expected": {
+        "status": 0,
+        "request": 0,
+        "track": 0,
+        "since": 0
+      }
+    },
+    {
+      "name": "filter_unverified_advisory",
+      "mutations": [
+        "filter_status=2",
+        "filter_verified=false"
+      ],
+      "expected": {
+        "status": 0,
+        "request": 0,
+        "track": 0,
+        "since": 0
+      }
+    },
+    {
+      "name": "filter_stale_advisory",
+      "mutations": [
+        "filter_status=2",
+        "filter_fresh=false"
+      ],
+      "expected": {
+        "status": 0,
+        "request": 0,
+        "track": 0,
+        "since": 0
+      }
+    },
+    {
+      "name": "filter_alarm_does_not_remove_hold",
+      "mutations": [
+        "filter_status=2",
+        "fire=true"
+      ],
+      "expected": {
+        "status": 2,
+        "request": 0,
+        "track": 0,
+        "since": 0
+      }
+    },
+    {
+      "name": "filter_alarm_does_not_change_boost",
+      "mutations": [
+        "filter_status=2",
+        "co2=1000",
+        "pending_target=2",
+        "pending_since=970",
+        "pending_continuous_verified=true"
+      ],
+      "expected": {
+        "status": 1,
+        "request": 2,
+        "track": 0,
+        "since": 0
+      }
+    },
+    {
+      "name": "lease_limits_expiry",
+      "mutations": [
+        "lease_expires=1020",
+        "co2=1000",
+        "pending_target=2",
+        "pending_since=970",
+        "pending_continuous_verified=true"
+      ],
+      "expected": {
+        "status": 1,
+        "request": 2,
+        "track": 0,
+        "since": 0
+      }
+    },
+    {
+      "name": "proposal_overflow",
+      "mutations": [
+        "now=18446744073709551614",
+        "capture=18446744073709551613",
+        "lease_expires=18446744073709551615",
+        "co2=1000",
+        "pending_target=2",
+        "pending_since=18446744073709551500",
+        "pending_continuous_verified=true"
+      ],
+      "expected": {
+        "status": 3,
+        "request": 0,
+        "track": 0,
+        "since": 0
+      }
+    },
+    {
+      "name": "pending_precedes_last_change",
+      "mutations": [
+        "co2=1000",
+        "pending_target=2",
+        "pending_since=899",
+        "pending_continuous_verified=true"
+      ],
+      "expected": {
+        "status": 5,
+        "request": 0,
+        "track": 2,
+        "since": 1000
+      }
+    },
+    {
+      "name": "pending_newer_than_observation",
+      "mutations": [
+        "co2=1000",
+        "pending_target=2",
+        "pending_since=995",
+        "pending_continuous_verified=true"
+      ],
+      "expected": {
+        "status": 5,
+        "request": 0,
+        "track": 2,
+        "since": 1000
+      }
+    },
+    {
+      "name": "demand_reset",
+      "mutations": [
+        "pending_target=2",
+        "pending_since=970",
+        "pending_continuous_verified=true"
+      ],
+      "expected": {
+        "status": 0,
+        "request": 0,
+        "track": 0,
+        "since": 0
+      }
+    }
+  ]
+}
