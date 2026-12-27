@@ -81,7 +81,7 @@ def response(body=BODY,status=b"200 OK",extras=b"",n=None):
     if n is None:n=len(body)
     return b"HTTP/1.1 "+status+b"\r\nContent-Type: application/json\r\nContent-Length: "+str(n).encode()+b"\r\nConnection: close\r\n"+extras+b"\r\n"+body
 
-def run(d,ctx,name,wire,good=False,host=HOST,ca="ca.pem",expect_request=True):
+def run(d,ctx,name,wire,good=False,host=HOST,ca="ca.pem",expect_request=True,op="normal"):
     listener=socket.socket()
     listener.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)
     listener.bind(("127.0.0.1",18443));listener.listen(2);listener.settimeout(4)
@@ -99,6 +99,16 @@ def run(d,ctx,name,wire,good=False,host=HOST,ca="ca.pem",expect_request=True):
                             if not got:break
                             req+=got
                         if req:
+                            if op in ("on","off"):
+                                head,body=req.split(b"\r\n\r\n",1)
+                                sizes=[line.split(b":",1)[1].strip() for line in head.split(b"\r\n")[1:] if line.lower().startswith(b"content-length:")]
+                                require(len(sizes)==1,(name,"missing length"))
+                                size=int(sizes[0]);require(0<size<=64,(name,"length"))
+                                while len(body)<size:
+                                    data=conn.recv(64)
+                                    if not data:break
+                                    body+=data
+                                req=head+b"\r\n\r\n"+body
                             seen.append(req)
                             try:conn.sendall(wire)
                             except (OSError,ssl.SSLError):pass
@@ -112,14 +122,18 @@ def run(d,ctx,name,wire,good=False,host=HOST,ca="ca.pem",expect_request=True):
         finally:listener.close()
     th=threading.Thread(target=thread);th.start()
     keylog=d/"synthetic-keylog.txt"
-    p=subprocess.run([BIN,host,UUID,str(d/ca),str(d/"empty-ca"),"normal"],capture_output=True,timeout=5,env=dict(os.environ,https_proxy="http://127.0.0.1:1",HTTPS_PROXY="http://127.0.0.1:1",SSL_CERT_FILE=str(d/"ca.pem"),SSL_CERT_DIR=str(d/"empty-ca"),SSLKEYLOGFILE=str(keylog)))
+    p=subprocess.run([BIN,host,UUID,str(d/ca),str(d/"empty-ca"),op],capture_output=True,timeout=5,env=dict(os.environ,https_proxy="http://127.0.0.1:1",HTTPS_PROXY="http://127.0.0.1:1",SSL_CERT_FILE=str(d/"ca.pem"),SSL_CERT_DIR=str(d/"empty-ca"),SSLKEYLOGFILE=str(keylog)))
     require(not keylog.exists() or not any(line.strip() and not line.startswith("#") for line in keylog.read_text().splitlines()),(name,"TLS secret logging"))
     th.join(5)
     require(not th.is_alive() and not errors,(name,'fixture server',errors,'alive',th.is_alive()))
-    require(p.returncode==0 and p.stdout.strip()==(b"VERIFIED_FIXTURE" if good else b"DENIED_ZERO_OUTPUT") and not p.stderr,(name,"client status",p.returncode,p.stdout,p.stderr))
+    require(p.returncode==0 and p.stdout.strip()==((b"ACK_ONLY_FIXTURE" if op in ("on","off") else b"VERIFIED_FIXTURE") if good else b"DENIED_ZERO_OUTPUT") and not p.stderr,(name,"client status",p.returncode,p.stdout,p.stderr))
     if expect_request:
-        require(len(seen)==1 and seen[0].split(b"\r\n")[0]==PATH,name)
+        require(len(seen)==1 and seen[0].split(b"\r\n")[0]==(PATH.replace(b"GET ",b"PUT ",1) if op in ("on","off") else PATH),name)
         require(b"\r\nhue-application-key: synthetic-key\r\n" in seen[0].lower(),name)
+        if op in ("on","off"):
+            h,b=seen[0].split(b"\r\n\r\n",1)
+            require(b==b'{"on":{"on":'+(b"true" if op=="on" else b"false")+b"}}",name)
+            require(b"\r\ncontent-type: application/json" in h.lower(),name)
     else:require(not seen,name)
     print("PASS",name)
 
@@ -221,6 +235,15 @@ with tempfile.TemporaryDirectory() as tmp:
     run(d,wrong_san,"valid chain but mismatched SAN with matching CN",response(),ca="chain-root.pem",expect_request=False)
     run(d,valid_chain,"valid chain but unrelated trust anchor",response(),ca="wrong.pem",expect_request=False)
     run(d,expired_chain,"expired leaf",response(),ca="chain-root.pem",expect_request=False)
+    ack=json.dumps({"errors":[],"data":[{"rid":UUID,"rtype":"light"}]}).encode()
+    run(d,ctx,"PUT on exact fixed wire ACK only",response(ack),good=True,op="on")
+    run(d,ctx,"PUT off exact fixed wire ACK only",response(ack),good=True,op="off")
+    run(d,ctx,"PUT wrong CA contains no HTTP",response(ack),op="on",ca="wrong.pem",expect_request=False)
+    run(d,wrong_san,"PUT wrong SAN contains no HTTP",response(ack),op="off",ca="chain-root.pem",expect_request=False)
+    run(d,ctx,"PUT redirect denied no repeat",response(ack,status=b"302 Found",extras=b"Location: https://bridge.fixture.test:18443/forbidden\r\n"),op="on")
+    badacks=[b'{"errors":[{}],"data":[]}',b'{"errors":[],"data":[]}',ack.replace(UUID.encode(),b"00000000-0000-4000-8000-000000000002"),ack.replace(b'"light"',b'"device"'),b'{"errors":[],"errors":[],"data":[]}',ack[:-1]+b',"extra":true}',ack+b" garbage"]
+    for i,invalid in enumerate(badacks):run(d,ctx,f"PUT invalid ACK {i}",response(invalid),op="on")
+    print("12/12 synthetic fixed PUT/ACK cases passed; ACK not state proof")
     require(len(sys.argv)==3,"expected both fixture binaries")
     no_key_cases(d,(valid_chain,missing_inter,wrong_san,expired_chain),str(pathlib.Path(sys.argv[2]).resolve()))
 print("20/20 synthetic direct HTTPS transport cases passed")

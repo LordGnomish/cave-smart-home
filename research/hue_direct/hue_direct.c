@@ -199,7 +199,7 @@ static int ca_ok(const char *file,const char *dir){
 }
 uint8_t cave_hue_direct_init(void){if(initialized)return 1;if(curl_global_init(CURL_GLOBAL_DEFAULT)!=CURLE_OK)return 0;initialized=1;return 1;}
 static uint8_t hue_fixed(
- const uint8_t ip4[4],long port,const char *host,const char *uuid,uint8_t resource,
+ const uint8_t ip4[4],long port,const char *host,const char *uuid,uint8_t resource,uint8_t operation,
  const char *ca_file,const char *ca_dir,const uint8_t *key,size_t key_len,
  uint8_t (*out)[32768],uint64_t *len
 ){
@@ -208,7 +208,11 @@ static uint8_t hue_fixed(
  if(!initialized||!openssl_backend()||!hostname_ok(host)||!uuid_ok(uuid)||!ca_ok(ca_file,ca_dir)||!key||key_len==0||key_len>128)return 0;
  for(size_t i=0;i<key_len;++i)if(key[i]<0x21||key[i]>0x7e)return 0;
  const char *kind=resource==1?"light":resource==2?"device":resource==3?"zigbee_connectivity":NULL;
- if(!kind)return 0;
+ /* Narrow operation: 0=read, 1=off, 2=on. Only light accepts a write. */
+ if(!kind||operation>2||(operation&&resource!=1))return 0;
+#ifndef CAVE_HUE_FIXTURE_TEST
+ if(operation)return 0; /* no production write until the durable command gate is integrated */
+#endif
  char url[420],resolve[300],header[160]={0};
  int n=port==443?snprintf(url,sizeof url,"https://%s/clip/v2/resource/%s/%s",host,kind,uuid):snprintf(url,sizeof url,"https://%s:%ld/clip/v2/resource/%s/%s",host,port,kind,uuid);
  if(n<0||(size_t)n>=sizeof url)return 0;
@@ -226,9 +230,14 @@ static uint8_t hue_fixed(
  hs=curl_slist_append(NULL,header);wipe(header,sizeof header);if(!hs)goto end;
  next=curl_slist_append(hs,"Accept-Encoding: identity");if(!next)goto end;hs=next;
  next=curl_slist_append(hs,"Connection: close");if(!next)goto end;hs=next;
+ if(operation){next=curl_slist_append(hs,"Content-Type: application/json");if(!next)goto end;hs=next;}
  res=curl_slist_append(NULL,resolve);if(!res)goto end;
  #define OPT(a,b) do {if(curl_easy_setopt(h,a,b)!=CURLE_OK)goto end;}while(0)
- OPT(CURLOPT_URL,url);OPT(CURLOPT_HTTPGET,1L);
+ OPT(CURLOPT_URL,url);
+ if(!operation){OPT(CURLOPT_HTTPGET,1L);}else{
+  const char *payload=operation==2?"{\"on\":{\"on\":true}}":"{\"on\":{\"on\":false}}";
+  OPT(CURLOPT_CUSTOMREQUEST,"PUT");OPT(CURLOPT_POSTFIELDS,payload);OPT(CURLOPT_POSTFIELDSIZE,(long)strlen(payload));
+ }
  OPT(CURLOPT_PROTOCOLS_STR,"https");OPT(CURLOPT_SSL_VERIFYPEER,1L);OPT(CURLOPT_SSL_VERIFYHOST,2L);
  OPT(CURLOPT_SSLVERSION,(long)CURL_SSLVERSION_TLSv1_2);
  OPT(CURLOPT_CAINFO,ca_file);OPT(CURLOPT_CAPATH,ca_dir);OPT(CURLOPT_CA_CACHE_TIMEOUT,0L);
@@ -260,12 +269,19 @@ uint8_t cave_hue_http_read(const uint8_t ip4[4],uint8_t prefix,const char *host,
  if(!out||!len)return 0;
  memset(*out,0,32768);*len=0;
  if(!rfc1918_allowed(ip4,prefix))return 0;
- return hue_fixed(ip4,443,host,uuid,resource,ca_file,ca_dir,key,key_len,out,len);
+ return hue_fixed(ip4,443,host,uuid,resource,0,ca_file,ca_dir,key,key_len,out,len);
 }
 #ifdef CAVE_HUE_FIXTURE_TEST
 /* Only this fixture binary may reach loopback, with synthetic CA/key. */
 uint8_t cave_hue_http_fixture(const char *host,const char *uuid,uint8_t resource,const char *ca_file,const char *ca_dir,const uint8_t *key,size_t key_len,uint8_t (*out)[32768],uint64_t *len){
  static const uint8_t ip4[4]={127,0,0,1};
- return hue_fixed(ip4,18443,host,uuid,resource,ca_file,ca_dir,key,key_len,out,len);
+ return hue_fixed(ip4,18443,host,uuid,resource,0,ca_file,ca_dir,key,key_len,out,len);
+}
+uint8_t cave_hue_http_set_light_fixture(const char *host,const char *uuid,uint8_t operation,const char *ca_file,const char *ca_dir,const uint8_t *key,size_t key_len,uint8_t (*out)[32768],uint64_t *len){
+ static const uint8_t ip4[4]={127,0,0,1};
+ if(!out||!len)return 0;
+ memset(*out,0,32768);*len=0;
+ if(operation!=1&&operation!=2)return 0;
+ return hue_fixed(ip4,18443,host,uuid,1,operation,ca_file,ca_dir,key,key_len,out,len);
 }
 #endif
