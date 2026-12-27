@@ -1,0 +1,42 @@
+#![targets("x86_64-linux")]
+use config_admission::{cfg_decode,cfg_bind_manifest,cfg_digest_words,cfg_bound_verdict,CfgVerdict};
+#[repr(C)]
+struct CaveMcpRequest {wire:[u8;1064],digest:[u8;32],len:u64,previous:u64,registry:u64}
+unsafe extern "C" {
+    safe fn cave_cfg_digest_match(buffer:&[u8;1064],len:u64,expected:&[u8;32])->u8;
+    safe fn cave_mcp_next(req:&mut CaveMcpRequest)->u8;
+    safe fn cave_mcp_reply(code:u8,generation:u64,count:u32)->u8;
+}
+fn denied(code:u8)->CfgVerdict {return CfgVerdict {code:code,generation:0,count:0};}
+fn project(buffer:[u8;1064],len:u64,expected:[u8;32],previous:u64,registry:u64)->CfgVerdict {
+    if len<104 || len>1064 || (len-40)%64!=0 {return denied(10);}
+    if buffer[0]!=67 || buffer[1]!=65 || buffer[2]!=86 || buffer[3]!=69 || buffer[4]!=67 || buffer[5]!=70 || buffer[6]!=71 || buffer[7]!=49 {return denied(10);}
+    let n=(buffer[10] as u64)|((buffer[11] as u64)<<8);
+    if n==0 || n>16 || len!=40+n*64 {return denied(10);}
+    if cave_cfg_digest_match(&buffer,len,&expected)!=1 {return denied(11);}
+    let mut i:usize=0;let mut h=[0u8;40];let mut rows=[[0u8;64];16];
+    while i<40 {h[i]=buffer[i];i=i+1;}
+    let mut r:usize=0;
+    while r<16 {
+        let mut j:usize=0;
+        while j<64 {rows[r][j]=buffer[40+r*64+j];j=j+1;}
+        r=r+1;
+    }
+    // Only the synthetic CLI fixture is treated as an assumed manifest/checkpoint. Never authenticate the argument.
+    let d=cfg_decode(h,rows,len,previous,registry,true,true);
+    return cfg_bound_verdict(cfg_bind_manifest(d,cfg_digest_words(expected),true));
+}
+
+#[unconfined]
+fn main()->u8 {
+    // All transport handling stays in the explicit foreign boundary; native Rattle validates the typed immutable request.
+    loop {
+        let mut req=CaveMcpRequest {wire:[0u8;1064],digest:[0u8;32],len:0,previous:0,registry:0};
+        let action=cave_mcp_next(&mut req);
+        if action==0 {return 0;}
+        if action==1 {
+            let v=project(req.wire,req.len,req.digest,req.previous,req.registry);
+            if cave_mcp_reply(v.code,v.generation,v.count)!=1 {return 3;}
+        } else if action!=2 {return 3;}
+    }
+}

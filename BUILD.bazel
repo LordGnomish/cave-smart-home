@@ -223,3 +223,21 @@ rattle_binary(
     tags = ["manual"],
     deps = [":config_admission", "@rattle//library/std"],
 )
+
+# Conditional transport experiment, headers supplied by the research builder from verified system package.
+cc_library(
+    name = "config_mcp_transport",
+    srcs = ["research/config_mcp/transport.c"],
+    linkopts = ["-l:libjansson.so.4"],
+    tags = ["manual"],
+)
+rattle_binary(
+    name = "config_mcp_native",
+    root = "src/config_mcp_native.rt",
+    srcs = ["src/config_mcp_native.rt"],
+    cc_deps = [":config_digest_boundary", ":config_mcp_transport"],
+    axioms = ["config_mcp_native::cave_cfg_digest_match", "config_mcp_native::cave_mcp_next", "config_mcp_native::cave_mcp_reply"],
+    fallback = False,
+    tags = ["manual"],
+    deps = [":config_admission", "@rattle//library/std"],
+)
