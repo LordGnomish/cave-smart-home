@@ -80,3 +80,16 @@ rattle_binary(
     srcs = ["src/zehnder_main.rt"],
     deps = [":zehnder_quality", "@rattle//library/std"],
 )
+
+rattle_library(
+    name = "zehnder_wire",
+    root = "src/zehnder_wire.rt",
+    srcs = ["src/zehnder_wire.rt"],
+    deps = ["@rattle//library/std"],
+)
+
+rattle_test(
+    name = "zehnder_wire_test",
+    size = "small",
+    crate = ":zehnder_wire",
+)
