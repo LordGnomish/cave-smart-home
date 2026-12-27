@@ -1,6 +1,7 @@
 """Real synthetic HTTPS GET -> production raw parser, no physical device."""
-import json,os,pathlib,socket,ssl,subprocess,sys,tempfile,threading,time
+import json,os,pathlib,socket,ssl,subprocess,sys,tempfile,threading,time,hashlib
 BIN=str(pathlib.Path(sys.argv[1]).resolve())
+RUNTIME=len(sys.argv)==3 and sys.argv[2]=='--runtime'
 HOST='bridge.fixture.test'
 ids=['11111111-1111-1111-1111-111111111111','22222222-2222-2222-2222-222222222222','33333333-3333-3333-3333-333333333333']
 kinds=['light','device','zigbee_connectivity']
@@ -52,18 +53,33 @@ def run(d,ctx,name,bodies,expected,expected_requests=3,host=HOST,bad_http=None,d
         finally:listener.close()
     thread=threading.Thread(target=server);thread.start()
     log=d/'synthetic-keylog.txt'
+    if RUNTIME:
+        binding=d/'binding.json'
+        binding.write_text(json.dumps({'ip':'10.2.3.4','prefix':24,'hostname':host,'light_id':ids[0],'device_id':ids[1],'zigbee_id':ids[2]},separators=(',',':')))
+        binding.chmod(0o600)
     started=time.monotonic()
-    try:p=subprocess.run([BIN,host,str(d/'ca.pem'),str(d/'empty-ca'),str(d)],capture_output=True,timeout=8,env=dict(os.environ,SSLKEYLOGFILE=str(log),HTTPS_PROXY='http://127.0.0.1:1'))
+    args=[BIN,str(d)] if RUNTIME else [BIN,host,str(d/'ca.pem'),str(d/'empty-ca'),str(d)]
+    try:p=subprocess.run(args,capture_output=True,timeout=8,env=dict(os.environ,SSLKEYLOGFILE=str(log),HTTPS_PROXY='http://127.0.0.1:1'))
     finally:elapsed=time.monotonic()-started;done.set();thread.join(4)
     if thread.is_alive() or errors or len(requests)!=expected_requests:raise SystemExit(f'{name}: server observations failed: {errors}, {len(requests)}')
     if log.exists() and any(x.strip() and not x.startswith('#') for x in log.read_text().splitlines()):raise SystemExit('TLS logging')
-    if p.returncode!=0 or p.stderr or json.loads(p.stdout)!=expected:raise SystemExit(f'{name}: {p.returncode} {p.stdout!r} {p.stderr!r}')
+    if p.returncode!=0 or p.stderr:raise SystemExit(f'{name}: {p.returncode} {p.stdout!r} {p.stderr!r}')
+    if RUNTIME:
+        packed=int(p.stdout)
+        if packed<0 or packed>>22 or packed&0xc0:raise SystemExit(f'{name}: invalid packed result')
+        actual=dict(valid=bool(packed&1),connected=(packed>>1)&1,on_present=(packed>>2)&1,on=(packed>>3)&1,dimmable=(packed>>4)&1,brightness_present=(packed>>5)&1,brightness_bp=packed>>8)
+    else:actual=json.loads(p.stdout)
+    if actual!=expected:raise SystemExit(f'{name}: {actual!r} != {expected!r}')
     if delay and elapsed>=5.8:raise SystemExit(f'{name}: exceeded total client bound: {elapsed}')
     print('PASS',name)
 def want(on):return dict(valid=True,connected=1,on_present=1,on=int(on),dimmable=1,brightness_present=1,brightness_bp=7331)
 zero=dict(valid=False,connected=0,on_present=0,on=0,dimmable=0,brightness_present=0,brightness_bp=0)
 with tempfile.TemporaryDirectory() as tmp:
     d=pathlib.Path(tmp);ctx=setup(d)
+    if RUNTIME:
+        ca=d/'ca.pem';ca.chmod(0o600);(d/'empty-ca').chmod(0o700)
+        pin=d/'ca.sha256';digest=hashlib.sha256(subprocess.check_output(['openssl','x509','-in',str(ca),'-outform','DER'])).hexdigest()
+        pin.write_text(digest);pin.chmod(0o600)
     key=d/'app.key';key.write_bytes(b'synthetic-key');key.chmod(0o600)
     run(d,ctx,'TLS and parser on',docs(True),want(True))
     run(d,ctx,'TLS and parser off',docs(False),want(False))
@@ -80,4 +96,16 @@ with tempfile.TemporaryDirectory() as tmp:
     run(d,ctx,'missing key denies before HTTP',docs(True),zero,expected_requests=0)
     key.write_bytes(b'bad\nkey');key.chmod(0o600)
     run(d,ctx,'invalid key bytes deny before HTTP',docs(True),zero,expected_requests=0)
-print('10/10 synthetic protected-key HTTPS to wire acquisition chains passed')
+    if RUNTIME:
+        key.write_bytes(b'synthetic-key')
+        pin.write_text('0'*64)
+        run(d,ctx,'CA fingerprint mismatch before HTTP',docs(True),zero,expected_requests=0)
+        pin.write_text(digest)
+        ca.chmod(0o644)
+        run(d,ctx,'unprotected CA file before HTTP',docs(True),zero,expected_requests=0)
+        ca.chmod(0o600)
+        canonical=ca.read_bytes();ca.write_bytes(canonical+canonical)
+        run(d,ctx,'extra trusted CA block before HTTP',docs(True),zero,expected_requests=0)
+        ca.write_bytes(canonical)
+        run(d,ctx,'restored canonical pinned CA',docs(True),want(True))
+print('14/14 pinned-binding runtime read chains passed' if RUNTIME else '10/10 synthetic protected-key HTTPS to wire acquisition chains passed')

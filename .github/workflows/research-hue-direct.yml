@@ -73,3 +73,12 @@ jobs:
           if nm "$RUNNER_TEMP/hue-binding.o" | grep -q cave_hue_binding_test_hook; then exit 1; fi
           cc -std=c11 -O2 -Wall -Wextra -Werror -DCAVE_HUE_BINDING_TEST hue_binding.c test_hue_binding.c $(pkg-config --cflags --libs jansson) -o "$RUNNER_TEMP/hue-binding-test"
           timeout 10 "$RUNNER_TEMP/hue-binding-test"
+
+      - name: Pinned protected runtime read ABI
+        run: |
+          set -euo pipefail
+          cd research/hue_direct
+          cc -std=c11 -O2 -Wall -Wextra -Werror $(pkg-config --cflags openssl) -c hue_runtime_read.c -o "$RUNNER_TEMP/hue-runtime-read.o"
+          if nm "$RUNNER_TEMP/hue-runtime-read.o" | grep -q cave_hue_runtime_fixture_packed; then exit 1; fi
+          cc -std=c11 -O2 -Wall -Wextra -Werror -DCAVE_HUE_FIXTURE_TEST test_hue_runtime_read.c hue_runtime_read.c hue_binding.c hue_acquire.c hue_app_key.c hue_direct.c hue_wire.c $(pkg-config --cflags --libs libcurl openssl jansson) -lm -o "$RUNNER_TEMP/hue-runtime-read-test"
+          timeout 90 python3 test_hue_chain.py "$RUNNER_TEMP/hue-runtime-read-test" --runtime
