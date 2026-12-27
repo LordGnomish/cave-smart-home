@@ -9,7 +9,7 @@ pub fn known_read(fc:u8,address:u16,profile:bool)->bool {
 }
 fn denied(code:u8)->ZehnderWire {return ZehnderWire {code,kind:0,negative:false,magnitude:0};}
 pub fn zehnder_request(fc:u8,address:u16,profile:bool)->ZehnderRequest {
-    if !known_read(fc,address,profile) {return ZehnderRequest {valid:false,frame:[0u8;12]};}
+    if address>26 || !known_read(fc,address,profile) {return ZehnderRequest {valid:false,frame:[0u8;12]};}
     return ZehnderRequest {valid:true,frame:[18,52,0,0,0,6,1,fc,0,address as u8,0,1]};
 }
 pub fn zehnder_admit_read(fc:u8,address:u16,actual_len:u32,frame:[u8;11],profile:bool,fresh:bool)->ZehnderWire {
