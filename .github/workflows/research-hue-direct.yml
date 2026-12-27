@@ -39,3 +39,10 @@ jobs:
           pkg-config --modversion jansson
           cc -std=c11 -O2 -Wall -Wextra -Werror hue_wire.c test_hue_wire.c $(pkg-config --cflags --libs jansson) -lm -o "$RUNNER_TEMP/hue-wire-test"
           "$RUNNER_TEMP/hue-wire-test"
+
+      - name: Synthetic authenticated HTTPS to normalized wire chain
+        run: |
+          set -euo pipefail
+          cd research/hue_direct
+          cc -std=c11 -O2 -Wall -Wextra -Werror $(pkg-config --cflags libcurl jansson) test_hue_chain.c hue_wire.c $(pkg-config --libs libcurl openssl jansson) -lm -o "$RUNNER_TEMP/hue-chain-test"
+          timeout 90 python3 test_hue_chain.py "$RUNNER_TEMP/hue-chain-test"
