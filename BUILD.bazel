@@ -331,3 +331,16 @@ rattle_binary(
     tags = ["manual"],
     deps = [":hue_observation", "@rattle//library/std"],
 )
+
+# Pure synthetic normalized event continuity; no transport or writes.
+rattle_library(
+    name = "hue_event_parity",
+    root = "src/hue_event_parity.rt",
+    srcs = ["src/hue_event_parity.rt"],
+    deps = [":hue_observation", "@rattle//library/std"],
+)
+rattle_test(
+    name = "hue_event_parity_test",
+    size = "small",
+    crate = ":hue_event_parity",
+)

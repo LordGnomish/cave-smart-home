@@ -1,0 +1,1613 @@
+{
+  "schema": 1,
+  "contract": "normalized HueBoundResult synthetic stream envelope; local epoch and sequence, not Hue SSE identity",
+  "view_fields": [
+    "epoch",
+    "online",
+    "needs_snapshot",
+    "high_water",
+    "accepted_stream_seq",
+    "last_observation_seq",
+    "reported_power_class",
+    "brightness_usable",
+    "brightness_basis_points",
+    "expires"
+  ],
+  "cases": [
+    {
+      "name": "no_session_event",
+      "events": [
+        {
+          "op": 3,
+          "epoch": 1,
+          "stream_seq": 11,
+          "now": 1200,
+          "report": {
+            "seq": 23,
+            "power": 2,
+            "expires": 2200
+          }
+        }
+      ],
+      "expected": [
+        0,
+        false,
+        true,
+        0,
+        0,
+        0,
+        0,
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "begin_masks",
+      "events": [
+        {
+          "op": 1,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1100
+        }
+      ],
+      "expected": [
+        1,
+        true,
+        true,
+        0,
+        0,
+        0,
+        0,
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "event_before_snapshot",
+      "events": [
+        {
+          "op": 1,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1100
+        },
+        {
+          "op": 3,
+          "epoch": 1,
+          "stream_seq": 11,
+          "now": 1200,
+          "report": {
+            "seq": 23,
+            "power": 2,
+            "expires": 2200
+          }
+        }
+      ],
+      "expected": [
+        1,
+        true,
+        true,
+        11,
+        0,
+        0,
+        0,
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "snapshot_after_early_event_barrier",
+      "events": [
+        {
+          "op": 1,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1100
+        },
+        {
+          "op": 3,
+          "epoch": 1,
+          "stream_seq": 11,
+          "now": 1200,
+          "report": {
+            "seq": 23,
+            "power": 2,
+            "expires": 2200
+          }
+        },
+        {
+          "op": 2,
+          "epoch": 1,
+          "stream_seq": 11,
+          "now": 1250,
+          "report": {
+            "seq": 24,
+            "expires": 2400
+          }
+        }
+      ],
+      "expected": [
+        1,
+        true,
+        false,
+        11,
+        11,
+        24,
+        1,
+        true,
+        5000,
+        2400
+      ]
+    },
+    {
+      "name": "snapshot_before_high_water_denied",
+      "events": [
+        {
+          "op": 1,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1100
+        },
+        {
+          "op": 3,
+          "epoch": 1,
+          "stream_seq": 11,
+          "now": 1200,
+          "report": {
+            "seq": 23,
+            "power": 2,
+            "expires": 2200
+          }
+        },
+        {
+          "op": 2,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1250
+        }
+      ],
+      "expected": [
+        1,
+        true,
+        true,
+        11,
+        0,
+        0,
+        0,
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "initial_snapshot",
+      "events": [
+        {
+          "op": 1,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1100
+        },
+        {
+          "op": 2,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1100
+        }
+      ],
+      "expected": [
+        1,
+        true,
+        false,
+        10,
+        10,
+        22,
+        1,
+        true,
+        5000,
+        2000
+      ]
+    },
+    {
+      "name": "next_event",
+      "events": [
+        {
+          "op": 1,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1100
+        },
+        {
+          "op": 2,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1100
+        },
+        {
+          "op": 3,
+          "epoch": 1,
+          "stream_seq": 11,
+          "now": 1200,
+          "report": {
+            "seq": 23,
+            "power": 2,
+            "expires": 2200
+          }
+        }
+      ],
+      "expected": [
+        1,
+        true,
+        false,
+        11,
+        11,
+        23,
+        2,
+        true,
+        5000,
+        2200
+      ]
+    },
+    {
+      "name": "exact_duplicate_no_ttl_renewal",
+      "events": [
+        {
+          "op": 1,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1100
+        },
+        {
+          "op": 2,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1100
+        },
+        {
+          "op": 3,
+          "epoch": 1,
+          "stream_seq": 11,
+          "now": 1200,
+          "report": {
+            "seq": 23,
+            "power": 2,
+            "expires": 2200
+          }
+        },
+        {
+          "op": 3,
+          "epoch": 1,
+          "stream_seq": 11,
+          "now": 1300,
+          "report": {
+            "seq": 23,
+            "power": 2,
+            "expires": 2200
+          }
+        }
+      ],
+      "expected": [
+        1,
+        true,
+        false,
+        11,
+        11,
+        23,
+        2,
+        true,
+        5000,
+        2200
+      ]
+    },
+    {
+      "name": "duplicate_changed_expiry_denied",
+      "events": [
+        {
+          "op": 1,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1100
+        },
+        {
+          "op": 2,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1100
+        },
+        {
+          "op": 3,
+          "epoch": 1,
+          "stream_seq": 11,
+          "now": 1200,
+          "report": {
+            "seq": 23,
+            "power": 2,
+            "expires": 2200
+          }
+        },
+        {
+          "op": 3,
+          "epoch": 1,
+          "stream_seq": 11,
+          "now": 1300,
+          "report": {
+            "seq": 23,
+            "power": 2,
+            "expires": 2300
+          }
+        }
+      ],
+      "expected": [
+        1,
+        true,
+        true,
+        11,
+        11,
+        23,
+        0,
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "older_stream_sequence_denied",
+      "events": [
+        {
+          "op": 1,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1100
+        },
+        {
+          "op": 2,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1100
+        },
+        {
+          "op": 3,
+          "epoch": 1,
+          "stream_seq": 11,
+          "now": 1200,
+          "report": {
+            "seq": 23,
+            "power": 2,
+            "expires": 2200
+          }
+        },
+        {
+          "op": 3,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1300
+        }
+      ],
+      "expected": [
+        1,
+        true,
+        true,
+        11,
+        11,
+        23,
+        0,
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "gap_denied",
+      "events": [
+        {
+          "op": 1,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1100
+        },
+        {
+          "op": 2,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1100
+        },
+        {
+          "op": 3,
+          "epoch": 1,
+          "stream_seq": 12,
+          "now": 1200,
+          "report": {
+            "seq": 24,
+            "expires": 2400
+          }
+        }
+      ],
+      "expected": [
+        1,
+        true,
+        true,
+        12,
+        10,
+        22,
+        0,
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "missing_stream_sequence_denied",
+      "events": [
+        {
+          "op": 1,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1100
+        },
+        {
+          "op": 2,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1100
+        },
+        {
+          "op": 3,
+          "epoch": 1,
+          "stream_seq": 0,
+          "now": 1200
+        }
+      ],
+      "expected": [
+        1,
+        true,
+        true,
+        10,
+        10,
+        22,
+        0,
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "gap_does_not_heal_with_event",
+      "events": [
+        {
+          "op": 1,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1100
+        },
+        {
+          "op": 2,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1100
+        },
+        {
+          "op": 3,
+          "epoch": 1,
+          "stream_seq": 12,
+          "now": 1200
+        },
+        {
+          "op": 3,
+          "epoch": 1,
+          "stream_seq": 13,
+          "now": 1300,
+          "report": {
+            "seq": 24,
+            "expires": 2400
+          }
+        }
+      ],
+      "expected": [
+        1,
+        true,
+        true,
+        13,
+        10,
+        22,
+        0,
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "gap_fresh_barrier_resnapshot",
+      "events": [
+        {
+          "op": 1,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1100
+        },
+        {
+          "op": 2,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1100
+        },
+        {
+          "op": 3,
+          "epoch": 1,
+          "stream_seq": 12,
+          "now": 1200
+        },
+        {
+          "op": 2,
+          "epoch": 1,
+          "stream_seq": 12,
+          "now": 1250,
+          "report": {
+            "seq": 24,
+            "expires": 2400
+          }
+        }
+      ],
+      "expected": [
+        1,
+        true,
+        false,
+        12,
+        12,
+        24,
+        1,
+        true,
+        5000,
+        2400
+      ]
+    },
+    {
+      "name": "disconnect_masks",
+      "events": [
+        {
+          "op": 1,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1100
+        },
+        {
+          "op": 2,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1100
+        },
+        {
+          "op": 5,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1250
+        }
+      ],
+      "expected": [
+        1,
+        false,
+        true,
+        10,
+        10,
+        22,
+        0,
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "same_epoch_reconnect_denied",
+      "events": [
+        {
+          "op": 1,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1100
+        },
+        {
+          "op": 2,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1100
+        },
+        {
+          "op": 5,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1250
+        },
+        {
+          "op": 1,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1300
+        }
+      ],
+      "expected": [
+        1,
+        false,
+        true,
+        10,
+        10,
+        22,
+        0,
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "new_epoch_requires_snapshot",
+      "events": [
+        {
+          "op": 1,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1100
+        },
+        {
+          "op": 2,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1100
+        },
+        {
+          "op": 5,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1250
+        },
+        {
+          "op": 1,
+          "epoch": 2,
+          "stream_seq": 10,
+          "now": 1300
+        }
+      ],
+      "expected": [
+        2,
+        true,
+        true,
+        0,
+        0,
+        22,
+        0,
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "old_epoch_event_ignored",
+      "events": [
+        {
+          "op": 1,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1100
+        },
+        {
+          "op": 2,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1100
+        },
+        {
+          "op": 5,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1250
+        },
+        {
+          "op": 1,
+          "epoch": 2,
+          "stream_seq": 10,
+          "now": 1300
+        },
+        {
+          "op": 3,
+          "epoch": 1,
+          "stream_seq": 11,
+          "now": 1320,
+          "report": {
+            "seq": 23,
+            "expires": 2400
+          }
+        }
+      ],
+      "expected": [
+        2,
+        true,
+        true,
+        0,
+        0,
+        22,
+        0,
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "reconnect_resnapshot",
+      "events": [
+        {
+          "op": 1,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1100
+        },
+        {
+          "op": 2,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1100
+        },
+        {
+          "op": 5,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1250
+        },
+        {
+          "op": 1,
+          "epoch": 2,
+          "stream_seq": 10,
+          "now": 1300
+        },
+        {
+          "op": 2,
+          "epoch": 2,
+          "stream_seq": 1,
+          "now": 1350,
+          "report": {
+            "seq": 24,
+            "expires": 2400
+          }
+        }
+      ],
+      "expected": [
+        2,
+        true,
+        false,
+        1,
+        1,
+        24,
+        1,
+        true,
+        5000,
+        2400
+      ]
+    },
+    {
+      "name": "old_epoch_does_not_change_fresh",
+      "events": [
+        {
+          "op": 1,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1100
+        },
+        {
+          "op": 2,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1100
+        },
+        {
+          "op": 5,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1250
+        },
+        {
+          "op": 1,
+          "epoch": 2,
+          "stream_seq": 10,
+          "now": 1300
+        },
+        {
+          "op": 2,
+          "epoch": 2,
+          "stream_seq": 1,
+          "now": 1350,
+          "report": {
+            "seq": 24,
+            "expires": 2400
+          }
+        },
+        {
+          "op": 3,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1400,
+          "report": {
+            "seq": 25,
+            "power": 2,
+            "expires": 2500
+          }
+        }
+      ],
+      "expected": [
+        2,
+        true,
+        false,
+        1,
+        1,
+        24,
+        1,
+        true,
+        5000,
+        2400
+      ]
+    },
+    {
+      "name": "future_epoch_without_begin_denied",
+      "events": [
+        {
+          "op": 1,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1100
+        },
+        {
+          "op": 2,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1100
+        },
+        {
+          "op": 3,
+          "epoch": 2,
+          "stream_seq": 10,
+          "now": 1200
+        }
+      ],
+      "expected": [
+        1,
+        true,
+        true,
+        10,
+        10,
+        22,
+        0,
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "snapshot_without_barrier_denied",
+      "events": [
+        {
+          "op": 1,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1100
+        },
+        {
+          "op": 2,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1100,
+          "barrier": false
+        }
+      ],
+      "expected": [
+        1,
+        true,
+        true,
+        10,
+        0,
+        0,
+        0,
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "old_global_observation_after_reconnect_denied",
+      "events": [
+        {
+          "op": 1,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1100
+        },
+        {
+          "op": 2,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1100
+        },
+        {
+          "op": 5,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1250
+        },
+        {
+          "op": 1,
+          "epoch": 2,
+          "stream_seq": 10,
+          "now": 1300
+        },
+        {
+          "op": 2,
+          "epoch": 2,
+          "stream_seq": 1,
+          "now": 1350,
+          "report": {
+            "seq": 22,
+            "expires": 2400
+          }
+        }
+      ],
+      "expected": [
+        2,
+        true,
+        true,
+        1,
+        0,
+        22,
+        0,
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "backwards_clock_denied",
+      "events": [
+        {
+          "op": 1,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1100
+        },
+        {
+          "op": 2,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1100
+        },
+        {
+          "op": 4,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1099
+        }
+      ],
+      "expected": [
+        1,
+        true,
+        true,
+        10,
+        10,
+        22,
+        0,
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "ttl_before_boundary",
+      "events": [
+        {
+          "op": 1,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1100
+        },
+        {
+          "op": 2,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1100
+        },
+        {
+          "op": 4,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1999
+        }
+      ],
+      "expected": [
+        1,
+        true,
+        false,
+        10,
+        10,
+        22,
+        1,
+        true,
+        5000,
+        2000
+      ]
+    },
+    {
+      "name": "ttl_equal_boundary_masks",
+      "events": [
+        {
+          "op": 1,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1100
+        },
+        {
+          "op": 2,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1100
+        },
+        {
+          "op": 4,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 2000
+        }
+      ],
+      "expected": [
+        1,
+        true,
+        true,
+        10,
+        10,
+        22,
+        0,
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "stale_duplicate_cannot_revive",
+      "events": [
+        {
+          "op": 1,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1100
+        },
+        {
+          "op": 2,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1100
+        },
+        {
+          "op": 3,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 2000
+        }
+      ],
+      "expected": [
+        1,
+        true,
+        true,
+        10,
+        10,
+        22,
+        0,
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "expired_event_at_arrival",
+      "events": [
+        {
+          "op": 1,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1100
+        },
+        {
+          "op": 2,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1100
+        },
+        {
+          "op": 3,
+          "epoch": 1,
+          "stream_seq": 11,
+          "now": 1200,
+          "report": {
+            "seq": 23,
+            "expires": 1200
+          }
+        }
+      ],
+      "expected": [
+        1,
+        true,
+        true,
+        11,
+        10,
+        22,
+        0,
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "wrong_resource_denied",
+      "events": [
+        {
+          "op": 1,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1100
+        },
+        {
+          "op": 2,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1100
+        },
+        {
+          "op": 3,
+          "epoch": 1,
+          "stream_seq": 11,
+          "now": 1100,
+          "report": {
+            "seq": 23,
+            "light": 99
+          }
+        }
+      ],
+      "expected": [
+        1,
+        true,
+        true,
+        11,
+        10,
+        22,
+        0,
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "normalized_denial_denied",
+      "events": [
+        {
+          "op": 1,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1100
+        },
+        {
+          "op": 2,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1100
+        },
+        {
+          "op": 3,
+          "epoch": 1,
+          "stream_seq": 11,
+          "now": 1100,
+          "report": {
+            "seq": 23,
+            "code": 3
+          }
+        }
+      ],
+      "expected": [
+        1,
+        true,
+        true,
+        11,
+        10,
+        22,
+        0,
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "new_stream_old_observation_denied",
+      "events": [
+        {
+          "op": 1,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1100
+        },
+        {
+          "op": 2,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1100
+        },
+        {
+          "op": 3,
+          "epoch": 1,
+          "stream_seq": 11,
+          "now": 1100,
+          "report": {
+            "seq": 22
+          }
+        }
+      ],
+      "expected": [
+        1,
+        true,
+        true,
+        11,
+        10,
+        22,
+        0,
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "clock_scope_binding_denied",
+      "events": [
+        {
+          "op": 1,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1100
+        },
+        {
+          "op": 2,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1100
+        },
+        {
+          "op": 3,
+          "epoch": 1,
+          "stream_seq": 11,
+          "now": 1100,
+          "scope": 9,
+          "report": {
+            "seq": 23
+          }
+        }
+      ],
+      "expected": [
+        1,
+        true,
+        true,
+        10,
+        10,
+        22,
+        0,
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "unverified_stream_denied",
+      "events": [
+        {
+          "op": 1,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1100
+        },
+        {
+          "op": 2,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1100
+        },
+        {
+          "op": 3,
+          "epoch": 1,
+          "stream_seq": 11,
+          "now": 1100,
+          "verified": false,
+          "report": {
+            "seq": 23
+          }
+        }
+      ],
+      "expected": [
+        1,
+        true,
+        true,
+        10,
+        10,
+        22,
+        0,
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "power_off_retained_zero_event",
+      "events": [
+        {
+          "op": 1,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1100
+        },
+        {
+          "op": 2,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1100
+        },
+        {
+          "op": 3,
+          "epoch": 1,
+          "stream_seq": 11,
+          "now": 1100,
+          "report": {
+            "seq": 23,
+            "power": 1,
+            "level": 0
+          }
+        }
+      ],
+      "expected": [
+        1,
+        true,
+        false,
+        11,
+        11,
+        23,
+        1,
+        true,
+        0,
+        2000
+      ]
+    },
+    {
+      "name": "missing_level_not_inferred",
+      "events": [
+        {
+          "op": 1,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1100
+        },
+        {
+          "op": 2,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1100
+        },
+        {
+          "op": 3,
+          "epoch": 1,
+          "stream_seq": 11,
+          "now": 1100,
+          "report": {
+            "seq": 23,
+            "power": 2,
+            "level_known": false,
+            "level": 0
+          }
+        }
+      ],
+      "expected": [
+        1,
+        true,
+        false,
+        11,
+        11,
+        23,
+        2,
+        false,
+        0,
+        2000
+      ]
+    },
+    {
+      "name": "unknown_power_denied",
+      "events": [
+        {
+          "op": 1,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1100
+        },
+        {
+          "op": 2,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1100
+        },
+        {
+          "op": 3,
+          "epoch": 1,
+          "stream_seq": 11,
+          "now": 1100,
+          "report": {
+            "seq": 23,
+            "power": 0
+          }
+        }
+      ],
+      "expected": [
+        1,
+        true,
+        true,
+        11,
+        10,
+        22,
+        0,
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "unknown_level_nonzero_denied",
+      "events": [
+        {
+          "op": 1,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1100
+        },
+        {
+          "op": 2,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1100
+        },
+        {
+          "op": 3,
+          "epoch": 1,
+          "stream_seq": 11,
+          "now": 1100,
+          "report": {
+            "seq": 23,
+            "level_known": false,
+            "level": 1
+          }
+        }
+      ],
+      "expected": [
+        1,
+        true,
+        true,
+        11,
+        10,
+        22,
+        0,
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "restart_then_old_snapshot_denied",
+      "events": [
+        {
+          "op": 1,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1100
+        },
+        {
+          "op": 2,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1100
+        },
+        {
+          "op": 1,
+          "epoch": 2,
+          "stream_seq": 10,
+          "now": 1300
+        },
+        {
+          "op": 2,
+          "epoch": 1,
+          "stream_seq": 11,
+          "now": 1320,
+          "report": {
+            "seq": 23,
+            "expires": 2400
+          }
+        }
+      ],
+      "expected": [
+        2,
+        true,
+        true,
+        0,
+        0,
+        22,
+        0,
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "max_stream_anchor_duplicate_safe",
+      "events": [
+        {
+          "op": 1,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1100
+        },
+        {
+          "op": 2,
+          "epoch": 1,
+          "stream_seq": 18446744073709551615,
+          "now": 1100
+        },
+        {
+          "op": 3,
+          "epoch": 1,
+          "stream_seq": 18446744073709551615,
+          "now": 1200
+        }
+      ],
+      "expected": [
+        1,
+        true,
+        false,
+        18446744073709551615,
+        18446744073709551615,
+        22,
+        1,
+        true,
+        5000,
+        2000
+      ]
+    },
+    {
+      "name": "max_stream_anchor_old_event_denied",
+      "events": [
+        {
+          "op": 1,
+          "epoch": 1,
+          "stream_seq": 10,
+          "now": 1100
+        },
+        {
+          "op": 2,
+          "epoch": 1,
+          "stream_seq": 18446744073709551615,
+          "now": 1100
+        },
+        {
+          "op": 3,
+          "epoch": 1,
+          "stream_seq": 18446744073709551614,
+          "now": 1200
+        }
+      ],
+      "expected": [
+        1,
+        true,
+        true,
+        18446744073709551615,
+        18446744073709551615,
+        22,
+        0,
+        false,
+        0,
+        0
+      ]
+    }
+  ]
+}

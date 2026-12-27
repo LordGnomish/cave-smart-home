@@ -1,0 +1,435 @@
+#![targets("x86_64-linux")]
+use hue_observation::HueBoundResult;
+
+// Consume the existing normalized HueBoundResult; no transport, real SSE
+// counter assumptions, new decoder, credentials or device writes.
+#[derive(Copy, Clone)]
+pub struct Event {pub op:u8,pub epoch:u64,pub stream_seq:u64,pub now:u64,pub report:HueBoundResult,pub barrier:bool,pub verified:bool,pub clock:u64,pub scope:u64}
+#[derive(Copy, Clone)]
+pub struct State {pub epoch:u64,pub online:bool,pub ready:bool,pub high_water:u64,pub accepted:u64,pub last_obs:u64,pub last_now:u64,pub report:HueBoundResult}
+#[derive(Copy, Clone)]
+pub struct View {pub epoch:u64,pub online:bool,pub needs_snapshot:bool,pub high_water:u64,pub accepted:u64,pub last_obs:u64,pub power:u8,pub level_known:bool,pub level:u16,pub expires:u64}
+fn same(a:HueBoundResult,b:HueBoundResult)->bool {
+ return a.code==b.code&&a.bridge==b.bridge&&a.light==b.light&&a.binding==b.binding&&a.profile==b.profile&&a.seq==b.seq&&a.expires==b.expires&&a.power==b.power&&a.level_known==b.level_known&&a.level==b.level;
+}
+fn valid(r:HueBoundResult,now:u64,last_obs:u64)->bool {
+ return r.code==1&&r.bridge==42&&r.light==7&&r.binding==3&&r.profile==1&&r.seq>last_obs&&r.expires>now&&(r.power==1||r.power==2)&&((r.level_known&&r.level<=10000)||(!r.level_known&&r.level==0));
+}
+pub fn empty()->State {
+ return State {epoch:0,online:false,ready:false,high_water:0,accepted:0,last_obs:0,last_now:0,report:HueBoundResult {code:0,bridge:0,light:0,binding:0,profile:0,seq:0,expires:0,power:0,level_known:false,level:0}};
+}
+pub fn step(prior:State,e:Event)->State {
+ let mut s=prior;
+ if e.clock!=10||e.scope!=8||!e.verified||e.now<s.last_now {s.ready=false;return s;}
+ s.last_now=e.now;
+ s.ready=s.ready&&e.now<s.report.expires;
+ if e.op==4{return s;}
+ if e.op==1 {
+   if e.epoch<=s.epoch{s.ready=false;return s;}
+   s.epoch=e.epoch;
+   s.online=true;
+   s.ready=false;
+   s.high_water=0;
+   s.accepted=0;
+   return s;
+ }
+ if e.epoch<s.epoch{return s;}
+ if e.epoch!=s.epoch||!s.online{s.ready=false;return s;}
+ if e.op==5{s.online=false;s.ready=false;return s;}
+ if (e.op!=2&&e.op!=3)||e.stream_seq==0{s.ready=false;return s;}
+ let old_high=s.high_water;
+ if e.stream_seq>s.high_water{s.high_water=e.stream_seq;}
+ if e.op==2 {
+   if !e.barrier||e.stream_seq<old_high||!valid(e.report,e.now,s.last_obs){s.ready=false;return s;}
+ } else {
+   if !s.ready{return s;}
+   if e.stream_seq==s.accepted {
+      if !same(e.report,s.report){s.ready=false;}
+      return s;
+   }
+   let Some(next)=s.accepted.checked_add(1) else {s.ready=false;return s;};
+   if e.stream_seq!=next||!valid(e.report,e.now,s.last_obs){s.ready=false;return s;}
+ }
+ s.ready=true;
+ s.accepted=e.stream_seq;
+ s.last_obs=e.report.seq;
+ s.report=e.report;
+ return s;
+}
+pub fn view(s:State)->View {
+ return View {epoch:s.epoch,online:s.online,needs_snapshot:!s.ready,high_water:s.high_water,accepted:s.accepted,last_obs:s.last_obs,power:if s.ready{s.report.power}else{0u8},level_known:s.ready&&s.report.level_known,level:if s.ready{s.report.level}else{0u16},expires:if s.ready{s.report.expires}else{0u64}};
+}
+fn verify(v:View,expected:View) {
+ assert!(v.epoch==expected.epoch&&v.online==expected.online&&v.needs_snapshot==expected.needs_snapshot&&v.high_water==expected.high_water&&v.accepted==expected.accepted&&v.last_obs==expected.last_obs&&v.power==expected.power&&v.level_known==expected.level_known&&v.level==expected.level&&v.expires==expected.expires);
+}
+
+// Independent 40-vector manifest SHA256 e8952caa848d88bf179f501e6ea73a18f08e23bb2b4cf01b73a33493870af12a
+#[test]
+fn no_session_event() {
+ let mut s=empty();
+ s=step(s,Event {epoch:1,stream_seq:11,now:1200,barrier:true,verified:true,clock:10,scope:8,op:3,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:23,expires:2200,power:2,level_known:true,level:5000}});
+ verify(view(s),View {epoch:0,online:false,needs_snapshot:true,high_water:0,accepted:0,last_obs:0,power:0,level_known:false,level:0,expires:0});
+}
+
+#[test]
+fn begin_masks() {
+ let mut s=empty();
+ s=step(s,Event {epoch:1,stream_seq:10,now:1100,barrier:true,verified:true,clock:10,scope:8,op:1,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ verify(view(s),View {epoch:1,online:true,needs_snapshot:true,high_water:0,accepted:0,last_obs:0,power:0,level_known:false,level:0,expires:0});
+}
+
+#[test]
+fn event_before_snapshot() {
+ let mut s=empty();
+ s=step(s,Event {epoch:1,stream_seq:10,now:1100,barrier:true,verified:true,clock:10,scope:8,op:1,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:11,now:1200,barrier:true,verified:true,clock:10,scope:8,op:3,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:23,expires:2200,power:2,level_known:true,level:5000}});
+ verify(view(s),View {epoch:1,online:true,needs_snapshot:true,high_water:11,accepted:0,last_obs:0,power:0,level_known:false,level:0,expires:0});
+}
+
+#[test]
+fn snapshot_after_early_event_barrier() {
+ let mut s=empty();
+ s=step(s,Event {epoch:1,stream_seq:10,now:1100,barrier:true,verified:true,clock:10,scope:8,op:1,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:11,now:1200,barrier:true,verified:true,clock:10,scope:8,op:3,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:23,expires:2200,power:2,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:11,now:1250,barrier:true,verified:true,clock:10,scope:8,op:2,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:24,expires:2400,power:1,level_known:true,level:5000}});
+ verify(view(s),View {epoch:1,online:true,needs_snapshot:false,high_water:11,accepted:11,last_obs:24,power:1,level_known:true,level:5000,expires:2400});
+}
+
+#[test]
+fn snapshot_before_high_water_denied() {
+ let mut s=empty();
+ s=step(s,Event {epoch:1,stream_seq:10,now:1100,barrier:true,verified:true,clock:10,scope:8,op:1,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:11,now:1200,barrier:true,verified:true,clock:10,scope:8,op:3,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:23,expires:2200,power:2,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:10,now:1250,barrier:true,verified:true,clock:10,scope:8,op:2,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ verify(view(s),View {epoch:1,online:true,needs_snapshot:true,high_water:11,accepted:0,last_obs:0,power:0,level_known:false,level:0,expires:0});
+}
+
+#[test]
+fn initial_snapshot() {
+ let mut s=empty();
+ s=step(s,Event {epoch:1,stream_seq:10,now:1100,barrier:true,verified:true,clock:10,scope:8,op:1,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:10,now:1100,barrier:true,verified:true,clock:10,scope:8,op:2,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ verify(view(s),View {epoch:1,online:true,needs_snapshot:false,high_water:10,accepted:10,last_obs:22,power:1,level_known:true,level:5000,expires:2000});
+}
+
+#[test]
+fn next_event() {
+ let mut s=empty();
+ s=step(s,Event {epoch:1,stream_seq:10,now:1100,barrier:true,verified:true,clock:10,scope:8,op:1,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:10,now:1100,barrier:true,verified:true,clock:10,scope:8,op:2,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:11,now:1200,barrier:true,verified:true,clock:10,scope:8,op:3,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:23,expires:2200,power:2,level_known:true,level:5000}});
+ verify(view(s),View {epoch:1,online:true,needs_snapshot:false,high_water:11,accepted:11,last_obs:23,power:2,level_known:true,level:5000,expires:2200});
+}
+
+#[test]
+fn exact_duplicate_no_ttl_renewal() {
+ let mut s=empty();
+ s=step(s,Event {epoch:1,stream_seq:10,now:1100,barrier:true,verified:true,clock:10,scope:8,op:1,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:10,now:1100,barrier:true,verified:true,clock:10,scope:8,op:2,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:11,now:1200,barrier:true,verified:true,clock:10,scope:8,op:3,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:23,expires:2200,power:2,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:11,now:1300,barrier:true,verified:true,clock:10,scope:8,op:3,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:23,expires:2200,power:2,level_known:true,level:5000}});
+ verify(view(s),View {epoch:1,online:true,needs_snapshot:false,high_water:11,accepted:11,last_obs:23,power:2,level_known:true,level:5000,expires:2200});
+}
+
+#[test]
+fn duplicate_changed_expiry_denied() {
+ let mut s=empty();
+ s=step(s,Event {epoch:1,stream_seq:10,now:1100,barrier:true,verified:true,clock:10,scope:8,op:1,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:10,now:1100,barrier:true,verified:true,clock:10,scope:8,op:2,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:11,now:1200,barrier:true,verified:true,clock:10,scope:8,op:3,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:23,expires:2200,power:2,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:11,now:1300,barrier:true,verified:true,clock:10,scope:8,op:3,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:23,expires:2300,power:2,level_known:true,level:5000}});
+ verify(view(s),View {epoch:1,online:true,needs_snapshot:true,high_water:11,accepted:11,last_obs:23,power:0,level_known:false,level:0,expires:0});
+}
+
+#[test]
+fn older_stream_sequence_denied() {
+ let mut s=empty();
+ s=step(s,Event {epoch:1,stream_seq:10,now:1100,barrier:true,verified:true,clock:10,scope:8,op:1,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:10,now:1100,barrier:true,verified:true,clock:10,scope:8,op:2,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:11,now:1200,barrier:true,verified:true,clock:10,scope:8,op:3,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:23,expires:2200,power:2,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:10,now:1300,barrier:true,verified:true,clock:10,scope:8,op:3,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ verify(view(s),View {epoch:1,online:true,needs_snapshot:true,high_water:11,accepted:11,last_obs:23,power:0,level_known:false,level:0,expires:0});
+}
+
+#[test]
+fn gap_denied() {
+ let mut s=empty();
+ s=step(s,Event {epoch:1,stream_seq:10,now:1100,barrier:true,verified:true,clock:10,scope:8,op:1,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:10,now:1100,barrier:true,verified:true,clock:10,scope:8,op:2,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:12,now:1200,barrier:true,verified:true,clock:10,scope:8,op:3,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:24,expires:2400,power:1,level_known:true,level:5000}});
+ verify(view(s),View {epoch:1,online:true,needs_snapshot:true,high_water:12,accepted:10,last_obs:22,power:0,level_known:false,level:0,expires:0});
+}
+
+#[test]
+fn missing_stream_sequence_denied() {
+ let mut s=empty();
+ s=step(s,Event {epoch:1,stream_seq:10,now:1100,barrier:true,verified:true,clock:10,scope:8,op:1,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:10,now:1100,barrier:true,verified:true,clock:10,scope:8,op:2,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:0,now:1200,barrier:true,verified:true,clock:10,scope:8,op:3,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ verify(view(s),View {epoch:1,online:true,needs_snapshot:true,high_water:10,accepted:10,last_obs:22,power:0,level_known:false,level:0,expires:0});
+}
+
+#[test]
+fn gap_does_not_heal_with_event() {
+ let mut s=empty();
+ s=step(s,Event {epoch:1,stream_seq:10,now:1100,barrier:true,verified:true,clock:10,scope:8,op:1,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:10,now:1100,barrier:true,verified:true,clock:10,scope:8,op:2,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:12,now:1200,barrier:true,verified:true,clock:10,scope:8,op:3,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:13,now:1300,barrier:true,verified:true,clock:10,scope:8,op:3,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:24,expires:2400,power:1,level_known:true,level:5000}});
+ verify(view(s),View {epoch:1,online:true,needs_snapshot:true,high_water:13,accepted:10,last_obs:22,power:0,level_known:false,level:0,expires:0});
+}
+
+#[test]
+fn gap_fresh_barrier_resnapshot() {
+ let mut s=empty();
+ s=step(s,Event {epoch:1,stream_seq:10,now:1100,barrier:true,verified:true,clock:10,scope:8,op:1,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:10,now:1100,barrier:true,verified:true,clock:10,scope:8,op:2,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:12,now:1200,barrier:true,verified:true,clock:10,scope:8,op:3,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:12,now:1250,barrier:true,verified:true,clock:10,scope:8,op:2,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:24,expires:2400,power:1,level_known:true,level:5000}});
+ verify(view(s),View {epoch:1,online:true,needs_snapshot:false,high_water:12,accepted:12,last_obs:24,power:1,level_known:true,level:5000,expires:2400});
+}
+
+#[test]
+fn disconnect_masks() {
+ let mut s=empty();
+ s=step(s,Event {epoch:1,stream_seq:10,now:1100,barrier:true,verified:true,clock:10,scope:8,op:1,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:10,now:1100,barrier:true,verified:true,clock:10,scope:8,op:2,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:10,now:1250,barrier:true,verified:true,clock:10,scope:8,op:5,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ verify(view(s),View {epoch:1,online:false,needs_snapshot:true,high_water:10,accepted:10,last_obs:22,power:0,level_known:false,level:0,expires:0});
+}
+
+#[test]
+fn same_epoch_reconnect_denied() {
+ let mut s=empty();
+ s=step(s,Event {epoch:1,stream_seq:10,now:1100,barrier:true,verified:true,clock:10,scope:8,op:1,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:10,now:1100,barrier:true,verified:true,clock:10,scope:8,op:2,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:10,now:1250,barrier:true,verified:true,clock:10,scope:8,op:5,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:10,now:1300,barrier:true,verified:true,clock:10,scope:8,op:1,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ verify(view(s),View {epoch:1,online:false,needs_snapshot:true,high_water:10,accepted:10,last_obs:22,power:0,level_known:false,level:0,expires:0});
+}
+
+#[test]
+fn new_epoch_requires_snapshot() {
+ let mut s=empty();
+ s=step(s,Event {epoch:1,stream_seq:10,now:1100,barrier:true,verified:true,clock:10,scope:8,op:1,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:10,now:1100,barrier:true,verified:true,clock:10,scope:8,op:2,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:10,now:1250,barrier:true,verified:true,clock:10,scope:8,op:5,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:2,stream_seq:10,now:1300,barrier:true,verified:true,clock:10,scope:8,op:1,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ verify(view(s),View {epoch:2,online:true,needs_snapshot:true,high_water:0,accepted:0,last_obs:22,power:0,level_known:false,level:0,expires:0});
+}
+
+#[test]
+fn old_epoch_event_ignored() {
+ let mut s=empty();
+ s=step(s,Event {epoch:1,stream_seq:10,now:1100,barrier:true,verified:true,clock:10,scope:8,op:1,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:10,now:1100,barrier:true,verified:true,clock:10,scope:8,op:2,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:10,now:1250,barrier:true,verified:true,clock:10,scope:8,op:5,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:2,stream_seq:10,now:1300,barrier:true,verified:true,clock:10,scope:8,op:1,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:11,now:1320,barrier:true,verified:true,clock:10,scope:8,op:3,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:23,expires:2400,power:1,level_known:true,level:5000}});
+ verify(view(s),View {epoch:2,online:true,needs_snapshot:true,high_water:0,accepted:0,last_obs:22,power:0,level_known:false,level:0,expires:0});
+}
+
+#[test]
+fn reconnect_resnapshot() {
+ let mut s=empty();
+ s=step(s,Event {epoch:1,stream_seq:10,now:1100,barrier:true,verified:true,clock:10,scope:8,op:1,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:10,now:1100,barrier:true,verified:true,clock:10,scope:8,op:2,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:10,now:1250,barrier:true,verified:true,clock:10,scope:8,op:5,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:2,stream_seq:10,now:1300,barrier:true,verified:true,clock:10,scope:8,op:1,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:2,stream_seq:1,now:1350,barrier:true,verified:true,clock:10,scope:8,op:2,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:24,expires:2400,power:1,level_known:true,level:5000}});
+ verify(view(s),View {epoch:2,online:true,needs_snapshot:false,high_water:1,accepted:1,last_obs:24,power:1,level_known:true,level:5000,expires:2400});
+}
+
+#[test]
+fn old_epoch_does_not_change_fresh() {
+ let mut s=empty();
+ s=step(s,Event {epoch:1,stream_seq:10,now:1100,barrier:true,verified:true,clock:10,scope:8,op:1,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:10,now:1100,barrier:true,verified:true,clock:10,scope:8,op:2,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:10,now:1250,barrier:true,verified:true,clock:10,scope:8,op:5,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:2,stream_seq:10,now:1300,barrier:true,verified:true,clock:10,scope:8,op:1,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:2,stream_seq:1,now:1350,barrier:true,verified:true,clock:10,scope:8,op:2,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:24,expires:2400,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:10,now:1400,barrier:true,verified:true,clock:10,scope:8,op:3,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:25,expires:2500,power:2,level_known:true,level:5000}});
+ verify(view(s),View {epoch:2,online:true,needs_snapshot:false,high_water:1,accepted:1,last_obs:24,power:1,level_known:true,level:5000,expires:2400});
+}
+
+#[test]
+fn future_epoch_without_begin_denied() {
+ let mut s=empty();
+ s=step(s,Event {epoch:1,stream_seq:10,now:1100,barrier:true,verified:true,clock:10,scope:8,op:1,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:10,now:1100,barrier:true,verified:true,clock:10,scope:8,op:2,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:2,stream_seq:10,now:1200,barrier:true,verified:true,clock:10,scope:8,op:3,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ verify(view(s),View {epoch:1,online:true,needs_snapshot:true,high_water:10,accepted:10,last_obs:22,power:0,level_known:false,level:0,expires:0});
+}
+
+#[test]
+fn snapshot_without_barrier_denied() {
+ let mut s=empty();
+ s=step(s,Event {epoch:1,stream_seq:10,now:1100,barrier:true,verified:true,clock:10,scope:8,op:1,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:10,now:1100,barrier:false,verified:true,clock:10,scope:8,op:2,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ verify(view(s),View {epoch:1,online:true,needs_snapshot:true,high_water:10,accepted:0,last_obs:0,power:0,level_known:false,level:0,expires:0});
+}
+
+#[test]
+fn old_global_observation_after_reconnect_denied() {
+ let mut s=empty();
+ s=step(s,Event {epoch:1,stream_seq:10,now:1100,barrier:true,verified:true,clock:10,scope:8,op:1,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:10,now:1100,barrier:true,verified:true,clock:10,scope:8,op:2,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:10,now:1250,barrier:true,verified:true,clock:10,scope:8,op:5,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:2,stream_seq:10,now:1300,barrier:true,verified:true,clock:10,scope:8,op:1,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:2,stream_seq:1,now:1350,barrier:true,verified:true,clock:10,scope:8,op:2,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2400,power:1,level_known:true,level:5000}});
+ verify(view(s),View {epoch:2,online:true,needs_snapshot:true,high_water:1,accepted:0,last_obs:22,power:0,level_known:false,level:0,expires:0});
+}
+
+#[test]
+fn backwards_clock_denied() {
+ let mut s=empty();
+ s=step(s,Event {epoch:1,stream_seq:10,now:1100,barrier:true,verified:true,clock:10,scope:8,op:1,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:10,now:1100,barrier:true,verified:true,clock:10,scope:8,op:2,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:10,now:1099,barrier:true,verified:true,clock:10,scope:8,op:4,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ verify(view(s),View {epoch:1,online:true,needs_snapshot:true,high_water:10,accepted:10,last_obs:22,power:0,level_known:false,level:0,expires:0});
+}
+
+#[test]
+fn ttl_before_boundary() {
+ let mut s=empty();
+ s=step(s,Event {epoch:1,stream_seq:10,now:1100,barrier:true,verified:true,clock:10,scope:8,op:1,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:10,now:1100,barrier:true,verified:true,clock:10,scope:8,op:2,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:10,now:1999,barrier:true,verified:true,clock:10,scope:8,op:4,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ verify(view(s),View {epoch:1,online:true,needs_snapshot:false,high_water:10,accepted:10,last_obs:22,power:1,level_known:true,level:5000,expires:2000});
+}
+
+#[test]
+fn ttl_equal_boundary_masks() {
+ let mut s=empty();
+ s=step(s,Event {epoch:1,stream_seq:10,now:1100,barrier:true,verified:true,clock:10,scope:8,op:1,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:10,now:1100,barrier:true,verified:true,clock:10,scope:8,op:2,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:10,now:2000,barrier:true,verified:true,clock:10,scope:8,op:4,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ verify(view(s),View {epoch:1,online:true,needs_snapshot:true,high_water:10,accepted:10,last_obs:22,power:0,level_known:false,level:0,expires:0});
+}
+
+#[test]
+fn stale_duplicate_cannot_revive() {
+ let mut s=empty();
+ s=step(s,Event {epoch:1,stream_seq:10,now:1100,barrier:true,verified:true,clock:10,scope:8,op:1,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:10,now:1100,barrier:true,verified:true,clock:10,scope:8,op:2,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:10,now:2000,barrier:true,verified:true,clock:10,scope:8,op:3,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ verify(view(s),View {epoch:1,online:true,needs_snapshot:true,high_water:10,accepted:10,last_obs:22,power:0,level_known:false,level:0,expires:0});
+}
+
+#[test]
+fn expired_event_at_arrival() {
+ let mut s=empty();
+ s=step(s,Event {epoch:1,stream_seq:10,now:1100,barrier:true,verified:true,clock:10,scope:8,op:1,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:10,now:1100,barrier:true,verified:true,clock:10,scope:8,op:2,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:11,now:1200,barrier:true,verified:true,clock:10,scope:8,op:3,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:23,expires:1200,power:1,level_known:true,level:5000}});
+ verify(view(s),View {epoch:1,online:true,needs_snapshot:true,high_water:11,accepted:10,last_obs:22,power:0,level_known:false,level:0,expires:0});
+}
+
+#[test]
+fn wrong_resource_denied() {
+ let mut s=empty();
+ s=step(s,Event {epoch:1,stream_seq:10,now:1100,barrier:true,verified:true,clock:10,scope:8,op:1,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:10,now:1100,barrier:true,verified:true,clock:10,scope:8,op:2,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:11,now:1100,barrier:true,verified:true,clock:10,scope:8,op:3,report:HueBoundResult {code:1,bridge:42,light:99,binding:3,profile:1,seq:23,expires:2000,power:1,level_known:true,level:5000}});
+ verify(view(s),View {epoch:1,online:true,needs_snapshot:true,high_water:11,accepted:10,last_obs:22,power:0,level_known:false,level:0,expires:0});
+}
+
+#[test]
+fn normalized_denial_denied() {
+ let mut s=empty();
+ s=step(s,Event {epoch:1,stream_seq:10,now:1100,barrier:true,verified:true,clock:10,scope:8,op:1,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:10,now:1100,barrier:true,verified:true,clock:10,scope:8,op:2,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:11,now:1100,barrier:true,verified:true,clock:10,scope:8,op:3,report:HueBoundResult {code:3,bridge:42,light:7,binding:3,profile:1,seq:23,expires:2000,power:1,level_known:true,level:5000}});
+ verify(view(s),View {epoch:1,online:true,needs_snapshot:true,high_water:11,accepted:10,last_obs:22,power:0,level_known:false,level:0,expires:0});
+}
+
+#[test]
+fn new_stream_old_observation_denied() {
+ let mut s=empty();
+ s=step(s,Event {epoch:1,stream_seq:10,now:1100,barrier:true,verified:true,clock:10,scope:8,op:1,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:10,now:1100,barrier:true,verified:true,clock:10,scope:8,op:2,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:11,now:1100,barrier:true,verified:true,clock:10,scope:8,op:3,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ verify(view(s),View {epoch:1,online:true,needs_snapshot:true,high_water:11,accepted:10,last_obs:22,power:0,level_known:false,level:0,expires:0});
+}
+
+#[test]
+fn clock_scope_binding_denied() {
+ let mut s=empty();
+ s=step(s,Event {epoch:1,stream_seq:10,now:1100,barrier:true,verified:true,clock:10,scope:8,op:1,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:10,now:1100,barrier:true,verified:true,clock:10,scope:8,op:2,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:11,now:1100,barrier:true,verified:true,clock:10,scope:9,op:3,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:23,expires:2000,power:1,level_known:true,level:5000}});
+ verify(view(s),View {epoch:1,online:true,needs_snapshot:true,high_water:10,accepted:10,last_obs:22,power:0,level_known:false,level:0,expires:0});
+}
+
+#[test]
+fn unverified_stream_denied() {
+ let mut s=empty();
+ s=step(s,Event {epoch:1,stream_seq:10,now:1100,barrier:true,verified:true,clock:10,scope:8,op:1,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:10,now:1100,barrier:true,verified:true,clock:10,scope:8,op:2,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:11,now:1100,barrier:true,verified:false,clock:10,scope:8,op:3,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:23,expires:2000,power:1,level_known:true,level:5000}});
+ verify(view(s),View {epoch:1,online:true,needs_snapshot:true,high_water:10,accepted:10,last_obs:22,power:0,level_known:false,level:0,expires:0});
+}
+
+#[test]
+fn power_off_retained_zero_event() {
+ let mut s=empty();
+ s=step(s,Event {epoch:1,stream_seq:10,now:1100,barrier:true,verified:true,clock:10,scope:8,op:1,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:10,now:1100,barrier:true,verified:true,clock:10,scope:8,op:2,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:11,now:1100,barrier:true,verified:true,clock:10,scope:8,op:3,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:23,expires:2000,power:1,level_known:true,level:0}});
+ verify(view(s),View {epoch:1,online:true,needs_snapshot:false,high_water:11,accepted:11,last_obs:23,power:1,level_known:true,level:0,expires:2000});
+}
+
+#[test]
+fn missing_level_not_inferred() {
+ let mut s=empty();
+ s=step(s,Event {epoch:1,stream_seq:10,now:1100,barrier:true,verified:true,clock:10,scope:8,op:1,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:10,now:1100,barrier:true,verified:true,clock:10,scope:8,op:2,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:11,now:1100,barrier:true,verified:true,clock:10,scope:8,op:3,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:23,expires:2000,power:2,level_known:false,level:0}});
+ verify(view(s),View {epoch:1,online:true,needs_snapshot:false,high_water:11,accepted:11,last_obs:23,power:2,level_known:false,level:0,expires:2000});
+}
+
+#[test]
+fn unknown_power_denied() {
+ let mut s=empty();
+ s=step(s,Event {epoch:1,stream_seq:10,now:1100,barrier:true,verified:true,clock:10,scope:8,op:1,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:10,now:1100,barrier:true,verified:true,clock:10,scope:8,op:2,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:11,now:1100,barrier:true,verified:true,clock:10,scope:8,op:3,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:23,expires:2000,power:0,level_known:true,level:5000}});
+ verify(view(s),View {epoch:1,online:true,needs_snapshot:true,high_water:11,accepted:10,last_obs:22,power:0,level_known:false,level:0,expires:0});
+}
+
+#[test]
+fn unknown_level_nonzero_denied() {
+ let mut s=empty();
+ s=step(s,Event {epoch:1,stream_seq:10,now:1100,barrier:true,verified:true,clock:10,scope:8,op:1,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:10,now:1100,barrier:true,verified:true,clock:10,scope:8,op:2,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:11,now:1100,barrier:true,verified:true,clock:10,scope:8,op:3,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:23,expires:2000,power:1,level_known:false,level:1}});
+ verify(view(s),View {epoch:1,online:true,needs_snapshot:true,high_water:11,accepted:10,last_obs:22,power:0,level_known:false,level:0,expires:0});
+}
+
+#[test]
+fn restart_then_old_snapshot_denied() {
+ let mut s=empty();
+ s=step(s,Event {epoch:1,stream_seq:10,now:1100,barrier:true,verified:true,clock:10,scope:8,op:1,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:10,now:1100,barrier:true,verified:true,clock:10,scope:8,op:2,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:2,stream_seq:10,now:1300,barrier:true,verified:true,clock:10,scope:8,op:1,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:11,now:1320,barrier:true,verified:true,clock:10,scope:8,op:2,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:23,expires:2400,power:1,level_known:true,level:5000}});
+ verify(view(s),View {epoch:2,online:true,needs_snapshot:true,high_water:0,accepted:0,last_obs:22,power:0,level_known:false,level:0,expires:0});
+}
+
+#[test]
+fn max_stream_anchor_duplicate_safe() {
+ let mut s=empty();
+ s=step(s,Event {epoch:1,stream_seq:10,now:1100,barrier:true,verified:true,clock:10,scope:8,op:1,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:18446744073709551615u64,now:1100,barrier:true,verified:true,clock:10,scope:8,op:2,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:18446744073709551615u64,now:1200,barrier:true,verified:true,clock:10,scope:8,op:3,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ verify(view(s),View {epoch:1,online:true,needs_snapshot:false,high_water:18446744073709551615u64,accepted:18446744073709551615u64,last_obs:22,power:1,level_known:true,level:5000,expires:2000});
+}
+
+#[test]
+fn max_stream_anchor_old_event_denied() {
+ let mut s=empty();
+ s=step(s,Event {epoch:1,stream_seq:10,now:1100,barrier:true,verified:true,clock:10,scope:8,op:1,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:18446744073709551615u64,now:1100,barrier:true,verified:true,clock:10,scope:8,op:2,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ s=step(s,Event {epoch:1,stream_seq:18446744073709551614u64,now:1200,barrier:true,verified:true,clock:10,scope:8,op:3,report:HueBoundResult {code:1,bridge:42,light:7,binding:3,profile:1,seq:22,expires:2000,power:1,level_known:true,level:5000}});
+ verify(view(s),View {epoch:1,online:true,needs_snapshot:true,high_water:18446744073709551615u64,accepted:18446744073709551615u64,last_obs:22,power:0,level_known:false,level:0,expires:0});
+}
