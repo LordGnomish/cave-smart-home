@@ -1,0 +1,29 @@
+#![targets("x86_64-linux")]
+use hue_observation::{hue_power_class,hue_brightness_usable};
+unsafe extern "C" {
+    safe fn cave_hue_wire_fixture(which:u8,out:&mut [u16;6])->u8;
+}
+#[unconfined]
+fn main()->u8 {
+    let mut args=std::env::args();let _=args.next();
+    let Some(value)=args.next() else {return 2;};
+    let Ok(which)=value.parse::<u32>() else {return 2;};
+    if which>7 || args.next().is_some(){return 2;}
+    let mut fields=[0u16;6];
+    let rc=cave_hue_wire_fixture(which as u8,&mut fields);
+    let valid=rc==1 && fields[0]<=1 && fields[1]<=1 && fields[2]<=1 && fields[3]<=1 && fields[4]<=1 && fields[5]<=10000;
+    let connected=valid&&fields[0]==1;
+    let on_present=valid&&fields[1]==1;
+    let on=valid&&fields[2]==1;
+    let dimmable=valid&&fields[3]==1;
+    let brightness_present=valid&&fields[4]==1;
+    let level=fields[5];
+    // Fixtures only: model a verified synthetic receipt; never use for actual transport.
+    let synthetic_power=hue_power_class(valid,connected,valid,valid,on_present,on);
+    let synthetic_brightness=hue_brightness_usable(valid,connected,valid,valid,on_present,on,dimmable,brightness_present,level);
+    // Raw parser cannot establish transport, freshness or identity. Default unknown.
+    let untrusted_power=hue_power_class(false,connected,false,false,on_present,on);
+    let untrusted_brightness=hue_brightness_usable(false,connected,false,false,on_present,on,dimmable,brightness_present,level);
+    println!("{{\"fixture\":{which},\"raw_valid\":{valid},\"synthetic_power\":{synthetic_power},\"synthetic_brightness\":{synthetic_brightness},\"untrusted_power\":{untrusted_power},\"untrusted_brightness\":{untrusted_brightness},\"trusted\":false}}");
+    return 0;
+}

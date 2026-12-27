@@ -260,3 +260,23 @@ rattle_library(name="room_projection",root="src/room_projection.rt",srcs=["src/r
 rattle_test(name="room_projection_test",size="small",crate=":room_projection")
 
 rattle_binary(name="room_client_fixture",root="src/room_client_main.rt",srcs=["src/room_client_main.rt"],deps=[":room_projection","@rattle//library/std"])
+
+# Conditional fixture-only foreign ABI. Headers supplied by verified isolated builder.
+cc_library(
+    name = "hue_wire_boundary",
+    srcs = ["research/hue_direct/hue_wire.c", "research/hue_direct/hue_wire_fixture.c"],
+    hdrs = ["research/hue_direct/hue_wire.h"] + glob(["research/hue_direct/jansson-headers/*.h"], allow_empty = True),
+    includes = ["research/hue_direct/jansson-headers"],
+    linkopts = ["-l:libjansson.so.4", "-lm"],
+    tags = ["manual"],
+)
+rattle_binary(
+    name = "hue_wire_fixture",
+    root = "src/hue_wire_fixture.rt",
+    srcs = ["src/hue_wire_fixture.rt"],
+    cc_deps = [":hue_wire_boundary"],
+    axioms = ["hue_wire_fixture::cave_hue_wire_fixture"],
+    fallback = False,
+    tags = ["manual"],
+    deps = [":hue_observation", "@rattle//library/std"],
+)
