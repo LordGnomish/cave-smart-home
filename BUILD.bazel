@@ -100,3 +100,15 @@ rattle_binary(
     srcs = ["src/zehnder_wire_main.rt"],
     deps = [":zehnder_wire", "@rattle//library/std"],
 )
+
+rattle_library(
+    name = "zehnder_envelope",
+    root = "src/zehnder_envelope.rt",
+    srcs = ["src/zehnder_envelope.rt"],
+    deps = [":zehnder_wire", "@rattle//library/std"],
+)
+rattle_test(
+    name = "zehnder_envelope_test",
+    size = "small",
+    crate = ":zehnder_envelope",
+)

@@ -1,0 +1,1282 @@
+#![targets("x86_64-linux")]
+use zehnder_wire::{ZehnderWire,zehnder_decode};
+// Synthetic single outstanding request only. Modbus response does not echo the register address: caller must bind the response to the exact immutable request descriptor, profile and connection. Fixed transaction/unit are laboratory values, not authentication. No real endpoint, transport or write path.
+
+#[derive(Copy, Clone)]
+pub struct ZehnderRequest {pub valid:bool,pub frame:[u8;12]}
+pub fn known_read(fc:u8,address:u16,profile:bool)->bool {
+    return profile && ((fc==2 && address==4)||(fc==4 && address>=7 && address<=26));
+}
+fn denied(code:u8)->ZehnderWire {return ZehnderWire {code,kind:0,negative:false,magnitude:0};}
+pub fn zehnder_request(fc:u8,address:u16,profile:bool)->ZehnderRequest {
+    if !known_read(fc,address,profile) {return ZehnderRequest {valid:false,frame:[0u8;12]};}
+    return ZehnderRequest {valid:true,frame:[18,52,0,0,0,6,1,fc,0,address as u8,0,1]};
+}
+pub fn zehnder_admit_read(fc:u8,address:u16,actual_len:u32,frame:[u8;11],profile:bool,fresh:bool)->ZehnderWire {
+    if !known_read(fc,address,profile) {return denied(3);}
+    if frame[0]!=18 || frame[1]!=52 || frame[2]!=0 || frame[3]!=0 || frame[4]!=0 || frame[6]!=1 || frame[7]!=fc {return denied(2);}
+    if fc==2 {
+        if actual_len!=10 || frame[5]!=4 || frame[8]!=1 || frame[10]!=0 {return denied(2);}
+        return zehnder_decode(fc,address,1,frame[9],0,profile,fresh);
+    }
+    if actual_len!=11 || frame[5]!=5 || frame[8]!=2 {return denied(2);}
+    return zehnder_decode(fc,address,2,frame[9],frame[10],profile,fresh);
+}
+#[test]
+fn envelope_register_7() {
+    let r=zehnder_admit_read(4,7,11u32,[18,52,0,0,0,5,1,4,2,128,1],true,true);
+    assert!(r.code==0 && r.kind==0 && r.negative==false && r.magnitude==32769);
+}
+
+#[test]
+fn envelope_stale_7() {
+    let r=zehnder_admit_read(4,7,11u32,[18,52,0,0,0,5,1,4,2,128,1],true,false);
+    assert!(r.code==4 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_register_8() {
+    let r=zehnder_admit_read(4,8,11u32,[18,52,0,0,0,5,1,4,2,128,1],true,true);
+    assert!(r.code==0 && r.kind==1 && r.negative==true && r.magnitude==32767);
+}
+
+#[test]
+fn envelope_stale_8() {
+    let r=zehnder_admit_read(4,8,11u32,[18,52,0,0,0,5,1,4,2,128,1],true,false);
+    assert!(r.code==4 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_register_9() {
+    let r=zehnder_admit_read(4,9,11u32,[18,52,0,0,0,5,1,4,2,128,1],true,true);
+    assert!(r.code==0 && r.kind==1 && r.negative==true && r.magnitude==32767);
+}
+
+#[test]
+fn envelope_stale_9() {
+    let r=zehnder_admit_read(4,9,11u32,[18,52,0,0,0,5,1,4,2,128,1],true,false);
+    assert!(r.code==4 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_register_10() {
+    let r=zehnder_admit_read(4,10,11u32,[18,52,0,0,0,5,1,4,2,128,1],true,true);
+    assert!(r.code==0 && r.kind==1 && r.negative==true && r.magnitude==32767);
+}
+
+#[test]
+fn envelope_stale_10() {
+    let r=zehnder_admit_read(4,10,11u32,[18,52,0,0,0,5,1,4,2,128,1],true,false);
+    assert!(r.code==4 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_register_11() {
+    let r=zehnder_admit_read(4,11,11u32,[18,52,0,0,0,5,1,4,2,128,1],true,true);
+    assert!(r.code==0 && r.kind==1 && r.negative==true && r.magnitude==32767);
+}
+
+#[test]
+fn envelope_stale_11() {
+    let r=zehnder_admit_read(4,11,11u32,[18,52,0,0,0,5,1,4,2,128,1],true,false);
+    assert!(r.code==4 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_register_12() {
+    let r=zehnder_admit_read(4,12,11u32,[18,52,0,0,0,5,1,4,2,128,1],true,true);
+    assert!(r.code==0 && r.kind==1 && r.negative==true && r.magnitude==32767);
+}
+
+#[test]
+fn envelope_stale_12() {
+    let r=zehnder_admit_read(4,12,11u32,[18,52,0,0,0,5,1,4,2,128,1],true,false);
+    assert!(r.code==4 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_register_13() {
+    let r=zehnder_admit_read(4,13,11u32,[18,52,0,0,0,5,1,4,2,0,88],true,true);
+    assert!(r.code==0 && r.kind==0 && r.negative==false && r.magnitude==88);
+}
+
+#[test]
+fn envelope_stale_13() {
+    let r=zehnder_admit_read(4,13,11u32,[18,52,0,0,0,5,1,4,2,0,88],true,false);
+    assert!(r.code==4 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_register_14() {
+    let r=zehnder_admit_read(4,14,11u32,[18,52,0,0,0,5,1,4,2,0,88],true,true);
+    assert!(r.code==0 && r.kind==0 && r.negative==false && r.magnitude==88);
+}
+
+#[test]
+fn envelope_stale_14() {
+    let r=zehnder_admit_read(4,14,11u32,[18,52,0,0,0,5,1,4,2,0,88],true,false);
+    assert!(r.code==4 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_register_15() {
+    let r=zehnder_admit_read(4,15,11u32,[18,52,0,0,0,5,1,4,2,0,88],true,true);
+    assert!(r.code==0 && r.kind==0 && r.negative==false && r.magnitude==88);
+}
+
+#[test]
+fn envelope_stale_15() {
+    let r=zehnder_admit_read(4,15,11u32,[18,52,0,0,0,5,1,4,2,0,88],true,false);
+    assert!(r.code==4 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_register_16() {
+    let r=zehnder_admit_read(4,16,11u32,[18,52,0,0,0,5,1,4,2,0,88],true,true);
+    assert!(r.code==0 && r.kind==0 && r.negative==false && r.magnitude==88);
+}
+
+#[test]
+fn envelope_stale_16() {
+    let r=zehnder_admit_read(4,16,11u32,[18,52,0,0,0,5,1,4,2,0,88],true,false);
+    assert!(r.code==4 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_register_17() {
+    let r=zehnder_admit_read(4,17,11u32,[18,52,0,0,0,5,1,4,2,0,88],true,true);
+    assert!(r.code==0 && r.kind==0 && r.negative==false && r.magnitude==88);
+}
+
+#[test]
+fn envelope_stale_17() {
+    let r=zehnder_admit_read(4,17,11u32,[18,52,0,0,0,5,1,4,2,0,88],true,false);
+    assert!(r.code==4 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_register_18() {
+    let r=zehnder_admit_read(4,18,11u32,[18,52,0,0,0,5,1,4,2,128,1],true,true);
+    assert!(r.code==0 && r.kind==0 && r.negative==false && r.magnitude==32769);
+}
+
+#[test]
+fn envelope_stale_18() {
+    let r=zehnder_admit_read(4,18,11u32,[18,52,0,0,0,5,1,4,2,128,1],true,false);
+    assert!(r.code==4 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_register_19() {
+    let r=zehnder_admit_read(4,19,11u32,[18,52,0,0,0,5,1,4,2,128,1],true,true);
+    assert!(r.code==0 && r.kind==0 && r.negative==false && r.magnitude==32769);
+}
+
+#[test]
+fn envelope_stale_19() {
+    let r=zehnder_admit_read(4,19,11u32,[18,52,0,0,0,5,1,4,2,128,1],true,false);
+    assert!(r.code==4 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_register_20() {
+    let r=zehnder_admit_read(4,20,11u32,[18,52,0,0,0,5,1,4,2,128,1],true,true);
+    assert!(r.code==0 && r.kind==0 && r.negative==false && r.magnitude==32769);
+}
+
+#[test]
+fn envelope_stale_20() {
+    let r=zehnder_admit_read(4,20,11u32,[18,52,0,0,0,5,1,4,2,128,1],true,false);
+    assert!(r.code==4 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_register_21() {
+    let r=zehnder_admit_read(4,21,11u32,[18,52,0,0,0,5,1,4,2,128,1],true,true);
+    assert!(r.code==0 && r.kind==0 && r.negative==false && r.magnitude==32769);
+}
+
+#[test]
+fn envelope_stale_21() {
+    let r=zehnder_admit_read(4,21,11u32,[18,52,0,0,0,5,1,4,2,128,1],true,false);
+    assert!(r.code==4 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_register_22() {
+    let r=zehnder_admit_read(4,22,11u32,[18,52,0,0,0,5,1,4,2,128,1],true,true);
+    assert!(r.code==0 && r.kind==0 && r.negative==false && r.magnitude==32769);
+}
+
+#[test]
+fn envelope_stale_22() {
+    let r=zehnder_admit_read(4,22,11u32,[18,52,0,0,0,5,1,4,2,128,1],true,false);
+    assert!(r.code==4 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_register_23() {
+    let r=zehnder_admit_read(4,23,11u32,[18,52,0,0,0,5,1,4,2,128,1],true,true);
+    assert!(r.code==0 && r.kind==0 && r.negative==false && r.magnitude==32769);
+}
+
+#[test]
+fn envelope_stale_23() {
+    let r=zehnder_admit_read(4,23,11u32,[18,52,0,0,0,5,1,4,2,128,1],true,false);
+    assert!(r.code==4 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_register_24() {
+    let r=zehnder_admit_read(4,24,11u32,[18,52,0,0,0,5,1,4,2,128,1],true,true);
+    assert!(r.code==0 && r.kind==0 && r.negative==false && r.magnitude==32769);
+}
+
+#[test]
+fn envelope_stale_24() {
+    let r=zehnder_admit_read(4,24,11u32,[18,52,0,0,0,5,1,4,2,128,1],true,false);
+    assert!(r.code==4 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_register_25() {
+    let r=zehnder_admit_read(4,25,11u32,[18,52,0,0,0,5,1,4,2,128,1],true,true);
+    assert!(r.code==0 && r.kind==0 && r.negative==false && r.magnitude==32769);
+}
+
+#[test]
+fn envelope_stale_25() {
+    let r=zehnder_admit_read(4,25,11u32,[18,52,0,0,0,5,1,4,2,128,1],true,false);
+    assert!(r.code==4 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_register_26() {
+    let r=zehnder_admit_read(4,26,11u32,[18,52,0,0,0,5,1,4,2,128,1],true,true);
+    assert!(r.code==0 && r.kind==0 && r.negative==false && r.magnitude==32769);
+}
+
+#[test]
+fn envelope_stale_26() {
+    let r=zehnder_admit_read(4,26,11u32,[18,52,0,0,0,5,1,4,2,128,1],true,false);
+    assert!(r.code==4 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_discrete_0() {
+    let r=zehnder_admit_read(2,4,10u32,[18,52,0,0,0,4,1,2,1,0,0],true,true);
+    assert!(r.code==0 && r.kind==2 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_discrete_1() {
+    let r=zehnder_admit_read(2,4,10u32,[18,52,0,0,0,4,1,2,1,1,0],true,true);
+    assert!(r.code==0 && r.kind==2 && r.negative==false && r.magnitude==1);
+}
+
+#[test]
+fn envelope_discrete_2() {
+    let r=zehnder_admit_read(2,4,10u32,[18,52,0,0,0,4,1,2,1,2,0],true,true);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_discrete_128() {
+    let r=zehnder_admit_read(2,4,10u32,[18,52,0,0,0,4,1,2,1,128,0],true,true);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_discrete_255() {
+    let r=zehnder_admit_read(2,4,10u32,[18,52,0,0,0,4,1,2,1,255,0],true,true);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_fc2_length_0() {
+    let r=zehnder_admit_read(2,4,0u32,[18,52,0,0,0,4,1,2,1,1,0],true,true);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_fc2_length_1() {
+    let r=zehnder_admit_read(2,4,1u32,[18,52,0,0,0,4,1,2,1,1,0],true,true);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_fc2_length_6() {
+    let r=zehnder_admit_read(2,4,6u32,[18,52,0,0,0,4,1,2,1,1,0],true,true);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_fc2_length_7() {
+    let r=zehnder_admit_read(2,4,7u32,[18,52,0,0,0,4,1,2,1,1,0],true,true);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_fc2_length_8() {
+    let r=zehnder_admit_read(2,4,8u32,[18,52,0,0,0,4,1,2,1,1,0],true,true);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_fc2_length_9() {
+    let r=zehnder_admit_read(2,4,9u32,[18,52,0,0,0,4,1,2,1,1,0],true,true);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_fc2_length_11() {
+    let r=zehnder_admit_read(2,4,11u32,[18,52,0,0,0,4,1,2,1,1,0],true,true);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_fc2_length_12() {
+    let r=zehnder_admit_read(2,4,12u32,[18,52,0,0,0,4,1,2,1,1,0],true,true);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_fc2_length_255() {
+    let r=zehnder_admit_read(2,4,255u32,[18,52,0,0,0,4,1,2,1,1,0],true,true);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_fc2_length_4294967295() {
+    let r=zehnder_admit_read(2,4,4294967295u32,[18,52,0,0,0,4,1,2,1,1,0],true,true);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_fc2_header_0() {
+    let r=zehnder_admit_read(2,4,10u32,[19,52,0,0,0,4,1,2,1,1,0],true,true);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_fc2_header_1() {
+    let r=zehnder_admit_read(2,4,10u32,[18,53,0,0,0,4,1,2,1,1,0],true,true);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_fc2_header_2() {
+    let r=zehnder_admit_read(2,4,10u32,[18,52,1,0,0,4,1,2,1,1,0],true,true);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_fc2_header_3() {
+    let r=zehnder_admit_read(2,4,10u32,[18,52,0,1,0,4,1,2,1,1,0],true,true);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_fc2_header_4() {
+    let r=zehnder_admit_read(2,4,10u32,[18,52,0,0,1,4,1,2,1,1,0],true,true);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_fc2_header_5() {
+    let r=zehnder_admit_read(2,4,10u32,[18,52,0,0,0,5,1,2,1,1,0],true,true);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_fc2_header_6() {
+    let r=zehnder_admit_read(2,4,10u32,[18,52,0,0,0,4,2,2,1,1,0],true,true);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_fc2_header_7() {
+    let r=zehnder_admit_read(2,4,10u32,[18,52,0,0,0,4,1,3,1,1,0],true,true);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_fc2_header_8() {
+    let r=zehnder_admit_read(2,4,10u32,[18,52,0,0,0,4,1,2,2,1,0],true,true);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_fc2_exception() {
+    let r=zehnder_admit_read(2,4,9u32,[18,52,0,0,0,4,1,130,1,1,0],true,true);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_fc2_unverified() {
+    let r=zehnder_admit_read(2,4,10u32,[18,52,0,0,0,4,1,2,1,1,0],false,true);
+    assert!(r.code==3 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_fc2_unverified_malformed() {
+    let r=zehnder_admit_read(2,4,0u32,[18,52,0,0,0,4,1,2,1,1,0],false,false);
+    assert!(r.code==3 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_fc4_length_0() {
+    let r=zehnder_admit_read(4,18,0u32,[18,52,0,0,0,5,1,4,2,1,0],true,true);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_fc4_length_1() {
+    let r=zehnder_admit_read(4,18,1u32,[18,52,0,0,0,5,1,4,2,1,0],true,true);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_fc4_length_6() {
+    let r=zehnder_admit_read(4,18,6u32,[18,52,0,0,0,5,1,4,2,1,0],true,true);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_fc4_length_7() {
+    let r=zehnder_admit_read(4,18,7u32,[18,52,0,0,0,5,1,4,2,1,0],true,true);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_fc4_length_8() {
+    let r=zehnder_admit_read(4,18,8u32,[18,52,0,0,0,5,1,4,2,1,0],true,true);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_fc4_length_9() {
+    let r=zehnder_admit_read(4,18,9u32,[18,52,0,0,0,5,1,4,2,1,0],true,true);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_fc4_length_10() {
+    let r=zehnder_admit_read(4,18,10u32,[18,52,0,0,0,5,1,4,2,1,0],true,true);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_fc4_length_12() {
+    let r=zehnder_admit_read(4,18,12u32,[18,52,0,0,0,5,1,4,2,1,0],true,true);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_fc4_length_255() {
+    let r=zehnder_admit_read(4,18,255u32,[18,52,0,0,0,5,1,4,2,1,0],true,true);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_fc4_length_4294967295() {
+    let r=zehnder_admit_read(4,18,4294967295u32,[18,52,0,0,0,5,1,4,2,1,0],true,true);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_fc4_header_0() {
+    let r=zehnder_admit_read(4,18,11u32,[19,52,0,0,0,5,1,4,2,1,0],true,true);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_fc4_header_1() {
+    let r=zehnder_admit_read(4,18,11u32,[18,53,0,0,0,5,1,4,2,1,0],true,true);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_fc4_header_2() {
+    let r=zehnder_admit_read(4,18,11u32,[18,52,1,0,0,5,1,4,2,1,0],true,true);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_fc4_header_3() {
+    let r=zehnder_admit_read(4,18,11u32,[18,52,0,1,0,5,1,4,2,1,0],true,true);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_fc4_header_4() {
+    let r=zehnder_admit_read(4,18,11u32,[18,52,0,0,1,5,1,4,2,1,0],true,true);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_fc4_header_5() {
+    let r=zehnder_admit_read(4,18,11u32,[18,52,0,0,0,6,1,4,2,1,0],true,true);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_fc4_header_6() {
+    let r=zehnder_admit_read(4,18,11u32,[18,52,0,0,0,5,2,4,2,1,0],true,true);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_fc4_header_7() {
+    let r=zehnder_admit_read(4,18,11u32,[18,52,0,0,0,5,1,5,2,1,0],true,true);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_fc4_header_8() {
+    let r=zehnder_admit_read(4,18,11u32,[18,52,0,0,0,5,1,4,3,1,0],true,true);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_fc4_exception() {
+    let r=zehnder_admit_read(4,18,9u32,[18,52,0,0,0,5,1,132,2,1,0],true,true);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_fc4_unverified() {
+    let r=zehnder_admit_read(4,18,11u32,[18,52,0,0,0,5,1,4,2,1,0],false,true);
+    assert!(r.code==3 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_fc4_unverified_malformed() {
+    let r=zehnder_admit_read(4,18,0u32,[18,52,0,0,0,5,1,4,2,1,0],false,false);
+    assert!(r.code==3 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_padding() {
+    let r=zehnder_admit_read(2,4,10u32,[18,52,0,0,0,4,1,2,1,1,1],true,true);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_padding_stale() {
+    let r=zehnder_admit_read(2,4,10u32,[18,52,0,0,0,4,1,2,1,1,1],true,false);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_humidity_stale_invalid() {
+    let r=zehnder_admit_read(4,13,11u32,[18,52,0,0,0,5,1,4,2,0,101],true,false);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_discrete_stale() {
+    let r=zehnder_admit_read(2,4,10u32,[18,52,0,0,0,4,1,2,1,1,0],true,false);
+    assert!(r.code==4 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_unsupported_4_6() {
+    let r=zehnder_admit_read(4,6,11u32,[18,52,0,0,0,5,1,4,2,1,0],true,true);
+    assert!(r.code==3 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_unsupported_4_27() {
+    let r=zehnder_admit_read(4,27,11u32,[18,52,0,0,0,5,1,4,2,1,0],true,true);
+    assert!(r.code==3 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_unsupported_4_65535() {
+    let r=zehnder_admit_read(4,65535,11u32,[18,52,0,0,0,5,1,4,2,1,0],true,true);
+    assert!(r.code==3 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_unsupported_2_3() {
+    let r=zehnder_admit_read(2,3,11u32,[18,52,0,0,0,5,1,4,2,1,0],true,true);
+    assert!(r.code==3 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_unsupported_2_5() {
+    let r=zehnder_admit_read(2,5,11u32,[18,52,0,0,0,5,1,4,2,1,0],true,true);
+    assert!(r.code==3 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_unsupported_3_18() {
+    let r=zehnder_admit_read(3,18,11u32,[18,52,0,0,0,5,1,4,2,1,0],true,true);
+    assert!(r.code==3 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_unsupported_1_4() {
+    let r=zehnder_admit_read(1,4,11u32,[18,52,0,0,0,5,1,4,2,1,0],true,true);
+    assert!(r.code==3 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_unsupported_5_4() {
+    let r=zehnder_admit_read(5,4,11u32,[18,52,0,0,0,5,1,4,2,1,0],true,true);
+    assert!(r.code==3 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_unsupported_6_7() {
+    let r=zehnder_admit_read(6,7,11u32,[18,52,0,0,0,5,1,4,2,1,0],true,true);
+    assert!(r.code==3 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_unsupported_15_4() {
+    let r=zehnder_admit_read(15,4,11u32,[18,52,0,0,0,5,1,4,2,1,0],true,true);
+    assert!(r.code==3 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_unsupported_16_8() {
+    let r=zehnder_admit_read(16,8,11u32,[18,52,0,0,0,5,1,4,2,1,0],true,true);
+    assert!(r.code==3 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn envelope_unsupported_255_0() {
+    let r=zehnder_admit_read(255,0,11u32,[18,52,0,0,0,5,1,4,2,1,0],true,true);
+    assert!(r.code==3 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+#[test]
+fn envelope_request_7() {
+    let r=zehnder_request(4,7,true);
+    assert!(r.valid==true);
+    assert!(r.frame[0]==18);
+    assert!(r.frame[1]==52);
+    assert!(r.frame[2]==0);
+    assert!(r.frame[3]==0);
+    assert!(r.frame[4]==0);
+    assert!(r.frame[5]==6);
+    assert!(r.frame[6]==1);
+    assert!(r.frame[7]==4);
+    assert!(r.frame[8]==0);
+    assert!(r.frame[9]==7);
+    assert!(r.frame[10]==0);
+    assert!(r.frame[11]==1);
+}
+
+#[test]
+fn envelope_request_8() {
+    let r=zehnder_request(4,8,true);
+    assert!(r.valid==true);
+    assert!(r.frame[0]==18);
+    assert!(r.frame[1]==52);
+    assert!(r.frame[2]==0);
+    assert!(r.frame[3]==0);
+    assert!(r.frame[4]==0);
+    assert!(r.frame[5]==6);
+    assert!(r.frame[6]==1);
+    assert!(r.frame[7]==4);
+    assert!(r.frame[8]==0);
+    assert!(r.frame[9]==8);
+    assert!(r.frame[10]==0);
+    assert!(r.frame[11]==1);
+}
+
+#[test]
+fn envelope_request_9() {
+    let r=zehnder_request(4,9,true);
+    assert!(r.valid==true);
+    assert!(r.frame[0]==18);
+    assert!(r.frame[1]==52);
+    assert!(r.frame[2]==0);
+    assert!(r.frame[3]==0);
+    assert!(r.frame[4]==0);
+    assert!(r.frame[5]==6);
+    assert!(r.frame[6]==1);
+    assert!(r.frame[7]==4);
+    assert!(r.frame[8]==0);
+    assert!(r.frame[9]==9);
+    assert!(r.frame[10]==0);
+    assert!(r.frame[11]==1);
+}
+
+#[test]
+fn envelope_request_10() {
+    let r=zehnder_request(4,10,true);
+    assert!(r.valid==true);
+    assert!(r.frame[0]==18);
+    assert!(r.frame[1]==52);
+    assert!(r.frame[2]==0);
+    assert!(r.frame[3]==0);
+    assert!(r.frame[4]==0);
+    assert!(r.frame[5]==6);
+    assert!(r.frame[6]==1);
+    assert!(r.frame[7]==4);
+    assert!(r.frame[8]==0);
+    assert!(r.frame[9]==10);
+    assert!(r.frame[10]==0);
+    assert!(r.frame[11]==1);
+}
+
+#[test]
+fn envelope_request_11() {
+    let r=zehnder_request(4,11,true);
+    assert!(r.valid==true);
+    assert!(r.frame[0]==18);
+    assert!(r.frame[1]==52);
+    assert!(r.frame[2]==0);
+    assert!(r.frame[3]==0);
+    assert!(r.frame[4]==0);
+    assert!(r.frame[5]==6);
+    assert!(r.frame[6]==1);
+    assert!(r.frame[7]==4);
+    assert!(r.frame[8]==0);
+    assert!(r.frame[9]==11);
+    assert!(r.frame[10]==0);
+    assert!(r.frame[11]==1);
+}
+
+#[test]
+fn envelope_request_12() {
+    let r=zehnder_request(4,12,true);
+    assert!(r.valid==true);
+    assert!(r.frame[0]==18);
+    assert!(r.frame[1]==52);
+    assert!(r.frame[2]==0);
+    assert!(r.frame[3]==0);
+    assert!(r.frame[4]==0);
+    assert!(r.frame[5]==6);
+    assert!(r.frame[6]==1);
+    assert!(r.frame[7]==4);
+    assert!(r.frame[8]==0);
+    assert!(r.frame[9]==12);
+    assert!(r.frame[10]==0);
+    assert!(r.frame[11]==1);
+}
+
+#[test]
+fn envelope_request_13() {
+    let r=zehnder_request(4,13,true);
+    assert!(r.valid==true);
+    assert!(r.frame[0]==18);
+    assert!(r.frame[1]==52);
+    assert!(r.frame[2]==0);
+    assert!(r.frame[3]==0);
+    assert!(r.frame[4]==0);
+    assert!(r.frame[5]==6);
+    assert!(r.frame[6]==1);
+    assert!(r.frame[7]==4);
+    assert!(r.frame[8]==0);
+    assert!(r.frame[9]==13);
+    assert!(r.frame[10]==0);
+    assert!(r.frame[11]==1);
+}
+
+#[test]
+fn envelope_request_14() {
+    let r=zehnder_request(4,14,true);
+    assert!(r.valid==true);
+    assert!(r.frame[0]==18);
+    assert!(r.frame[1]==52);
+    assert!(r.frame[2]==0);
+    assert!(r.frame[3]==0);
+    assert!(r.frame[4]==0);
+    assert!(r.frame[5]==6);
+    assert!(r.frame[6]==1);
+    assert!(r.frame[7]==4);
+    assert!(r.frame[8]==0);
+    assert!(r.frame[9]==14);
+    assert!(r.frame[10]==0);
+    assert!(r.frame[11]==1);
+}
+
+#[test]
+fn envelope_request_15() {
+    let r=zehnder_request(4,15,true);
+    assert!(r.valid==true);
+    assert!(r.frame[0]==18);
+    assert!(r.frame[1]==52);
+    assert!(r.frame[2]==0);
+    assert!(r.frame[3]==0);
+    assert!(r.frame[4]==0);
+    assert!(r.frame[5]==6);
+    assert!(r.frame[6]==1);
+    assert!(r.frame[7]==4);
+    assert!(r.frame[8]==0);
+    assert!(r.frame[9]==15);
+    assert!(r.frame[10]==0);
+    assert!(r.frame[11]==1);
+}
+
+#[test]
+fn envelope_request_16() {
+    let r=zehnder_request(4,16,true);
+    assert!(r.valid==true);
+    assert!(r.frame[0]==18);
+    assert!(r.frame[1]==52);
+    assert!(r.frame[2]==0);
+    assert!(r.frame[3]==0);
+    assert!(r.frame[4]==0);
+    assert!(r.frame[5]==6);
+    assert!(r.frame[6]==1);
+    assert!(r.frame[7]==4);
+    assert!(r.frame[8]==0);
+    assert!(r.frame[9]==16);
+    assert!(r.frame[10]==0);
+    assert!(r.frame[11]==1);
+}
+
+#[test]
+fn envelope_request_17() {
+    let r=zehnder_request(4,17,true);
+    assert!(r.valid==true);
+    assert!(r.frame[0]==18);
+    assert!(r.frame[1]==52);
+    assert!(r.frame[2]==0);
+    assert!(r.frame[3]==0);
+    assert!(r.frame[4]==0);
+    assert!(r.frame[5]==6);
+    assert!(r.frame[6]==1);
+    assert!(r.frame[7]==4);
+    assert!(r.frame[8]==0);
+    assert!(r.frame[9]==17);
+    assert!(r.frame[10]==0);
+    assert!(r.frame[11]==1);
+}
+
+#[test]
+fn envelope_request_18() {
+    let r=zehnder_request(4,18,true);
+    assert!(r.valid==true);
+    assert!(r.frame[0]==18);
+    assert!(r.frame[1]==52);
+    assert!(r.frame[2]==0);
+    assert!(r.frame[3]==0);
+    assert!(r.frame[4]==0);
+    assert!(r.frame[5]==6);
+    assert!(r.frame[6]==1);
+    assert!(r.frame[7]==4);
+    assert!(r.frame[8]==0);
+    assert!(r.frame[9]==18);
+    assert!(r.frame[10]==0);
+    assert!(r.frame[11]==1);
+}
+
+#[test]
+fn envelope_request_19() {
+    let r=zehnder_request(4,19,true);
+    assert!(r.valid==true);
+    assert!(r.frame[0]==18);
+    assert!(r.frame[1]==52);
+    assert!(r.frame[2]==0);
+    assert!(r.frame[3]==0);
+    assert!(r.frame[4]==0);
+    assert!(r.frame[5]==6);
+    assert!(r.frame[6]==1);
+    assert!(r.frame[7]==4);
+    assert!(r.frame[8]==0);
+    assert!(r.frame[9]==19);
+    assert!(r.frame[10]==0);
+    assert!(r.frame[11]==1);
+}
+
+#[test]
+fn envelope_request_20() {
+    let r=zehnder_request(4,20,true);
+    assert!(r.valid==true);
+    assert!(r.frame[0]==18);
+    assert!(r.frame[1]==52);
+    assert!(r.frame[2]==0);
+    assert!(r.frame[3]==0);
+    assert!(r.frame[4]==0);
+    assert!(r.frame[5]==6);
+    assert!(r.frame[6]==1);
+    assert!(r.frame[7]==4);
+    assert!(r.frame[8]==0);
+    assert!(r.frame[9]==20);
+    assert!(r.frame[10]==0);
+    assert!(r.frame[11]==1);
+}
+
+#[test]
+fn envelope_request_21() {
+    let r=zehnder_request(4,21,true);
+    assert!(r.valid==true);
+    assert!(r.frame[0]==18);
+    assert!(r.frame[1]==52);
+    assert!(r.frame[2]==0);
+    assert!(r.frame[3]==0);
+    assert!(r.frame[4]==0);
+    assert!(r.frame[5]==6);
+    assert!(r.frame[6]==1);
+    assert!(r.frame[7]==4);
+    assert!(r.frame[8]==0);
+    assert!(r.frame[9]==21);
+    assert!(r.frame[10]==0);
+    assert!(r.frame[11]==1);
+}
+
+#[test]
+fn envelope_request_22() {
+    let r=zehnder_request(4,22,true);
+    assert!(r.valid==true);
+    assert!(r.frame[0]==18);
+    assert!(r.frame[1]==52);
+    assert!(r.frame[2]==0);
+    assert!(r.frame[3]==0);
+    assert!(r.frame[4]==0);
+    assert!(r.frame[5]==6);
+    assert!(r.frame[6]==1);
+    assert!(r.frame[7]==4);
+    assert!(r.frame[8]==0);
+    assert!(r.frame[9]==22);
+    assert!(r.frame[10]==0);
+    assert!(r.frame[11]==1);
+}
+
+#[test]
+fn envelope_request_23() {
+    let r=zehnder_request(4,23,true);
+    assert!(r.valid==true);
+    assert!(r.frame[0]==18);
+    assert!(r.frame[1]==52);
+    assert!(r.frame[2]==0);
+    assert!(r.frame[3]==0);
+    assert!(r.frame[4]==0);
+    assert!(r.frame[5]==6);
+    assert!(r.frame[6]==1);
+    assert!(r.frame[7]==4);
+    assert!(r.frame[8]==0);
+    assert!(r.frame[9]==23);
+    assert!(r.frame[10]==0);
+    assert!(r.frame[11]==1);
+}
+
+#[test]
+fn envelope_request_24() {
+    let r=zehnder_request(4,24,true);
+    assert!(r.valid==true);
+    assert!(r.frame[0]==18);
+    assert!(r.frame[1]==52);
+    assert!(r.frame[2]==0);
+    assert!(r.frame[3]==0);
+    assert!(r.frame[4]==0);
+    assert!(r.frame[5]==6);
+    assert!(r.frame[6]==1);
+    assert!(r.frame[7]==4);
+    assert!(r.frame[8]==0);
+    assert!(r.frame[9]==24);
+    assert!(r.frame[10]==0);
+    assert!(r.frame[11]==1);
+}
+
+#[test]
+fn envelope_request_25() {
+    let r=zehnder_request(4,25,true);
+    assert!(r.valid==true);
+    assert!(r.frame[0]==18);
+    assert!(r.frame[1]==52);
+    assert!(r.frame[2]==0);
+    assert!(r.frame[3]==0);
+    assert!(r.frame[4]==0);
+    assert!(r.frame[5]==6);
+    assert!(r.frame[6]==1);
+    assert!(r.frame[7]==4);
+    assert!(r.frame[8]==0);
+    assert!(r.frame[9]==25);
+    assert!(r.frame[10]==0);
+    assert!(r.frame[11]==1);
+}
+
+#[test]
+fn envelope_request_26() {
+    let r=zehnder_request(4,26,true);
+    assert!(r.valid==true);
+    assert!(r.frame[0]==18);
+    assert!(r.frame[1]==52);
+    assert!(r.frame[2]==0);
+    assert!(r.frame[3]==0);
+    assert!(r.frame[4]==0);
+    assert!(r.frame[5]==6);
+    assert!(r.frame[6]==1);
+    assert!(r.frame[7]==4);
+    assert!(r.frame[8]==0);
+    assert!(r.frame[9]==26);
+    assert!(r.frame[10]==0);
+    assert!(r.frame[11]==1);
+}
+
+#[test]
+fn envelope_request_discrete() {
+    let r=zehnder_request(2,4,true);
+    assert!(r.valid==true);
+    assert!(r.frame[0]==18);
+    assert!(r.frame[1]==52);
+    assert!(r.frame[2]==0);
+    assert!(r.frame[3]==0);
+    assert!(r.frame[4]==0);
+    assert!(r.frame[5]==6);
+    assert!(r.frame[6]==1);
+    assert!(r.frame[7]==2);
+    assert!(r.frame[8]==0);
+    assert!(r.frame[9]==4);
+    assert!(r.frame[10]==0);
+    assert!(r.frame[11]==1);
+}
+
+#[test]
+fn envelope_denied_4_6_true() {
+    let r=zehnder_request(4,6,true);
+    assert!(r.valid==false);
+    assert!(r.frame[0]==0);
+    assert!(r.frame[1]==0);
+    assert!(r.frame[2]==0);
+    assert!(r.frame[3]==0);
+    assert!(r.frame[4]==0);
+    assert!(r.frame[5]==0);
+    assert!(r.frame[6]==0);
+    assert!(r.frame[7]==0);
+    assert!(r.frame[8]==0);
+    assert!(r.frame[9]==0);
+    assert!(r.frame[10]==0);
+    assert!(r.frame[11]==0);
+}
+
+#[test]
+fn envelope_denied_4_27_true() {
+    let r=zehnder_request(4,27,true);
+    assert!(r.valid==false);
+    assert!(r.frame[0]==0);
+    assert!(r.frame[1]==0);
+    assert!(r.frame[2]==0);
+    assert!(r.frame[3]==0);
+    assert!(r.frame[4]==0);
+    assert!(r.frame[5]==0);
+    assert!(r.frame[6]==0);
+    assert!(r.frame[7]==0);
+    assert!(r.frame[8]==0);
+    assert!(r.frame[9]==0);
+    assert!(r.frame[10]==0);
+    assert!(r.frame[11]==0);
+}
+
+#[test]
+fn envelope_denied_4_65535_true() {
+    let r=zehnder_request(4,65535,true);
+    assert!(r.valid==false);
+    assert!(r.frame[0]==0);
+    assert!(r.frame[1]==0);
+    assert!(r.frame[2]==0);
+    assert!(r.frame[3]==0);
+    assert!(r.frame[4]==0);
+    assert!(r.frame[5]==0);
+    assert!(r.frame[6]==0);
+    assert!(r.frame[7]==0);
+    assert!(r.frame[8]==0);
+    assert!(r.frame[9]==0);
+    assert!(r.frame[10]==0);
+    assert!(r.frame[11]==0);
+}
+
+#[test]
+fn envelope_denied_2_3_true() {
+    let r=zehnder_request(2,3,true);
+    assert!(r.valid==false);
+    assert!(r.frame[0]==0);
+    assert!(r.frame[1]==0);
+    assert!(r.frame[2]==0);
+    assert!(r.frame[3]==0);
+    assert!(r.frame[4]==0);
+    assert!(r.frame[5]==0);
+    assert!(r.frame[6]==0);
+    assert!(r.frame[7]==0);
+    assert!(r.frame[8]==0);
+    assert!(r.frame[9]==0);
+    assert!(r.frame[10]==0);
+    assert!(r.frame[11]==0);
+}
+
+#[test]
+fn envelope_denied_2_5_true() {
+    let r=zehnder_request(2,5,true);
+    assert!(r.valid==false);
+    assert!(r.frame[0]==0);
+    assert!(r.frame[1]==0);
+    assert!(r.frame[2]==0);
+    assert!(r.frame[3]==0);
+    assert!(r.frame[4]==0);
+    assert!(r.frame[5]==0);
+    assert!(r.frame[6]==0);
+    assert!(r.frame[7]==0);
+    assert!(r.frame[8]==0);
+    assert!(r.frame[9]==0);
+    assert!(r.frame[10]==0);
+    assert!(r.frame[11]==0);
+}
+
+#[test]
+fn envelope_denied_4_18_false() {
+    let r=zehnder_request(4,18,false);
+    assert!(r.valid==false);
+    assert!(r.frame[0]==0);
+    assert!(r.frame[1]==0);
+    assert!(r.frame[2]==0);
+    assert!(r.frame[3]==0);
+    assert!(r.frame[4]==0);
+    assert!(r.frame[5]==0);
+    assert!(r.frame[6]==0);
+    assert!(r.frame[7]==0);
+    assert!(r.frame[8]==0);
+    assert!(r.frame[9]==0);
+    assert!(r.frame[10]==0);
+    assert!(r.frame[11]==0);
+}
+
+#[test]
+fn envelope_denied_2_4_false() {
+    let r=zehnder_request(2,4,false);
+    assert!(r.valid==false);
+    assert!(r.frame[0]==0);
+    assert!(r.frame[1]==0);
+    assert!(r.frame[2]==0);
+    assert!(r.frame[3]==0);
+    assert!(r.frame[4]==0);
+    assert!(r.frame[5]==0);
+    assert!(r.frame[6]==0);
+    assert!(r.frame[7]==0);
+    assert!(r.frame[8]==0);
+    assert!(r.frame[9]==0);
+    assert!(r.frame[10]==0);
+    assert!(r.frame[11]==0);
+}
+
+#[test]
+fn envelope_denied_1_4_true() {
+    let r=zehnder_request(1,4,true);
+    assert!(r.valid==false);
+    assert!(r.frame[0]==0);
+    assert!(r.frame[1]==0);
+    assert!(r.frame[2]==0);
+    assert!(r.frame[3]==0);
+    assert!(r.frame[4]==0);
+    assert!(r.frame[5]==0);
+    assert!(r.frame[6]==0);
+    assert!(r.frame[7]==0);
+    assert!(r.frame[8]==0);
+    assert!(r.frame[9]==0);
+    assert!(r.frame[10]==0);
+    assert!(r.frame[11]==0);
+}
+
+#[test]
+fn envelope_denied_3_18_true() {
+    let r=zehnder_request(3,18,true);
+    assert!(r.valid==false);
+    assert!(r.frame[0]==0);
+    assert!(r.frame[1]==0);
+    assert!(r.frame[2]==0);
+    assert!(r.frame[3]==0);
+    assert!(r.frame[4]==0);
+    assert!(r.frame[5]==0);
+    assert!(r.frame[6]==0);
+    assert!(r.frame[7]==0);
+    assert!(r.frame[8]==0);
+    assert!(r.frame[9]==0);
+    assert!(r.frame[10]==0);
+    assert!(r.frame[11]==0);
+}
+
+#[test]
+fn envelope_denied_5_4_true() {
+    let r=zehnder_request(5,4,true);
+    assert!(r.valid==false);
+    assert!(r.frame[0]==0);
+    assert!(r.frame[1]==0);
+    assert!(r.frame[2]==0);
+    assert!(r.frame[3]==0);
+    assert!(r.frame[4]==0);
+    assert!(r.frame[5]==0);
+    assert!(r.frame[6]==0);
+    assert!(r.frame[7]==0);
+    assert!(r.frame[8]==0);
+    assert!(r.frame[9]==0);
+    assert!(r.frame[10]==0);
+    assert!(r.frame[11]==0);
+}
+
+#[test]
+fn envelope_denied_6_7_true() {
+    let r=zehnder_request(6,7,true);
+    assert!(r.valid==false);
+    assert!(r.frame[0]==0);
+    assert!(r.frame[1]==0);
+    assert!(r.frame[2]==0);
+    assert!(r.frame[3]==0);
+    assert!(r.frame[4]==0);
+    assert!(r.frame[5]==0);
+    assert!(r.frame[6]==0);
+    assert!(r.frame[7]==0);
+    assert!(r.frame[8]==0);
+    assert!(r.frame[9]==0);
+    assert!(r.frame[10]==0);
+    assert!(r.frame[11]==0);
+}
+
+#[test]
+fn envelope_denied_15_4_true() {
+    let r=zehnder_request(15,4,true);
+    assert!(r.valid==false);
+    assert!(r.frame[0]==0);
+    assert!(r.frame[1]==0);
+    assert!(r.frame[2]==0);
+    assert!(r.frame[3]==0);
+    assert!(r.frame[4]==0);
+    assert!(r.frame[5]==0);
+    assert!(r.frame[6]==0);
+    assert!(r.frame[7]==0);
+    assert!(r.frame[8]==0);
+    assert!(r.frame[9]==0);
+    assert!(r.frame[10]==0);
+    assert!(r.frame[11]==0);
+}
+
+#[test]
+fn envelope_denied_16_8_true() {
+    let r=zehnder_request(16,8,true);
+    assert!(r.valid==false);
+    assert!(r.frame[0]==0);
+    assert!(r.frame[1]==0);
+    assert!(r.frame[2]==0);
+    assert!(r.frame[3]==0);
+    assert!(r.frame[4]==0);
+    assert!(r.frame[5]==0);
+    assert!(r.frame[6]==0);
+    assert!(r.frame[7]==0);
+    assert!(r.frame[8]==0);
+    assert!(r.frame[9]==0);
+    assert!(r.frame[10]==0);
+    assert!(r.frame[11]==0);
+}
+
+#[test]
+fn envelope_denied_255_0_true() {
+    let r=zehnder_request(255,0,true);
+    assert!(r.valid==false);
+    assert!(r.frame[0]==0);
+    assert!(r.frame[1]==0);
+    assert!(r.frame[2]==0);
+    assert!(r.frame[3]==0);
+    assert!(r.frame[4]==0);
+    assert!(r.frame[5]==0);
+    assert!(r.frame[6]==0);
+    assert!(r.frame[7]==0);
+    assert!(r.frame[8]==0);
+    assert!(r.frame[9]==0);
+    assert!(r.frame[10]==0);
+    assert!(r.frame[11]==0);
+}
