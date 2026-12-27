@@ -1,7 +1,8 @@
 """Real synthetic HTTPS GET -> production raw parser, no physical device."""
 import json,os,pathlib,socket,ssl,subprocess,sys,tempfile,threading,time,hashlib
 BIN=str(pathlib.Path(sys.argv[1]).resolve())
-RUNTIME=len(sys.argv)==3 and sys.argv[2]=='--runtime'
+NATIVE=len(sys.argv)==3 and sys.argv[2]=='--native-runtime'
+RUNTIME=len(sys.argv)==3 and sys.argv[2] in ('--runtime','--native-runtime')
 HOST='bridge.fixture.test'
 ids=['11111111-1111-1111-1111-111111111111','22222222-2222-2222-2222-222222222222','33333333-3333-3333-3333-333333333333']
 kinds=['light','device','zigbee_connectivity']
@@ -58,13 +59,20 @@ def run(d,ctx,name,bodies,expected,expected_requests=3,host=HOST,bad_http=None,d
         binding.write_text(json.dumps({'ip':'10.2.3.4','prefix':24,'hostname':host,'light_id':ids[0],'device_id':ids[1],'zigbee_id':ids[2]},separators=(',',':')))
         binding.chmod(0o600)
     started=time.monotonic()
-    args=[BIN,str(d)] if RUNTIME else [BIN,host,str(d/'ca.pem'),str(d/'empty-ca'),str(d)]
+    launcher='import os,sys; fd=os.open(sys.argv[2], os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW); os.dup2(fd,3,inheritable=True) if fd!=3 else os.set_inheritable(3,True); os.execv(sys.argv[1],[sys.argv[1]])'
+    args=[sys.executable,'-c',launcher,BIN,str(d)] if NATIVE else ([BIN,str(d)] if RUNTIME else [BIN,host,str(d/'ca.pem'),str(d/'empty-ca'),str(d)])
     try:p=subprocess.run(args,capture_output=True,timeout=8,env=dict(os.environ,SSLKEYLOGFILE=str(log),HTTPS_PROXY='http://127.0.0.1:1'))
     finally:elapsed=time.monotonic()-started;done.set();thread.join(4)
     if thread.is_alive() or errors or len(requests)!=expected_requests:raise SystemExit(f'{name}: server observations failed: {errors}, {len(requests)}')
     if log.exists() and any(x.strip() and not x.startswith('#') for x in log.read_text().splitlines()):raise SystemExit('TLS logging')
     if p.returncode!=0 or p.stderr:raise SystemExit(f'{name}: {p.returncode} {p.stdout!r} {p.stderr!r}')
-    if RUNTIME:
+    if NATIVE:
+        known=expected['valid'] and expected['connected'] and expected['on_present']
+        bright=bool(known and expected['dimmable'] and expected['brightness_present'])
+        expected_native={'reported_power_class':(2 if expected['on'] else 1) if known else 0,'brightness_usable':bright,'mode':'read_only'}
+        if bright:expected_native['brightness_bp']=expected['brightness_bp']
+        actual=json.loads(p.stdout);expected=expected_native
+    elif RUNTIME:
         packed=int(p.stdout)
         if packed<0 or packed>>22 or packed&0xc0:raise SystemExit(f'{name}: invalid packed result')
         actual=dict(valid=bool(packed&1),connected=(packed>>1)&1,on_present=(packed>>2)&1,on=(packed>>3)&1,dimmable=(packed>>4)&1,brightness_present=(packed>>5)&1,brightness_bp=packed>>8)
@@ -108,4 +116,4 @@ with tempfile.TemporaryDirectory() as tmp:
         run(d,ctx,'extra trusted CA block before HTTP',docs(True),zero,expected_requests=0)
         ca.write_bytes(canonical)
         run(d,ctx,'restored canonical pinned CA',docs(True),want(True))
-print('14/14 pinned-binding runtime read chains passed' if RUNTIME else '10/10 synthetic protected-key HTTPS to wire acquisition chains passed')
+print('14/14 native pinned-binding runtime read chains passed' if NATIVE else ('14/14 pinned-binding runtime read chains passed' if RUNTIME else '10/10 synthetic protected-key HTTPS to wire acquisition chains passed'))
