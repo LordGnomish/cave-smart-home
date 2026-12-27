@@ -1,0 +1,411 @@
+#![targets("x86_64-linux")]
+// Pure eligibility to publish a previously durable snapshot receipt, NOT a CAS, digest computation, authentication, journal, anchor or side effect. Base is independently verified pre-CAS checkpoint; current is authoritative post-CAS state. Receipt and independent anchor must bind the entire candidate; even an eligible publication must atomically compare the complete local prior projection/fence against authoritative current at publication. Status 1 only reads the already-published exact revision, never authorizes a second mutation. All booleans are synthetic evidence inputs, not proof; deployed adapters must authenticate/recompute externally.
+#[derive(Copy, Clone)]
+pub struct SnapshotCheckpoint {pub store:u64,pub loop_id:u64,pub revision:u64,pub fence:u64,pub config:u64,pub registry:u64,pub clock:u64,pub state:[u64;4]}
+#[derive(Copy, Clone)]
+pub struct SnapshotCandidate {pub old:SnapshotCheckpoint,pub next:SnapshotCheckpoint,pub attempt:u64,pub candidate_hash:[u64;4],pub staging_hash:[u64;4]}
+#[derive(Copy, Clone)]
+pub struct SnapshotCommitEvidence {pub base:SnapshotCheckpoint,pub current:SnapshotCheckpoint,pub published:SnapshotCheckpoint,pub receipt:SnapshotCandidate,pub anchor:SnapshotCandidate,pub store_id:u64,pub anchor_id:u64,pub expected_anchor_id:u64,pub base_verified:bool,pub current_verified:bool,pub published_verified:bool,pub receipt_verified:bool,pub anchor_verified:bool,pub candidate_recomputed:bool,pub staging_recomputed:bool,pub atomic_durable:bool,pub anchor_durable:bool,pub independent_anchor:bool}
+
+fn equal_digest(a:[u64;4],b:[u64;4])->bool {return a[0]==b[0] && a[1]==b[1] && a[2]==b[2] && a[3]==b[3];}
+fn zero_digest(a:[u64;4])->bool {return equal_digest(a,[0,0,0,0]);}
+fn same_checkpoint(a:SnapshotCheckpoint,b:SnapshotCheckpoint)->bool {return a.store==b.store && a.loop_id==b.loop_id && a.revision==b.revision && a.fence==b.fence && a.config==b.config && a.registry==b.registry && a.clock==b.clock && equal_digest(a.state,b.state);}
+fn same_candidate(a:SnapshotCandidate,b:SnapshotCandidate)->bool {return same_checkpoint(a.old,b.old) && same_checkpoint(a.next,b.next) && a.attempt==b.attempt && equal_digest(a.candidate_hash,b.candidate_hash) && equal_digest(a.staging_hash,b.staging_hash);}
+pub fn snapshot_receipt(op:u8,c:SnapshotCandidate,e:SnapshotCommitEvidence)->u8 {
+    if !e.base_verified || !e.current_verified || !e.published_verified || !e.receipt_verified || !e.anchor_verified || !e.candidate_recomputed || !e.staging_recomputed || !e.atomic_durable || !e.anchor_durable || !e.independent_anchor {return 2;}
+    if op>1 || c.attempt==0 || c.old.store==0 || c.old.loop_id==0 || c.old.config==0 || c.old.registry==0 || c.old.clock==0 || c.old.fence==0 || e.store_id!=c.old.store || e.anchor_id==0 || e.anchor_id!=e.expected_anchor_id || e.anchor_id==e.store_id || zero_digest(c.old.state) || zero_digest(c.next.state) || equal_digest(c.old.state,c.next.state) || zero_digest(c.candidate_hash) || zero_digest(c.staging_hash) {return 3;}
+    if c.old.store!=c.next.store || c.old.loop_id!=c.next.loop_id || c.old.config!=c.next.config || c.old.registry!=c.next.registry || c.old.clock!=c.next.clock {return 4;}
+    let Some(rev)=c.old.revision.checked_add(1) else {return 5;};
+    let Some(fence)=c.old.fence.checked_add(1) else {return 5;};
+    if c.next.revision!=rev || c.next.fence!=fence {return 5;}
+    if !same_candidate(c,e.receipt) || !same_candidate(c,e.anchor) {return 6;}
+    if !same_checkpoint(c.old,e.base) || !same_checkpoint(c.next,e.current) {return 7;}
+    if op==0 && same_checkpoint(c.old,e.published) {return 0;}
+    if op==1 && same_checkpoint(c.next,e.published) {return 1;}
+    return 8;
+}
+fn sample_candidate()->SnapshotCandidate {return SnapshotCandidate {old:SnapshotCheckpoint {store:7,loop_id:1,revision:10,fence:20,config:2,registry:3,clock:5,state:[11,12,13,14]},next:SnapshotCheckpoint {store:7,loop_id:1,revision:11,fence:21,config:2,registry:3,clock:5,state:[21,22,23,24]},attempt:100,candidate_hash:[31,32,33,34],staging_hash:[41,42,43,44]};}
+fn sample_evidence(c:SnapshotCandidate)->SnapshotCommitEvidence {return SnapshotCommitEvidence {base:c.old,current:c.next,published:c.old,receipt:c,anchor:c,store_id:7,anchor_id:8,expected_anchor_id:8,base_verified:true,current_verified:true,published_verified:true,receipt_verified:true,anchor_verified:true,candidate_recomputed:true,staging_recomputed:true,atomic_durable:true,anchor_durable:true,independent_anchor:true};}
+#[test]
+fn receipt_eligible() {
+    let c=sample_candidate();let e=sample_evidence(c);
+
+    assert!(snapshot_receipt(0,c,e)==0);
+}
+
+#[test]
+fn receipt_read_duplicate() {
+    let c=sample_candidate();let mut e=sample_evidence(c);
+    e.published=c.next;
+    assert!(snapshot_receipt(1,c,e)==1);
+}
+
+#[test]
+fn receipt_repeat_mutation() {
+    let c=sample_candidate();let mut e=sample_evidence(c);
+    e.published=c.next;
+    assert!(snapshot_receipt(0,c,e)==8);
+}
+
+#[test]
+fn receipt_read_before_publication() {
+    let c=sample_candidate();let e=sample_evidence(c);
+
+    assert!(snapshot_receipt(1,c,e)==8);
+}
+
+#[test]
+fn receipt_wrong_operation() {
+    let c=sample_candidate();let e=sample_evidence(c);
+
+    assert!(snapshot_receipt(2,c,e)==3);
+}
+
+#[test]
+fn receipt_missing_base_verified() {
+    let c=sample_candidate();let mut e=sample_evidence(c);
+    e.base_verified=false;
+    assert!(snapshot_receipt(0,c,e)==2);
+}
+
+#[test]
+fn receipt_missing_current_verified() {
+    let c=sample_candidate();let mut e=sample_evidence(c);
+    e.current_verified=false;
+    assert!(snapshot_receipt(0,c,e)==2);
+}
+
+#[test]
+fn receipt_missing_published_verified() {
+    let c=sample_candidate();let mut e=sample_evidence(c);
+    e.published_verified=false;
+    assert!(snapshot_receipt(0,c,e)==2);
+}
+
+#[test]
+fn receipt_missing_receipt_verified() {
+    let c=sample_candidate();let mut e=sample_evidence(c);
+    e.receipt_verified=false;
+    assert!(snapshot_receipt(0,c,e)==2);
+}
+
+#[test]
+fn receipt_missing_anchor_verified() {
+    let c=sample_candidate();let mut e=sample_evidence(c);
+    e.anchor_verified=false;
+    assert!(snapshot_receipt(0,c,e)==2);
+}
+
+#[test]
+fn receipt_missing_candidate_recomputed() {
+    let c=sample_candidate();let mut e=sample_evidence(c);
+    e.candidate_recomputed=false;
+    assert!(snapshot_receipt(0,c,e)==2);
+}
+
+#[test]
+fn receipt_missing_staging_recomputed() {
+    let c=sample_candidate();let mut e=sample_evidence(c);
+    e.staging_recomputed=false;
+    assert!(snapshot_receipt(0,c,e)==2);
+}
+
+#[test]
+fn receipt_missing_atomic_durable() {
+    let c=sample_candidate();let mut e=sample_evidence(c);
+    e.atomic_durable=false;
+    assert!(snapshot_receipt(0,c,e)==2);
+}
+
+#[test]
+fn receipt_missing_anchor_durable() {
+    let c=sample_candidate();let mut e=sample_evidence(c);
+    e.anchor_durable=false;
+    assert!(snapshot_receipt(0,c,e)==2);
+}
+
+#[test]
+fn receipt_missing_independent_anchor() {
+    let c=sample_candidate();let mut e=sample_evidence(c);
+    e.independent_anchor=false;
+    assert!(snapshot_receipt(0,c,e)==2);
+}
+
+#[test]
+fn receipt_wrong_anchor_id() {
+    let c=sample_candidate();let mut e=sample_evidence(c);
+    e.anchor_id=99;
+    assert!(snapshot_receipt(0,c,e)==3);
+}
+
+#[test]
+fn receipt_same_authority() {
+    let c=sample_candidate();let mut e=sample_evidence(c);
+    e.anchor_id=7;
+    e.expected_anchor_id=7;
+    assert!(snapshot_receipt(0,c,e)==3);
+}
+
+#[test]
+fn receipt_zero_anchor() {
+    let c=sample_candidate();let mut e=sample_evidence(c);
+    e.anchor_id=0;
+    e.expected_anchor_id=0;
+    assert!(snapshot_receipt(0,c,e)==3);
+}
+
+#[test]
+fn receipt_wrong_store() {
+    let c=sample_candidate();let mut e=sample_evidence(c);
+    e.store_id=9;
+    assert!(snapshot_receipt(0,c,e)==3);
+}
+
+#[test]
+fn receipt_zero_attempt() {
+    let mut c=sample_candidate();let e=sample_evidence(c);
+    c.attempt=0;
+    assert!(snapshot_receipt(0,c,e)==3);
+}
+
+#[test]
+fn receipt_zero_candidate() {
+    let mut c=sample_candidate();let e=sample_evidence(c);
+    c.candidate_hash=[0,0,0,0];
+    assert!(snapshot_receipt(0,c,e)==3);
+}
+
+#[test]
+fn receipt_zero_staging() {
+    let mut c=sample_candidate();let e=sample_evidence(c);
+    c.staging_hash=[0,0,0,0];
+    assert!(snapshot_receipt(0,c,e)==3);
+}
+
+#[test]
+fn receipt_zero_old_state() {
+    let mut c=sample_candidate();let e=sample_evidence(c);
+    c.old.state=[0,0,0,0];
+    assert!(snapshot_receipt(0,c,e)==3);
+}
+
+#[test]
+fn receipt_zero_new_state() {
+    let mut c=sample_candidate();let e=sample_evidence(c);
+    c.next.state=[0,0,0,0];
+    assert!(snapshot_receipt(0,c,e)==3);
+}
+
+#[test]
+fn receipt_same_state() {
+    let mut c=sample_candidate();let e=sample_evidence(c);
+    c.next.state=c.old.state;
+    assert!(snapshot_receipt(0,c,e)==3);
+}
+
+#[test]
+fn receipt_wrong_loop() {
+    let mut c=sample_candidate();let e=sample_evidence(c);
+    c.next.loop_id=4;
+    assert!(snapshot_receipt(0,c,e)==4);
+}
+
+#[test]
+fn receipt_wrong_store_next() {
+    let mut c=sample_candidate();let e=sample_evidence(c);
+    c.next.store=4;
+    assert!(snapshot_receipt(0,c,e)==4);
+}
+
+#[test]
+fn receipt_config_change() {
+    let mut c=sample_candidate();let e=sample_evidence(c);
+    c.next.config=4;
+    assert!(snapshot_receipt(0,c,e)==4);
+}
+
+#[test]
+fn receipt_registry_change() {
+    let mut c=sample_candidate();let e=sample_evidence(c);
+    c.next.registry=4;
+    assert!(snapshot_receipt(0,c,e)==4);
+}
+
+#[test]
+fn receipt_clock_change() {
+    let mut c=sample_candidate();let e=sample_evidence(c);
+    c.next.clock=4;
+    assert!(snapshot_receipt(0,c,e)==4);
+}
+
+#[test]
+fn receipt_revision_gap() {
+    let mut c=sample_candidate();let e=sample_evidence(c);
+    c.next.revision=12;
+    assert!(snapshot_receipt(0,c,e)==5);
+}
+
+#[test]
+fn receipt_revision_repeat() {
+    let mut c=sample_candidate();let e=sample_evidence(c);
+    c.next.revision=10;
+    assert!(snapshot_receipt(0,c,e)==5);
+}
+
+#[test]
+fn receipt_fence_gap() {
+    let mut c=sample_candidate();let e=sample_evidence(c);
+    c.next.fence=22;
+    assert!(snapshot_receipt(0,c,e)==5);
+}
+
+#[test]
+fn receipt_fence_repeat() {
+    let mut c=sample_candidate();let e=sample_evidence(c);
+    c.next.fence=20;
+    assert!(snapshot_receipt(0,c,e)==5);
+}
+
+#[test]
+fn receipt_revision_wrap() {
+    let mut c=sample_candidate();let e=sample_evidence(c);
+    c.old.revision=18446744073709551615u64;
+    c.next.revision=0;
+    assert!(snapshot_receipt(0,c,e)==5);
+}
+
+#[test]
+fn receipt_fence_wrap() {
+    let mut c=sample_candidate();let e=sample_evidence(c);
+    c.old.fence=18446744073709551615u64;
+    c.next.fence=0;
+    assert!(snapshot_receipt(0,c,e)==5);
+}
+
+#[test]
+fn receipt_base_state_mismatch() {
+    let c=sample_candidate();let mut e=sample_evidence(c);
+    e.base.state=[5,4,3,2];
+    assert!(snapshot_receipt(0,c,e)==7);
+}
+
+#[test]
+fn receipt_old_current() {
+    let c=sample_candidate();let mut e=sample_evidence(c);
+    e.current=c.old;
+    assert!(snapshot_receipt(0,c,e)==7);
+}
+
+#[test]
+fn receipt_later_current() {
+    let c=sample_candidate();let mut e=sample_evidence(c);
+    e.current.revision=12;
+    assert!(snapshot_receipt(0,c,e)==7);
+}
+
+#[test]
+fn receipt_current_config_mismatch() {
+    let c=sample_candidate();let mut e=sample_evidence(c);
+    e.current.config=12;
+    assert!(snapshot_receipt(0,c,e)==7);
+}
+
+#[test]
+fn receipt_published_mismatch() {
+    let c=sample_candidate();let mut e=sample_evidence(c);
+    e.published.state=[5,4,3,2];
+    assert!(snapshot_receipt(0,c,e)==8);
+}
+
+#[test]
+fn receipt_receipt_attempt_mismatch() {
+    let c=sample_candidate();let mut e=sample_evidence(c);
+    e.receipt.attempt=101;
+    assert!(snapshot_receipt(0,c,e)==6);
+}
+
+#[test]
+fn receipt_receipt_old_digest() {
+    let c=sample_candidate();let mut e=sample_evidence(c);
+    e.receipt.old.state=[1,1,1,1];
+    assert!(snapshot_receipt(0,c,e)==6);
+}
+
+#[test]
+fn receipt_receipt_new_digest() {
+    let c=sample_candidate();let mut e=sample_evidence(c);
+    e.receipt.next.state=[1,1,1,1];
+    assert!(snapshot_receipt(0,c,e)==6);
+}
+
+#[test]
+fn receipt_receipt_candidate_digest() {
+    let c=sample_candidate();let mut e=sample_evidence(c);
+    e.receipt.candidate_hash=[1,1,1,1];
+    assert!(snapshot_receipt(0,c,e)==6);
+}
+
+#[test]
+fn receipt_receipt_staging_digest() {
+    let c=sample_candidate();let mut e=sample_evidence(c);
+    e.receipt.staging_hash=[1,1,1,1];
+    assert!(snapshot_receipt(0,c,e)==6);
+}
+
+#[test]
+fn receipt_anchor_attempt_mismatch() {
+    let c=sample_candidate();let mut e=sample_evidence(c);
+    e.anchor.attempt=101;
+    assert!(snapshot_receipt(0,c,e)==6);
+}
+
+#[test]
+fn receipt_anchor_revision_mismatch() {
+    let c=sample_candidate();let mut e=sample_evidence(c);
+    e.anchor.next.revision=12;
+    assert!(snapshot_receipt(0,c,e)==6);
+}
+
+#[test]
+fn receipt_anchor_fence_mismatch() {
+    let c=sample_candidate();let mut e=sample_evidence(c);
+    e.anchor.next.fence=22;
+    assert!(snapshot_receipt(0,c,e)==6);
+}
+
+#[test]
+fn receipt_anchor_digest_mismatch() {
+    let c=sample_candidate();let mut e=sample_evidence(c);
+    e.anchor.candidate_hash=[1,1,1,1];
+    assert!(snapshot_receipt(0,c,e)==6);
+}
+
+#[test]
+fn receipt_anchor_staging_mismatch() {
+    let c=sample_candidate();let mut e=sample_evidence(c);
+    e.anchor.staging_hash=[1,1,1,1];
+    assert!(snapshot_receipt(0,c,e)==6);
+}
+
+#[test]
+fn receipt_anchor_old_mismatch() {
+    let c=sample_candidate();let mut e=sample_evidence(c);
+    e.anchor.old.state=[1,1,1,1];
+    assert!(snapshot_receipt(0,c,e)==6);
+}
+
+#[test]
+fn receipt_independent_required() {
+    let c=sample_candidate();let mut e=sample_evidence(c);
+    e.independent_anchor=false;
+    e.published=c.next;
+    assert!(snapshot_receipt(1,c,e)==2);
+}
+
+#[test]
+fn receipt_later_current_replay() {
+    let c=sample_candidate();let mut e=sample_evidence(c);
+    e.published=c.next;
+    e.current.revision=12;
+    assert!(snapshot_receipt(1,c,e)==7);
+}

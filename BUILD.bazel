@@ -131,3 +131,15 @@ rattle_test(
     size = "small",
     crate = ":snapshot_gate",
 )
+
+rattle_library(
+    name = "snapshot_receipt",
+    root = "src/snapshot_receipt.rt",
+    srcs = ["src/snapshot_receipt.rt"],
+    deps = ["@rattle//library/std"],
+)
+rattle_test(
+    name = "snapshot_receipt_test",
+    size = "small",
+    crate = ":snapshot_receipt",
+)

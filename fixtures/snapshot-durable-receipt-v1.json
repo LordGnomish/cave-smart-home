@@ -1,0 +1,440 @@
+{
+  "schema": "snapshot-durable-receipt-v1",
+  "scope": "pure eligibility only, external authenticated atomic CAS/fence/anchor/digest evidence",
+  "candidate": "SnapshotCandidate {old:SnapshotCheckpoint {store:7,loop_id:1,revision:10,fence:20,config:2,registry:3,clock:5,state:[11,12,13,14]},next:SnapshotCheckpoint {store:7,loop_id:1,revision:11,fence:21,config:2,registry:3,clock:5,state:[21,22,23,24]},attempt:100,candidate_hash:[31,32,33,34],staging_hash:[41,42,43,44]}",
+  "evidence": "SnapshotCommitEvidence {base:c.old,current:c.next,published:c.old,receipt:c,anchor:c,store_id:7,anchor_id:8,expected_anchor_id:8,base_verified:true,current_verified:true,published_verified:true,receipt_verified:true,anchor_verified:true,candidate_recomputed:true,staging_recomputed:true,atomic_durable:true,anchor_durable:true,independent_anchor:true}",
+  "cases": [
+    {
+      "name": "eligible",
+      "mutations": [],
+      "op": 0,
+      "expected": 0
+    },
+    {
+      "name": "read_duplicate",
+      "mutations": [
+        "e.published=c.next"
+      ],
+      "op": 1,
+      "expected": 1
+    },
+    {
+      "name": "repeat_mutation",
+      "mutations": [
+        "e.published=c.next"
+      ],
+      "op": 0,
+      "expected": 8
+    },
+    {
+      "name": "read_before_publication",
+      "mutations": [],
+      "op": 1,
+      "expected": 8
+    },
+    {
+      "name": "wrong_operation",
+      "mutations": [],
+      "op": 2,
+      "expected": 3
+    },
+    {
+      "name": "missing_base_verified",
+      "mutations": [
+        "e.base_verified=false"
+      ],
+      "op": 0,
+      "expected": 2
+    },
+    {
+      "name": "missing_current_verified",
+      "mutations": [
+        "e.current_verified=false"
+      ],
+      "op": 0,
+      "expected": 2
+    },
+    {
+      "name": "missing_published_verified",
+      "mutations": [
+        "e.published_verified=false"
+      ],
+      "op": 0,
+      "expected": 2
+    },
+    {
+      "name": "missing_receipt_verified",
+      "mutations": [
+        "e.receipt_verified=false"
+      ],
+      "op": 0,
+      "expected": 2
+    },
+    {
+      "name": "missing_anchor_verified",
+      "mutations": [
+        "e.anchor_verified=false"
+      ],
+      "op": 0,
+      "expected": 2
+    },
+    {
+      "name": "missing_candidate_recomputed",
+      "mutations": [
+        "e.candidate_recomputed=false"
+      ],
+      "op": 0,
+      "expected": 2
+    },
+    {
+      "name": "missing_staging_recomputed",
+      "mutations": [
+        "e.staging_recomputed=false"
+      ],
+      "op": 0,
+      "expected": 2
+    },
+    {
+      "name": "missing_atomic_durable",
+      "mutations": [
+        "e.atomic_durable=false"
+      ],
+      "op": 0,
+      "expected": 2
+    },
+    {
+      "name": "missing_anchor_durable",
+      "mutations": [
+        "e.anchor_durable=false"
+      ],
+      "op": 0,
+      "expected": 2
+    },
+    {
+      "name": "missing_independent_anchor",
+      "mutations": [
+        "e.independent_anchor=false"
+      ],
+      "op": 0,
+      "expected": 2
+    },
+    {
+      "name": "wrong_anchor_id",
+      "mutations": [
+        "e.anchor_id=99"
+      ],
+      "op": 0,
+      "expected": 3
+    },
+    {
+      "name": "same_authority",
+      "mutations": [
+        "e.anchor_id=7",
+        "e.expected_anchor_id=7"
+      ],
+      "op": 0,
+      "expected": 3
+    },
+    {
+      "name": "zero_anchor",
+      "mutations": [
+        "e.anchor_id=0",
+        "e.expected_anchor_id=0"
+      ],
+      "op": 0,
+      "expected": 3
+    },
+    {
+      "name": "wrong_store",
+      "mutations": [
+        "e.store_id=9"
+      ],
+      "op": 0,
+      "expected": 3
+    },
+    {
+      "name": "zero_attempt",
+      "mutations": [
+        "c.attempt=0"
+      ],
+      "op": 0,
+      "expected": 3
+    },
+    {
+      "name": "zero_candidate",
+      "mutations": [
+        "c.candidate_hash=[0,0,0,0]"
+      ],
+      "op": 0,
+      "expected": 3
+    },
+    {
+      "name": "zero_staging",
+      "mutations": [
+        "c.staging_hash=[0,0,0,0]"
+      ],
+      "op": 0,
+      "expected": 3
+    },
+    {
+      "name": "zero_old_state",
+      "mutations": [
+        "c.old.state=[0,0,0,0]"
+      ],
+      "op": 0,
+      "expected": 3
+    },
+    {
+      "name": "zero_new_state",
+      "mutations": [
+        "c.next.state=[0,0,0,0]"
+      ],
+      "op": 0,
+      "expected": 3
+    },
+    {
+      "name": "same_state",
+      "mutations": [
+        "c.next.state=c.old.state"
+      ],
+      "op": 0,
+      "expected": 3
+    },
+    {
+      "name": "wrong_loop",
+      "mutations": [
+        "c.next.loop_id=4"
+      ],
+      "op": 0,
+      "expected": 4
+    },
+    {
+      "name": "wrong_store_next",
+      "mutations": [
+        "c.next.store=4"
+      ],
+      "op": 0,
+      "expected": 4
+    },
+    {
+      "name": "config_change",
+      "mutations": [
+        "c.next.config=4"
+      ],
+      "op": 0,
+      "expected": 4
+    },
+    {
+      "name": "registry_change",
+      "mutations": [
+        "c.next.registry=4"
+      ],
+      "op": 0,
+      "expected": 4
+    },
+    {
+      "name": "clock_change",
+      "mutations": [
+        "c.next.clock=4"
+      ],
+      "op": 0,
+      "expected": 4
+    },
+    {
+      "name": "revision_gap",
+      "mutations": [
+        "c.next.revision=12"
+      ],
+      "op": 0,
+      "expected": 5
+    },
+    {
+      "name": "revision_repeat",
+      "mutations": [
+        "c.next.revision=10"
+      ],
+      "op": 0,
+      "expected": 5
+    },
+    {
+      "name": "fence_gap",
+      "mutations": [
+        "c.next.fence=22"
+      ],
+      "op": 0,
+      "expected": 5
+    },
+    {
+      "name": "fence_repeat",
+      "mutations": [
+        "c.next.fence=20"
+      ],
+      "op": 0,
+      "expected": 5
+    },
+    {
+      "name": "revision_wrap",
+      "mutations": [
+        "c.old.revision=18446744073709551615",
+        "c.next.revision=0"
+      ],
+      "op": 0,
+      "expected": 5
+    },
+    {
+      "name": "fence_wrap",
+      "mutations": [
+        "c.old.fence=18446744073709551615",
+        "c.next.fence=0"
+      ],
+      "op": 0,
+      "expected": 5
+    },
+    {
+      "name": "base_state_mismatch",
+      "mutations": [
+        "e.base.state=[5,4,3,2]"
+      ],
+      "op": 0,
+      "expected": 7
+    },
+    {
+      "name": "old_current",
+      "mutations": [
+        "e.current=c.old"
+      ],
+      "op": 0,
+      "expected": 7
+    },
+    {
+      "name": "later_current",
+      "mutations": [
+        "e.current.revision=12"
+      ],
+      "op": 0,
+      "expected": 7
+    },
+    {
+      "name": "current_config_mismatch",
+      "mutations": [
+        "e.current.config=12"
+      ],
+      "op": 0,
+      "expected": 7
+    },
+    {
+      "name": "published_mismatch",
+      "mutations": [
+        "e.published.state=[5,4,3,2]"
+      ],
+      "op": 0,
+      "expected": 8
+    },
+    {
+      "name": "receipt_attempt_mismatch",
+      "mutations": [
+        "e.receipt.attempt=101"
+      ],
+      "op": 0,
+      "expected": 6
+    },
+    {
+      "name": "receipt_old_digest",
+      "mutations": [
+        "e.receipt.old.state=[1,1,1,1]"
+      ],
+      "op": 0,
+      "expected": 6
+    },
+    {
+      "name": "receipt_new_digest",
+      "mutations": [
+        "e.receipt.next.state=[1,1,1,1]"
+      ],
+      "op": 0,
+      "expected": 6
+    },
+    {
+      "name": "receipt_candidate_digest",
+      "mutations": [
+        "e.receipt.candidate_hash=[1,1,1,1]"
+      ],
+      "op": 0,
+      "expected": 6
+    },
+    {
+      "name": "receipt_staging_digest",
+      "mutations": [
+        "e.receipt.staging_hash=[1,1,1,1]"
+      ],
+      "op": 0,
+      "expected": 6
+    },
+    {
+      "name": "anchor_attempt_mismatch",
+      "mutations": [
+        "e.anchor.attempt=101"
+      ],
+      "op": 0,
+      "expected": 6
+    },
+    {
+      "name": "anchor_revision_mismatch",
+      "mutations": [
+        "e.anchor.next.revision=12"
+      ],
+      "op": 0,
+      "expected": 6
+    },
+    {
+      "name": "anchor_fence_mismatch",
+      "mutations": [
+        "e.anchor.next.fence=22"
+      ],
+      "op": 0,
+      "expected": 6
+    },
+    {
+      "name": "anchor_digest_mismatch",
+      "mutations": [
+        "e.anchor.candidate_hash=[1,1,1,1]"
+      ],
+      "op": 0,
+      "expected": 6
+    },
+    {
+      "name": "anchor_staging_mismatch",
+      "mutations": [
+        "e.anchor.staging_hash=[1,1,1,1]"
+      ],
+      "op": 0,
+      "expected": 6
+    },
+    {
+      "name": "anchor_old_mismatch",
+      "mutations": [
+        "e.anchor.old.state=[1,1,1,1]"
+      ],
+      "op": 0,
+      "expected": 6
+    },
+    {
+      "name": "independent_required",
+      "mutations": [
+        "e.independent_anchor=false",
+        "e.published=c.next"
+      ],
+      "op": 1,
+      "expected": 2
+    },
+    {
+      "name": "later_current_replay",
+      "mutations": [
+        "e.published=c.next",
+        "e.current.revision=12"
+      ],
+      "op": 1,
+      "expected": 7
+    }
+  ]
+}
