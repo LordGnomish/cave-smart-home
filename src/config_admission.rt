@@ -187,3 +187,105 @@ fn cfg_padding_hidden_ttl() {let mut h=cfg_header();let mut a=cfg_rows();a[2].tt
 
 #[test]
 fn cfg_one_record() {let mut h=cfg_header();let mut a=cfg_rows();h.count=1;h.decoded_count=1;a[1]=a[2];let r=cfg_admission(h,a);assert!(r.code==0 && r.generation==h.generation && r.count==h.count);}
+
+// Bounded byte projection. Trusted caller supplies exact length, zero-filled unused slots and separately authenticated envelope/registry/checkpoint.
+pub fn cfg_wire(header:[u8;40],raw:[[u8;64];16],actual_len:u64,expected_previous:u64,expected_registry:u64,manifest_verified:bool,checkpoint_verified:bool)->CfgVerdict {
+if header[0]!=67 || header[1]!=65 || header[2]!=86 || header[3]!=69 || header[4]!=67 || header[5]!=70 || header[6]!=71 || header[7]!=49 {return cfg_deny(10);}
+let count=(header[10] as u16) | ((header[11] as u16) << 8);
+if count==0 || count>16 {return cfg_deny(4);}
+if actual_len!=40+(count as u64)*64 {return cfg_deny(10);}
+let h=CfgHeader {schema:(header[8] as u16) | ((header[9] as u16) << 8),generation:(header[24] as u64) | ((header[25] as u64) << 8) | ((header[26] as u64) << 16) | ((header[27] as u64) << 24) | ((header[28] as u64) << 32) | ((header[29] as u64) << 40) | ((header[30] as u64) << 48) | ((header[31] as u64) << 56),previous:(header[16] as u64) | ((header[17] as u64) << 8) | ((header[18] as u64) << 16) | ((header[19] as u64) << 24) | ((header[20] as u64) << 32) | ((header[21] as u64) << 40) | ((header[22] as u64) << 48) | ((header[23] as u64) << 56),expected_previous:expected_previous,count:count as u32,decoded_count:count as u32,registry:(header[32] as u64) | ((header[33] as u64) << 8) | ((header[34] as u64) << 16) | ((header[35] as u64) << 24) | ((header[36] as u64) << 32) | ((header[37] as u64) << 40) | ((header[38] as u64) << 48) | ((header[39] as u64) << 56),expected_registry:expected_registry,manifest_verified:manifest_verified,checkpoint_verified:checkpoint_verified,reserved:(header[12] as u32) | ((header[13] as u32) << 8) | ((header[14] as u32) << 16) | ((header[15] as u32) << 24)};
+let mut a=[CfgRow {loop_id:0,controller:0,physical:0,profile:0,profile_revision:0,binding:0,required_channels:0,kind:0,mode:0,phase_mask:0,reserved:0,ttl:0};16];
+let mut i:usize=0;
+while i<16 {
+let row=raw[i];
+if row[54]!=0 || row[55]!=0 {return cfg_deny(10);}
+a[i]=CfgRow {loop_id:(row[0] as u64) | ((row[1] as u64) << 8) | ((row[2] as u64) << 16) | ((row[3] as u64) << 24) | ((row[4] as u64) << 32) | ((row[5] as u64) << 40) | ((row[6] as u64) << 48) | ((row[7] as u64) << 56),controller:(row[8] as u64) | ((row[9] as u64) << 8) | ((row[10] as u64) << 16) | ((row[11] as u64) << 24) | ((row[12] as u64) << 32) | ((row[13] as u64) << 40) | ((row[14] as u64) << 48) | ((row[15] as u64) << 56),physical:(row[16] as u64) | ((row[17] as u64) << 8) | ((row[18] as u64) << 16) | ((row[19] as u64) << 24) | ((row[20] as u64) << 32) | ((row[21] as u64) << 40) | ((row[22] as u64) << 48) | ((row[23] as u64) << 56),profile:(row[24] as u64) | ((row[25] as u64) << 8) | ((row[26] as u64) << 16) | ((row[27] as u64) << 24) | ((row[28] as u64) << 32) | ((row[29] as u64) << 40) | ((row[30] as u64) << 48) | ((row[31] as u64) << 56),profile_revision:(row[32] as u64) | ((row[33] as u64) << 8) | ((row[34] as u64) << 16) | ((row[35] as u64) << 24) | ((row[36] as u64) << 32) | ((row[37] as u64) << 40) | ((row[38] as u64) << 48) | ((row[39] as u64) << 56),binding:(row[40] as u64) | ((row[41] as u64) << 8) | ((row[42] as u64) << 16) | ((row[43] as u64) << 24) | ((row[44] as u64) << 32) | ((row[45] as u64) << 40) | ((row[46] as u64) << 48) | ((row[47] as u64) << 56),required_channels:(row[48] as u16) | ((row[49] as u16) << 8),kind:row[50],mode:row[51],phase_mask:row[52],reserved:row[53],ttl:(row[56] as u64) | ((row[57] as u64) << 8) | ((row[58] as u64) << 16) | ((row[59] as u64) << 24) | ((row[60] as u64) << 32) | ((row[61] as u64) << 40) | ((row[62] as u64) << 48) | ((row[63] as u64) << 56)};
+i=i+1;
+}
+return cfg_admission(h,a);
+}
+
+fn cfg_wire_header()->[u8;40] {return [67,65,86,69,67,70,71,49,1,0,2,0,0,0,0,0,7,0,0,0,0,0,0,0,8,0,0,0,0,0,0,0,90,0,0,0,0,0,0,0];}
+fn cfg_wire_rows()->[[u8;64];16] {let mut a=[[0u8;64];16];a[0]=[1,0,0,0,0,0,0,0,10,0,0,0,0,0,0,0,20,0,0,0,0,0,0,0,70,0,0,0,0,0,0,0,8,0,0,0,0,0,0,0,30,0,0,0,0,0,0,0,3,0,1,1,7,0,0,0,60,0,0,0,0,0,0,0];a[1]=[2,0,0,0,0,0,0,0,11,0,0,0,0,0,0,0,21,0,0,0,0,0,0,0,80,0,0,0,0,0,0,0,3,0,0,0,0,0,0,0,31,0,0,0,0,0,0,0,1,0,4,0,0,0,0,0,30,0,0,0,0,0,0,0];return a;}
+
+#[test]
+fn cfg_wire_valid(){let mut h=cfg_wire_header();let mut a=cfg_wire_rows();let v=cfg_wire(h,a,168,7,90,true,true);assert!(v.code==0 && v.generation==8 && v.count==2);}
+
+#[test]
+fn cfg_wire_magic(){let mut h=cfg_wire_header();let mut a=cfg_wire_rows();h[0]=0;let v=cfg_wire(h,a,168,7,90,true,true);assert!(v.code==10 && v.generation==0 && v.count==0);}
+
+#[test]
+fn cfg_wire_length_short(){let mut h=cfg_wire_header();let mut a=cfg_wire_rows();let v=cfg_wire(h,a,167,7,90,true,true);assert!(v.code==10 && v.generation==0 && v.count==0);}
+
+#[test]
+fn cfg_wire_length_extra(){let mut h=cfg_wire_header();let mut a=cfg_wire_rows();let v=cfg_wire(h,a,169,7,90,true,true);assert!(v.code==10 && v.generation==0 && v.count==0);}
+
+#[test]
+fn cfg_wire_zero_count(){let mut h=cfg_wire_header();let mut a=cfg_wire_rows();h[10]=0;let v=cfg_wire(h,a,168,7,90,true,true);assert!(v.code==4 && v.generation==0 && v.count==0);}
+
+#[test]
+fn cfg_wire_count_upper(){let mut h=cfg_wire_header();let mut a=cfg_wire_rows();h[11]=1;let v=cfg_wire(h,a,168,7,90,true,true);assert!(v.code==4 && v.generation==0 && v.count==0);}
+
+#[test]
+fn cfg_wire_count_17(){let mut h=cfg_wire_header();let mut a=cfg_wire_rows();h[10]=17;let v=cfg_wire(h,a,168,7,90,true,true);assert!(v.code==4 && v.generation==0 && v.count==0);}
+
+#[test]
+fn cfg_wire_schema_upper(){let mut h=cfg_wire_header();let mut a=cfg_wire_rows();h[9]=1;let v=cfg_wire(h,a,168,7,90,true,true);assert!(v.code==2 && v.generation==0 && v.count==0);}
+
+#[test]
+fn cfg_wire_header_reserved(){let mut h=cfg_wire_header();let mut a=cfg_wire_rows();h[15]=1;let v=cfg_wire(h,a,168,7,90,true,true);assert!(v.code==2 && v.generation==0 && v.count==0);}
+
+#[test]
+fn cfg_wire_generation_high(){let mut h=cfg_wire_header();let mut a=cfg_wire_rows();h[31]=1;let v=cfg_wire(h,a,168,7,90,true,true);assert!(v.code==3 && v.generation==0 && v.count==0);}
+
+#[test]
+fn cfg_wire_registry_high(){let mut h=cfg_wire_header();let mut a=cfg_wire_rows();h[39]=1;let v=cfg_wire(h,a,168,7,90,true,true);assert!(v.code==2 && v.generation==0 && v.count==0);}
+
+#[test]
+fn cfg_wire_previous_high(){let mut h=cfg_wire_header();let mut a=cfg_wire_rows();h[23]=1;let v=cfg_wire(h,a,168,7,90,true,true);assert!(v.code==3 && v.generation==0 && v.count==0);}
+
+#[test]
+fn cfg_wire_row_padding54(){let mut h=cfg_wire_header();let mut a=cfg_wire_rows();a[0][54]=1;let v=cfg_wire(h,a,168,7,90,true,true);assert!(v.code==10 && v.generation==0 && v.count==0);}
+
+#[test]
+fn cfg_wire_row_padding55(){let mut h=cfg_wire_header();let mut a=cfg_wire_rows();a[1][55]=1;let v=cfg_wire(h,a,168,7,90,true,true);assert!(v.code==10 && v.generation==0 && v.count==0);}
+
+#[test]
+fn cfg_wire_row_reserved(){let mut h=cfg_wire_header();let mut a=cfg_wire_rows();a[0][53]=1;let v=cfg_wire(h,a,168,7,90,true,true);assert!(v.code==6 && v.generation==0 && v.count==0);}
+
+#[test]
+fn cfg_wire_phase_invalid(){let mut h=cfg_wire_header();let mut a=cfg_wire_rows();a[0][52]=8;let v=cfg_wire(h,a,168,7,90,true,true);assert!(v.code==6 && v.generation==0 && v.count==0);}
+
+#[test]
+fn cfg_wire_mode_invalid(){let mut h=cfg_wire_header();let mut a=cfg_wire_rows();a[0][51]=2;let v=cfg_wire(h,a,168,7,90,true,true);assert!(v.code==6 && v.generation==0 && v.count==0);}
+
+#[test]
+fn cfg_wire_kind_invalid(){let mut h=cfg_wire_header();let mut a=cfg_wire_rows();a[1][50]=6;let v=cfg_wire(h,a,168,7,90,true,true);assert!(v.code==6 && v.generation==0 && v.count==0);}
+
+#[test]
+fn cfg_wire_loop_high_endian(){let mut h=cfg_wire_header();let mut a=cfg_wire_rows();a[1][7]=1;let v=cfg_wire(h,a,168,7,90,true,true);assert!(v.code==0 && v.generation==8 && v.count==2);}
+
+#[test]
+fn cfg_wire_loop_high_out_of_order(){let mut h=cfg_wire_header();let mut a=cfg_wire_rows();a[0][7]=1;let v=cfg_wire(h,a,168,7,90,true,true);assert!(v.code==5 && v.generation==0 && v.count==0);}
+
+#[test]
+fn cfg_wire_ttl_high(){let mut h=cfg_wire_header();let mut a=cfg_wire_rows();a[0][63]=1;let v=cfg_wire(h,a,168,7,90,true,true);assert!(v.code==6 && v.generation==0 && v.count==0);}
+
+#[test]
+fn cfg_wire_physical_alias(){let mut h=cfg_wire_header();let mut a=cfg_wire_rows();a[1][16]=20;let v=cfg_wire(h,a,168,7,90,true,true);assert!(v.code==7 && v.generation==0 && v.count==0);}
+
+#[test]
+fn cfg_wire_binding_alias(){let mut h=cfg_wire_header();let mut a=cfg_wire_rows();a[1][40]=30;let v=cfg_wire(h,a,168,7,90,true,true);assert!(v.code==7 && v.generation==0 && v.count==0);}
+
+#[test]
+fn cfg_wire_row_extra_hidden(){let mut h=cfg_wire_header();let mut a=cfg_wire_rows();a[2][48]=1;let v=cfg_wire(h,a,168,7,90,true,true);assert!(v.code==9 && v.generation==0 && v.count==0);}
+
+#[test]
+fn cfg_wire_row_hidden_pad(){let mut h=cfg_wire_header();let mut a=cfg_wire_rows();a[15][55]=1;let v=cfg_wire(h,a,168,7,90,true,true);assert!(v.code==10 && v.generation==0 && v.count==0);}
+
+#[test]
+fn cfg_wire_one_row(){let mut h=cfg_wire_header();let mut a=cfg_wire_rows();h[10]=1;a[1]=a[2];let v=cfg_wire(h,a,104,7,90,true,true);assert!(v.code==0 && v.generation==8 && v.count==1);}
+
+#[test]
+fn cfg_wire_one_row_trailing(){let mut h=cfg_wire_header();let mut a=cfg_wire_rows();h[10]=1;let v=cfg_wire(h,a,104,7,90,true,true);assert!(v.code==9 && v.generation==0 && v.count==0);}
