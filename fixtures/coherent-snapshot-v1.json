@@ -157,7 +157,8 @@
     {
       "name": "out_of_order_spec",
       "mutations": [
-        "s[0].channel=3"
+        "s[0].channel=3",
+        "o[0].channel=3"
       ],
       "expected": {
         "code": 2,
