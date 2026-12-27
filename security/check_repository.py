@@ -29,6 +29,21 @@ DEPENDENCY_FILES = re.compile(
 )
 APPLICATION_MODULES = frozenset({'idm_reference', 'hue_reference', 'goe_reference', 'mcp_reference', 'homeassistant_reference', 'zehnder_reference', 'adapter_envelope', 'sma_reference', 'reconcile'})
 HAS_PYTHON_REFERENCE = True
+# Non-runtime Python fixtures/tooling are explicitly scoped, not part of the nine
+# application modules covered by the workflow's Python SAST lane.
+REFERENCE_TESTS = frozenset({
+    'tests/admission_support.py', 'tests/test_config_bounds.py',
+    'tests/test_goe_decoder_contract.py', 'tests/test_homeassistant_observation_contract.py',
+    'tests/test_hue_decoder_contract.py', 'tests/test_hue_reference.py',
+    'tests/test_idm_decoder_contract.py', 'tests/test_idm_mcp_projection.py',
+    'tests/test_malformed_startup_rejection.py', 'tests/test_mcp_readonly_smoke.py',
+    'tests/test_mcp_stdio_framing.py', 'tests/test_planner_safety_guards.py',
+    'tests/test_reference.py', 'tests/test_sma_decoder_contract.py',
+    'tests/test_zehnder_decoder_contract.py', 'tests/test_zehnder_mcp_projection.py',
+})
+GUARD_TOOLS = frozenset({'security/check_repository.py', 'security/test_repository_guard.py'})
+APPROVED_PYTHON_PATHS = frozenset(f'{m}.py' for m in APPLICATION_MODULES) | REFERENCE_TESTS | GUARD_TOOLS
+
 RULES = (
     ("private-key", re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH |DSA |PGP )?PRIVATE KEY-----")),
     ("github-token", re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,})\b")),
@@ -55,6 +70,10 @@ def source_path(path: str) -> PurePosixPath:
         raise GuardError("private/generated path")
     if p.suffix.lower() in BANNED_SUFFIXES or low.startswith((".env", "credentials", "secrets")):
         raise GuardError("private/secret/model artifact path")
+    if low == "pyproject.toml" and path != "pyproject.toml":
+        raise GuardError("additional Python manifest requires approved lock/audit update")
+    if p.suffix.lower() in {".py", ".pyw", ".pyi"} and path not in APPROVED_PYTHON_PATHS:
+        raise GuardError("new Python source/tool requires explicit scanner scope")
     if DEPENDENCY_FILES.fullmatch(p.name):
         raise GuardError("dependency manifest requires approved lock/audit update")
     return p
@@ -123,8 +142,6 @@ def run(root: Path) -> None:
             src = source_path(name)
             if not HAS_PYTHON_REFERENCE and not (src.suffix == ".md" or name in {"LICENSE", ".gitignore"} or name.startswith(("security/", ".github/workflows/"))):
                 raise GuardError("new runtime source requires explicit security coverage")
-            if HAS_PYTHON_REFERENCE and "/" not in name and src.suffix == ".py" and src.stem not in APPLICATION_MODULES:
-                raise GuardError("new Python module requires explicit scanner scope")
             path = root.joinpath(*src.parts)
             # Do not follow tracked symlinks or symlinked parents.
             if path.resolve(strict=True) != path or not stat.S_ISREG(path.lstat().st_mode):
