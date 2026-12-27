@@ -10,9 +10,18 @@
 #include <unistd.h>
 #include <limits.h>
 /* Synthetic isolated receipt consumption, never real device I/O. */
+/* Typed subset of the existing native Hue verdict, power on/off only.
+ * Values are fixture evidence, NOT an authenticated native verdict or FFI. */
+typedef struct {
+    sqlite3_int64 receipt_id,pair_epoch,policy_generation,policy_until;
+    sqlite3_int64 controller,physical,binding,registry,profile,profile_revision;
+    sqlite3_int64 intent_seq,observation_expiry,op,value;
+    int verified;
+} HueFixture;
 typedef struct {
     sqlite3_int64 scope,rev,cfg,snap,sf,lease,lf,obs,now,expires;
     const char *attempt,*emission,*oldhash,*newhash,*cfghash,*receipt;
+    const HueFixture *hue;
 } Args;
 #define A64 "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 #define B64 "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
@@ -24,12 +33,19 @@ static int exec_sql(sqlite3 *db,const char *q){return sqlite3_exec(db,q,NULL,NUL
 static int setup(sqlite3 *db) {
     return exec_sql(db,"CREATE TABLE authority(scope INTEGER PRIMARY KEY, rev INTEGER NOT NULL, digest TEXT NOT NULL, cfg INTEGER NOT NULL, cfg_hash TEXT NOT NULL, receipt TEXT NOT NULL, snap INTEGER NOT NULL, sf INTEGER NOT NULL, lease INTEGER NOT NULL, lf INTEGER NOT NULL, obs INTEGER NOT NULL, consumed_snap INTEGER NOT NULL, consumed_sf INTEGER NOT NULL, consumed_obs INTEGER NOT NULL, valid_until INTEGER NOT NULL, safe INTEGER NOT NULL, cutover INTEGER NOT NULL, known INTEGER NOT NULL);"
     "INSERT INTO authority VALUES(1,30,'" A64 "',2,'" C64 "','" D64 "',11,21,5,7,101,10,20,100,1050,1,0,1);"
-    "CREATE TABLE consumption(attempt TEXT PRIMARY KEY, scope INTEGER NOT NULL REFERENCES authority(scope), emission TEXT NOT NULL, old_rev INTEGER NOT NULL, old_hash TEXT NOT NULL, next_rev INTEGER NOT NULL, next_hash TEXT NOT NULL, cfg INTEGER NOT NULL, cfg_hash TEXT NOT NULL, receipt TEXT NOT NULL, snap INTEGER NOT NULL, sf INTEGER NOT NULL, lease INTEGER NOT NULL, lf INTEGER NOT NULL, obs INTEGER NOT NULL, expires INTEGER NOT NULL, UNIQUE(scope,emission), UNIQUE(scope,cfg,snap), UNIQUE(scope,cfg,sf), UNIQUE(scope,cfg,obs));");
+    "CREATE TABLE consumption(attempt TEXT PRIMARY KEY, scope INTEGER NOT NULL REFERENCES authority(scope), emission TEXT NOT NULL, old_rev INTEGER NOT NULL, old_hash TEXT NOT NULL, next_rev INTEGER NOT NULL, next_hash TEXT NOT NULL, cfg INTEGER NOT NULL, cfg_hash TEXT NOT NULL, receipt TEXT NOT NULL, snap INTEGER NOT NULL, sf INTEGER NOT NULL, lease INTEGER NOT NULL, lf INTEGER NOT NULL, obs INTEGER NOT NULL, expires INTEGER NOT NULL, UNIQUE(scope,emission), UNIQUE(scope,cfg,snap), UNIQUE(scope,cfg,sf), UNIQUE(scope,cfg,obs));"
+    "CREATE TABLE hue_authority(scope INTEGER PRIMARY KEY, receipt_id INTEGER NOT NULL, epoch INTEGER NOT NULL, policy INTEGER NOT NULL, policy_until INTEGER NOT NULL, controller INTEGER NOT NULL, physical INTEGER NOT NULL, binding INTEGER NOT NULL, registry INTEGER NOT NULL, profile INTEGER NOT NULL, profile_revision INTEGER NOT NULL, intent_seq INTEGER NOT NULL, observation_expiry INTEGER NOT NULL, op INTEGER NOT NULL, value INTEGER NOT NULL);"
+    "CREATE TABLE hue_intent(attempt TEXT PRIMARY KEY REFERENCES consumption(attempt), scope INTEGER NOT NULL, receipt_id INTEGER NOT NULL, epoch INTEGER NOT NULL, policy INTEGER NOT NULL, policy_until INTEGER NOT NULL, controller INTEGER NOT NULL, physical INTEGER NOT NULL, binding INTEGER NOT NULL, registry INTEGER NOT NULL, profile INTEGER NOT NULL, profile_revision INTEGER NOT NULL, intent_seq INTEGER NOT NULL, observation_expiry INTEGER NOT NULL, op INTEGER NOT NULL, value INTEGER NOT NULL, admitted_at INTEGER NOT NULL, status INTEGER NOT NULL CHECK(status IN(0,2,3)));"
+    "INSERT INTO hue_authority VALUES(1,77,7,42,1050,11,22,3,3,4,8,11,1030,2,1);");
 }
 static int bind_int(sqlite3_stmt *st,const char *key,sqlite3_int64 n){int i=sqlite3_bind_parameter_index(st,key);return !i||sqlite3_bind_int64(st,i,n)==SQLITE_OK;}
 static int bind_text(sqlite3_stmt *st,const char *key,const char *v){int i=sqlite3_bind_parameter_index(st,key);return !i||sqlite3_bind_text(st,i,v,-1,SQLITE_TRANSIENT)==SQLITE_OK;}
+static int bind_hue(sqlite3_stmt *st,const HueFixture *h) {
+    return !h||(bind_int(st,":rid",h->receipt_id)&&bind_int(st,":epoch",h->pair_epoch)&&bind_int(st,":policy",h->policy_generation)&&bind_int(st,":policy_until",h->policy_until)&&bind_int(st,":controller",h->controller)&&bind_int(st,":physical",h->physical)&&bind_int(st,":binding",h->binding)&&bind_int(st,":registry",h->registry)&&bind_int(st,":profile",h->profile)&&bind_int(st,":profile_revision",h->profile_revision)&&bind_int(st,":intent_seq",h->intent_seq)&&bind_int(st,":observation_expiry",h->observation_expiry)&&bind_int(st,":op",h->op)&&bind_int(st,":value",h->value));
+}
+#define HUE_EXACT "scope=:scope AND receipt_id=:rid AND epoch=:epoch AND policy=:policy AND policy_until=:policy_until AND controller=:controller AND physical=:physical AND binding=:binding AND registry=:registry AND profile=:profile AND profile_revision=:profile_revision AND intent_seq=:intent_seq AND observation_expiry=:observation_expiry AND op=:op AND value=:value"
 static int bind_all(sqlite3_stmt *st,Args x) {
-    return bind_int(st,":scope",x.scope)&&bind_int(st,":rev",x.rev)&&bind_int(st,":nextrev",x.rev+1)&&bind_int(st,":cfg",x.cfg)&&bind_int(st,":snap",x.snap)&&bind_int(st,":sf",x.sf)&&bind_int(st,":lease",x.lease)&&bind_int(st,":lf",x.lf)&&bind_int(st,":obs",x.obs)&&bind_int(st,":now",x.now)&&bind_int(st,":expires",x.expires)&&bind_text(st,":attempt",x.attempt)&&bind_text(st,":emission",x.emission)&&bind_text(st,":oldhash",x.oldhash)&&bind_text(st,":newhash",x.newhash)&&bind_text(st,":cfghash",x.cfghash)&&bind_text(st,":receipt",x.receipt);
+    return bind_hue(st,x.hue)&&bind_int(st,":scope",x.scope)&&bind_int(st,":rev",x.rev)&&bind_int(st,":nextrev",x.rev+1)&&bind_int(st,":cfg",x.cfg)&&bind_int(st,":snap",x.snap)&&bind_int(st,":sf",x.sf)&&bind_int(st,":lease",x.lease)&&bind_int(st,":lf",x.lf)&&bind_int(st,":obs",x.obs)&&bind_int(st,":now",x.now)&&bind_int(st,":expires",x.expires)&&bind_text(st,":attempt",x.attempt)&&bind_text(st,":emission",x.emission)&&bind_text(st,":oldhash",x.oldhash)&&bind_text(st,":newhash",x.newhash)&&bind_text(st,":cfghash",x.cfghash)&&bind_text(st,":receipt",x.receipt);
 }
 static int count(sqlite3 *db,const char *q,const Args *x,sqlite3_int64 *out) {
     sqlite3_stmt *st=NULL; int ok=0;
@@ -50,23 +66,38 @@ static int hash_ok(const char *s){if(!s||strlen(s)!=64)return 0;for(size_t i=0;i
  * 3 conflict/invalid; 4 stale/expired; -1 error/unknown, reconcile receipt.
  * fault is used only by this isolated experiment. */
 static int consume(sqlite3 *db,Args x,int fault) {
+    const HueFixture *h=x.hue;
+    if(h&&(h->verified!=1||h->receipt_id<=0||h->pair_epoch<=0||h->policy_generation<=0||h->policy_until<x.expires||h->controller<=0||h->physical<=0||h->binding<=0||h->registry<=0||h->profile<=0||h->profile_revision<=0||h->intent_seq<=0||h->observation_expiry<x.expires||!((h->op==1&&h->value==0)||(h->op==2&&h->value==1))))return 3;
     if(x.scope<=0||x.rev<=0||x.rev==INT64_MAX||x.cfg<=0||x.snap<=0||x.sf<=0||x.lease<=0||x.lf<=0||x.obs<=0||x.now<0||x.expires<=0||!x.attempt||strlen(x.attempt)==0||strlen(x.attempt)>64||!hash_ok(x.emission)||!hash_ok(x.oldhash)||!hash_ok(x.newhash)||!hash_ok(x.cfghash)||!hash_ok(x.receipt)||!strcmp(x.oldhash,x.newhash))return 3;
     if(!exec_sql(db,"BEGIN IMMEDIATE"))return -1;
     sqlite3_int64 found=0;int result=-1,changed=0;
     if(!count(db,"SELECT COUNT(*) FROM consumption WHERE attempt=:attempt",&x,&found))goto rollback;
     if(found!=0) {
         if(!count(db,"SELECT COUNT(*) FROM consumption WHERE attempt=:attempt AND scope=:scope AND emission=:emission AND old_rev=:rev AND old_hash=:oldhash AND next_rev=:nextrev AND next_hash=:newhash AND cfg=:cfg AND cfg_hash=:cfghash AND receipt=:receipt AND snap=:snap AND sf=:sf AND lease=:lease AND lf=:lf AND obs=:obs AND expires=:expires",&x,&found))goto rollback;
-        result=found==1?2:3;goto commit;
+        if(found==1){
+            if(!count(db,x.hue?"SELECT COUNT(*) FROM hue_intent WHERE attempt=:attempt AND " HUE_EXACT:"SELECT COUNT(*) FROM hue_intent WHERE attempt=:attempt",&x,&found))goto rollback;
+            result=(x.hue?found==1:found==0)?2:3;
+        }else result=3;
+        goto commit;
     }
     if(!count(db,"SELECT COUNT(*) FROM consumption WHERE scope=:scope AND (emission=:emission OR (cfg=:cfg AND (snap=:snap OR sf=:sf OR obs=:obs)))",&x,&found))goto rollback;
     if(found!=0){result=3;goto commit;}
+    /* A new attempt or even a non-Hue consumption cannot bypass an unresolved
+     * Hue intent for this scope. Recovery reads historical evidence only. */
+    if(!count(db,"SELECT COUNT(*) FROM hue_intent WHERE scope=:scope AND status IN(0,2)",&x,&found))goto rollback;
+    if(found!=0){result=4;goto commit;}
     if(x.now>=x.expires){result=4;goto commit;}
+    if(x.hue){
+        if(!count(db,"SELECT COUNT(*) FROM hue_authority WHERE " HUE_EXACT " AND policy_until>:now AND observation_expiry>:now",&x,&found))goto rollback;
+        if(found!=1){result=4;goto commit;}
+    }
     if(!mutate(db,"UPDATE authority SET rev=:nextrev,digest=:newhash,consumed_snap=:snap,consumed_sf=:sf,consumed_obs=:obs WHERE scope=:scope AND rev=:rev AND digest=:oldhash AND cfg=:cfg AND cfg_hash=:cfghash AND receipt=:receipt AND snap=:snap AND sf=:sf AND lease=:lease AND lf=:lf AND obs=:obs AND consumed_snap<:snap AND consumed_sf<:sf AND consumed_obs<:obs AND valid_until>:now AND valid_until>=:expires AND safe=1 AND cutover=0 AND known=1",x,&changed))goto rollback;
     if(changed==0){result=4;goto commit;}
     if(changed!=1)goto rollback;
     if(fault==1)goto rollback;
     if(fault==2)_exit(77);
     if(!mutate(db,"INSERT INTO consumption VALUES(:attempt,:scope,:emission,:rev,:oldhash,:nextrev,:newhash,:cfg,:cfghash,:receipt,:snap,:sf,:lease,:lf,:obs,:expires)",x,&changed)||changed!=1)goto rollback;
+    if(x.hue&&(!mutate(db,"INSERT INTO hue_intent SELECT :attempt,scope,receipt_id,epoch,policy,policy_until,controller,physical,binding,registry,profile,profile_revision,intent_seq,observation_expiry,op,value,:now,0 FROM hue_authority WHERE " HUE_EXACT,x,&changed)||changed!=1))goto rollback;
     result=1;
 commit:
     if(!exec_sql(db,"COMMIT"))goto rollback;
@@ -90,6 +121,8 @@ static sqlite3 *open_db(const char *path,int file){
 fail: if(db)sqlite3_close(db);return NULL;
 }
 #define CHECK(name,expr) do{if(!(expr)){fprintf(stderr,"FAIL %s\n",name);return 1;}puts("PASS " name);++passed;}while(0)
+
+#include "hue_dispatch_fixture.inc"
 int main(void){
     unsigned passed=0; sqlite3 *db=open_db(":memory:",0);
     if(!db||!setup(db))return 1;
@@ -129,5 +162,5 @@ int main(void){
     CHECK("file_close_reopen",sqlite3_close(db)==SQLITE_OK&&(db=open_db(path,1))&&verify(db,1));
     if(sqlite3_close(db)!=SQLITE_OK)return 1;
     (void)unlink(path);char side[PATH_MAX];snprintf(side,sizeof side,"%s/app.db-wal",dir);(void)unlink(side);snprintf(side,sizeof side,"%s/app.db-shm",dir);(void)unlink(side);if(rmdir(dir)!=0)return 1;
-    printf("%u named tests passed; sqlite %s\n",passed,sqlite3_libversion());return 0;
+    printf("%u named tests passed; sqlite %s\n",passed,sqlite3_libversion());return hue_dispatch_tests();
 }
