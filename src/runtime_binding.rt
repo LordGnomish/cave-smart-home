@@ -1,0 +1,243 @@
+#![targets("x86_64-linux")]
+use config_admission::CfgRow;
+use snapshot_receipt::{SnapshotCandidate,SnapshotCheckpoint,SnapshotCommitEvidence,snapshot_receipt};
+use lighting_intent::{LightingInput,lighting_intent};
+use ventilation_intent::{VentInput,ventilation_intent};
+// Research pipeline: composes actual domain policies with already-published receipt and exact active config/lease. Evidence flags are external preconditions, not authentication. No device I/O, no consumption CAS, no commands.
+#[derive(Copy, Clone)]
+pub struct RuntimeContext {pub generation:u64,pub registry:u64,pub config_digest:[u64;4],pub receipt_config_digest:[u64;4],pub lease_config_digest:[u64;4],pub lease_generation:u64,pub active_until:u64,pub receipt_until:u64,pub lease_until:u64,pub lease_id:u64,pub lease_fence:u64,pub current_lease_id:u64,pub current_lease_fence:u64,pub last_consumed_revision:u64,pub last_consumed_fence:u64,pub now:u64,pub capture:u64,pub obs_seq:u64,pub last_obs_seq:u64,pub observed_mask:u16,pub active_verified:bool,pub row_verified:bool,pub lease_verified:bool,pub consumption_verified:bool,pub projection_verified:bool,pub policy_verified:bool,pub cutover_clear:bool,pub time_verified:bool,pub commit_known:bool}
+#[derive(Copy, Clone)]
+pub struct RuntimeProposal {pub status:u8,pub domain_status:u8,pub op:u8,pub kind:u8,pub loop_id:u64,pub value:u16,pub expires:u64,pub generation:u64,pub config_digest:[u64;4],pub receipt_hash:[u64;4],pub snapshot_revision:u64,pub snapshot_fence:u64,pub lease:u64,pub lease_fence:u64,pub controller:u64,pub physical:u64,pub binding:u64,pub profile:u64,pub profile_revision:u64,pub obs_seq:u64}
+#[derive(Copy, Clone)]
+pub struct RuntimeGate {pub code:u8,pub expires:u64}
+fn runtime_equal(a:[u64;4],b:[u64;4])->bool {return a[0]==b[0] && a[1]==b[1] && a[2]==b[2] && a[3]==b[3];}
+fn runtime_same_row(a:CfgRow,b:CfgRow)->bool {return a.loop_id==b.loop_id && a.controller==b.controller && a.physical==b.physical && a.profile==b.profile && a.profile_revision==b.profile_revision && a.binding==b.binding && a.required_channels==b.required_channels && a.kind==b.kind && a.mode==b.mode && a.phase_mask==b.phase_mask && a.reserved==b.reserved && a.ttl==b.ttl;}
+fn runtime_empty(status:u8,d:u8)->RuntimeProposal {return RuntimeProposal {status:status,domain_status:d,op:0,kind:0,loop_id:0,value:0,expires:0,generation:0,config_digest:[0,0,0,0],receipt_hash:[0,0,0,0],snapshot_revision:0,snapshot_fence:0,lease:0,lease_fence:0,controller:0,physical:0,binding:0,profile:0,profile_revision:0,obs_seq:0};}
+fn runtime_no(code:u8)->RuntimeGate {return RuntimeGate {code:code,expires:0};}
+fn runtime_gate(r:RuntimeContext,a:CfgRow,leased:CfgRow,c:SnapshotCandidate,e:SnapshotCommitEvidence,kind:u8)->RuntimeGate {
+    if !r.active_verified || !r.row_verified || !r.lease_verified || !r.consumption_verified || !r.projection_verified || !r.policy_verified || !r.cutover_clear || !r.time_verified || !r.commit_known {return runtime_no(10);}
+    if r.generation==0 || r.registry==0 || runtime_equal(r.config_digest,[0,0,0,0]) || !runtime_equal(r.config_digest,r.receipt_config_digest) || !runtime_equal(r.config_digest,r.lease_config_digest) || r.lease_generation!=r.generation {return runtime_no(11);}
+    if a.loop_id==0 || a.controller==0 || a.physical==0 || a.profile==0 || a.profile_revision==0 || a.binding==0 || a.required_channels==0 || a.mode!=1 || a.kind!=kind || a.reserved!=0 || a.phase_mask!=0 || a.ttl==0 || a.ttl>86400 || !runtime_same_row(a,leased) {return runtime_no(12);}
+    if c.next.loop_id!=a.loop_id || c.next.config!=r.generation || c.next.registry!=r.registry || snapshot_receipt(1,c,e)!=1 {return runtime_no(13);}
+    if r.lease_id==0 || r.lease_fence==0 || r.lease_id!=r.current_lease_id || r.lease_fence!=r.current_lease_fence {return runtime_no(14);}
+    if c.next.revision<=r.last_consumed_revision || c.next.fence<=r.last_consumed_fence || r.obs_seq<=r.last_obs_seq || r.observed_mask!=a.required_channels {return runtime_no(15);}
+    if r.capture>r.now || r.active_until<=r.now || r.receipt_until<=r.now || r.lease_until<=r.now {return runtime_no(16);}
+    let Some(end)=r.capture.checked_add(a.ttl) else {return runtime_no(16);};
+    if end<=r.now {return runtime_no(16);}
+    let expiry=if end<r.active_until {end} else {r.active_until};
+    let expiry=if expiry<r.receipt_until {expiry} else {r.receipt_until};
+    let expiry=if expiry<r.lease_until {expiry} else {r.lease_until};
+    return RuntimeGate {code:0,expires:expiry};
+}
+fn runtime_emit(r:RuntimeContext,a:CfgRow,c:SnapshotCandidate,op:u8,value:u16,expiry:u64)->RuntimeProposal {
+    return RuntimeProposal {status:1,domain_status:1,op:op,kind:a.kind,loop_id:a.loop_id,value:value,expires:expiry,generation:r.generation,config_digest:r.config_digest,receipt_hash:c.candidate_hash,snapshot_revision:c.next.revision,snapshot_fence:c.next.fence,lease:r.lease_id,lease_fence:r.lease_fence,controller:a.controller,physical:a.physical,binding:a.binding,profile:a.profile,profile_revision:a.profile_revision,obs_seq:r.obs_seq};
+}
+pub fn runtime_lighting(r:RuntimeContext,a:CfgRow,leased:CfgRow,c:SnapshotCandidate,e:SnapshotCommitEvidence,x:LightingInput)->RuntimeProposal {
+    let v=runtime_gate(r,a,leased,c,e,4);
+    if v.code!=0 {return runtime_empty(v.code,0);}
+    if x.expected_controller!=a.controller || x.controller!=a.controller || x.expected_resource!=a.physical || x.resource!=a.physical || x.expected_profile!=a.profile || x.profile!=a.profile || x.expected_binding!=a.binding || x.binding!=a.binding || x.expected_lease!=r.lease_id || x.lease!=r.lease_id || x.now!=r.now || x.capture!=r.capture || x.ttl!=a.ttl || x.observation_seq!=r.obs_seq || x.last_observation_seq!=r.last_obs_seq {return runtime_empty(17,0);}
+    let p=lighting_intent(x);
+    if p.status!=1 {return runtime_empty(18,p.status);}
+    return runtime_emit(r,a,c,p.op,p.value,v.expires);
+}
+pub fn runtime_ventilation(r:RuntimeContext,a:CfgRow,leased:CfgRow,c:SnapshotCandidate,e:SnapshotCommitEvidence,x:VentInput)->RuntimeProposal {
+    let v=runtime_gate(r,a,leased,c,e,5);
+    if v.code!=0 {return runtime_empty(v.code,0);}
+    if x.expected_binding!=a.binding || x.binding!=a.binding || x.expected_lease!=r.lease_id || x.lease!=r.lease_id || x.now!=r.now || x.capture!=r.capture || x.ttl!=a.ttl || x.snapshot_seq!=r.obs_seq || x.last_seq!=r.last_obs_seq || x.lease_expires!=r.lease_until {return runtime_empty(17,0);}
+    let p=ventilation_intent(x);
+    if p.status!=1 {return runtime_empty(18,p.status);}
+    let expiry=if p.expires<v.expires {p.expires} else {v.expires};
+    return runtime_emit(r,a,c,p.request,0,expiry);
+}
+fn runtime_context()->RuntimeContext {return RuntimeContext {generation:2,registry:3,config_digest:[101,102,103,104],receipt_config_digest:[101,102,103,104],lease_config_digest:[101,102,103,104],lease_generation:2,active_until:1080,receipt_until:1050,lease_until:1070,lease_id:5,lease_fence:7,current_lease_id:5,current_lease_fence:7,last_consumed_revision:10,last_consumed_fence:20,now:1000,capture:990,obs_seq:101,last_obs_seq:100,observed_mask:3,active_verified:true,row_verified:true,lease_verified:true,consumption_verified:true,projection_verified:true,policy_verified:true,cutover_clear:true,time_verified:true,commit_known:true};}
+fn runtime_row()->CfgRow {return CfgRow {loop_id:1,controller:11,physical:22,profile:4,profile_revision:8,binding:3,required_channels:3,kind:4,mode:1,phase_mask:0,reserved:0,ttl:100};}
+fn runtime_candidate()->SnapshotCandidate {return SnapshotCandidate {old:SnapshotCheckpoint {store:7,loop_id:1,revision:10,fence:20,config:2,registry:3,clock:5,state:[11,12,13,14]},next:SnapshotCheckpoint {store:7,loop_id:1,revision:11,fence:21,config:2,registry:3,clock:5,state:[21,22,23,24]},attempt:100,candidate_hash:[31,32,33,34],staging_hash:[41,42,43,44]};}
+fn runtime_evidence(c:SnapshotCandidate)->SnapshotCommitEvidence {return SnapshotCommitEvidence {base:c.old,current:c.next,published:c.next,receipt:c,anchor:c,store_id:7,anchor_id:8,expected_anchor_id:8,base_verified:true,current_verified:true,published_verified:true,receipt_verified:true,anchor_verified:true,candidate_recomputed:true,staging_recomputed:true,atomic_durable:true,anchor_durable:true,independent_anchor:true};}
+fn runtime_light()->LightingInput {return LightingInput {expected_controller:11,expected_resource:22,expected_binding:3,controller:11,resource:22,binding:3,expected_profile:4,profile:4,expected_lease:5,lease:5,observation_seq:101,last_observation_seq:100,intent_seq:11,last_intent_seq:10,now:1000,capture:990,ttl:100,verified:true,lease_verified:true,reachable:true,enabled:true,safety_hold:false,hold:false,scene:false,transition:false,manual:false,manual_policy:1,manual_grace_done:true,power:1,want_power:2,level_mode:0,level_supported:true,level_known:true,level:7500,want_level:4000,min_level:1,max_level:10000,ct_mode:0,ct_supported:true,ct_known:true,ct:250,want_ct:300,min_ct:153,max_ct:500,off_adjust:true};}
+fn runtime_vent()->VentInput {return VentInput {now:1000,capture:990,ttl:100,proposal_ttl:60,lease_expires:1070,expected_lease:5,lease:5,expected_binding:3,binding:3,snapshot_seq:101,last_seq:100,safety_verified:true,safety_fresh:true,installer_certified:true,frost:false,fire:false,pressure:false,stove_hold:false,maintenance:false,manual:false,lease_verified:true,snapshot_verified:true,state_verified:true,co2_present:true,co2_quality:0,co2:1000,co2_low:800,co2_high:1000,rh_present:true,rh_quality:0,rh:5000,rh_low:4500,rh_high:6000,temp_required:false,temp_present:false,temp_quality:1,current:1,dwell:30,interval:60,last_change:900,pending_continuous_verified:true,pending_target:2,pending_since:970,filter_verified:true,filter_fresh:true,filter_status:0};}
+
+#[test]
+fn runtime_light_success(){let mut r=runtime_context();let mut a=runtime_row();let mut leased=a;let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut x=runtime_light();let v=runtime_lighting(r,a,leased,c,e,x);assert!(v.status==1 && v.loop_id==1 && v.domain_status==1 && v.op==2 && v.expires==1050 && v.lease==5 && v.snapshot_revision==11 && v.controller==11 && v.binding==3 && v.config_digest[0]==101 && v.receipt_hash[0]==31);}
+
+#[test]
+fn runtime_light_safety_hold(){let mut r=runtime_context();let mut a=runtime_row();let mut leased=a;let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut x=runtime_light();x.safety_hold=true;let v=runtime_lighting(r,a,leased,c,e,x);assert!(v.status==18 && v.loop_id==0 && v.domain_status==2 && v.op==0 && v.expires==0 && v.lease==0 && v.snapshot_revision==0 && v.controller==0 && v.binding==0 && v.config_digest[0]==0 && v.receipt_hash[0]==0);}
+
+#[test]
+fn runtime_light_manual_yield(){let mut r=runtime_context();let mut a=runtime_row();let mut leased=a;let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut x=runtime_light();x.manual=true;x.manual_policy=2;let v=runtime_lighting(r,a,leased,c,e,x);assert!(v.status==18 && v.loop_id==0 && v.domain_status==2 && v.op==0 && v.expires==0 && v.lease==0 && v.snapshot_revision==0 && v.controller==0 && v.binding==0 && v.config_digest[0]==0 && v.receipt_hash[0]==0);}
+
+#[test]
+fn runtime_light_off_no_change(){let mut r=runtime_context();let mut a=runtime_row();let mut leased=a;let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut x=runtime_light();x.want_power=0;let v=runtime_lighting(r,a,leased,c,e,x);assert!(v.status==18 && v.loop_id==0 && v.domain_status==0 && v.op==0 && v.expires==0 && v.lease==0 && v.snapshot_revision==0 && v.controller==0 && v.binding==0 && v.config_digest[0]==0 && v.receipt_hash[0]==0);}
+
+#[test]
+fn runtime_light_off_preload(){let mut r=runtime_context();let mut a=runtime_row();let mut leased=a;let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut x=runtime_light();x.level_mode=1;let v=runtime_lighting(r,a,leased,c,e,x);assert!(v.status==1 && v.loop_id==1 && v.domain_status==1 && v.op==3 && v.expires==1050 && v.lease==5 && v.snapshot_revision==11 && v.controller==11 && v.binding==3 && v.config_digest[0]==101 && v.receipt_hash[0]==31);}
+
+#[test]
+fn runtime_unverified_config(){let mut r=runtime_context();let mut a=runtime_row();let mut leased=a;let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut x=runtime_light();r.active_verified=false;let v=runtime_lighting(r,a,leased,c,e,x);assert!(v.status==10 && v.loop_id==0 && v.domain_status==0 && v.op==0 && v.expires==0 && v.lease==0 && v.snapshot_revision==0 && v.controller==0 && v.binding==0 && v.config_digest[0]==0 && v.receipt_hash[0]==0);}
+
+#[test]
+fn runtime_unverified_row(){let mut r=runtime_context();let mut a=runtime_row();let mut leased=a;let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut x=runtime_light();r.row_verified=false;let v=runtime_lighting(r,a,leased,c,e,x);assert!(v.status==10 && v.loop_id==0 && v.domain_status==0 && v.op==0 && v.expires==0 && v.lease==0 && v.snapshot_revision==0 && v.controller==0 && v.binding==0 && v.config_digest[0]==0 && v.receipt_hash[0]==0);}
+
+#[test]
+fn runtime_unverified_lease(){let mut r=runtime_context();let mut a=runtime_row();let mut leased=a;let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut x=runtime_light();r.lease_verified=false;let v=runtime_lighting(r,a,leased,c,e,x);assert!(v.status==10 && v.loop_id==0 && v.domain_status==0 && v.op==0 && v.expires==0 && v.lease==0 && v.snapshot_revision==0 && v.controller==0 && v.binding==0 && v.config_digest[0]==0 && v.receipt_hash[0]==0);}
+
+#[test]
+fn runtime_unverified_consumption(){let mut r=runtime_context();let mut a=runtime_row();let mut leased=a;let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut x=runtime_light();r.consumption_verified=false;let v=runtime_lighting(r,a,leased,c,e,x);assert!(v.status==10 && v.loop_id==0 && v.domain_status==0 && v.op==0 && v.expires==0 && v.lease==0 && v.snapshot_revision==0 && v.controller==0 && v.binding==0 && v.config_digest[0]==0 && v.receipt_hash[0]==0);}
+
+#[test]
+fn runtime_unverified_projection(){let mut r=runtime_context();let mut a=runtime_row();let mut leased=a;let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut x=runtime_light();r.projection_verified=false;let v=runtime_lighting(r,a,leased,c,e,x);assert!(v.status==10 && v.loop_id==0 && v.domain_status==0 && v.op==0 && v.expires==0 && v.lease==0 && v.snapshot_revision==0 && v.controller==0 && v.binding==0 && v.config_digest[0]==0 && v.receipt_hash[0]==0);}
+
+#[test]
+fn runtime_cutover(){let mut r=runtime_context();let mut a=runtime_row();let mut leased=a;let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut x=runtime_light();r.cutover_clear=false;let v=runtime_lighting(r,a,leased,c,e,x);assert!(v.status==10 && v.loop_id==0 && v.domain_status==0 && v.op==0 && v.expires==0 && v.lease==0 && v.snapshot_revision==0 && v.controller==0 && v.binding==0 && v.config_digest[0]==0 && v.receipt_hash[0]==0);}
+
+#[test]
+fn runtime_clock_unverified(){let mut r=runtime_context();let mut a=runtime_row();let mut leased=a;let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut x=runtime_light();r.time_verified=false;let v=runtime_lighting(r,a,leased,c,e,x);assert!(v.status==10 && v.loop_id==0 && v.domain_status==0 && v.op==0 && v.expires==0 && v.lease==0 && v.snapshot_revision==0 && v.controller==0 && v.binding==0 && v.config_digest[0]==0 && v.receipt_hash[0]==0);}
+
+#[test]
+fn runtime_unknown_commit(){let mut r=runtime_context();let mut a=runtime_row();let mut leased=a;let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut x=runtime_light();r.commit_known=false;let v=runtime_lighting(r,a,leased,c,e,x);assert!(v.status==10 && v.loop_id==0 && v.domain_status==0 && v.op==0 && v.expires==0 && v.lease==0 && v.snapshot_revision==0 && v.controller==0 && v.binding==0 && v.config_digest[0]==0 && v.receipt_hash[0]==0);}
+
+#[test]
+fn runtime_config_zero(){let mut r=runtime_context();let mut a=runtime_row();let mut leased=a;let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut x=runtime_light();r.generation=0;let v=runtime_lighting(r,a,leased,c,e,x);assert!(v.status==11 && v.loop_id==0 && v.domain_status==0 && v.op==0 && v.expires==0 && v.lease==0 && v.snapshot_revision==0 && v.controller==0 && v.binding==0 && v.config_digest[0]==0 && v.receipt_hash[0]==0);}
+
+#[test]
+fn runtime_digest_zero(){let mut r=runtime_context();let mut a=runtime_row();let mut leased=a;let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut x=runtime_light();r.config_digest=[0,0,0,0];let v=runtime_lighting(r,a,leased,c,e,x);assert!(v.status==11 && v.loop_id==0 && v.domain_status==0 && v.op==0 && v.expires==0 && v.lease==0 && v.snapshot_revision==0 && v.controller==0 && v.binding==0 && v.config_digest[0]==0 && v.receipt_hash[0]==0);}
+
+#[test]
+fn runtime_receipt_digest_mismatch(){let mut r=runtime_context();let mut a=runtime_row();let mut leased=a;let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut x=runtime_light();r.receipt_config_digest[3]=9;let v=runtime_lighting(r,a,leased,c,e,x);assert!(v.status==11 && v.loop_id==0 && v.domain_status==0 && v.op==0 && v.expires==0 && v.lease==0 && v.snapshot_revision==0 && v.controller==0 && v.binding==0 && v.config_digest[0]==0 && v.receipt_hash[0]==0);}
+
+#[test]
+fn runtime_lease_digest_mismatch(){let mut r=runtime_context();let mut a=runtime_row();let mut leased=a;let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut x=runtime_light();r.lease_config_digest[3]=9;let v=runtime_lighting(r,a,leased,c,e,x);assert!(v.status==11 && v.loop_id==0 && v.domain_status==0 && v.op==0 && v.expires==0 && v.lease==0 && v.snapshot_revision==0 && v.controller==0 && v.binding==0 && v.config_digest[0]==0 && v.receipt_hash[0]==0);}
+
+#[test]
+fn runtime_lease_generation_mismatch(){let mut r=runtime_context();let mut a=runtime_row();let mut leased=a;let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut x=runtime_light();r.lease_generation=3;let v=runtime_lighting(r,a,leased,c,e,x);assert!(v.status==11 && v.loop_id==0 && v.domain_status==0 && v.op==0 && v.expires==0 && v.lease==0 && v.snapshot_revision==0 && v.controller==0 && v.binding==0 && v.config_digest[0]==0 && v.receipt_hash[0]==0);}
+
+#[test]
+fn runtime_observe_only(){let mut r=runtime_context();let mut a=runtime_row();let mut leased=a;let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut x=runtime_light();a.mode=0;leased.mode=0;let v=runtime_lighting(r,a,leased,c,e,x);assert!(v.status==12 && v.loop_id==0 && v.domain_status==0 && v.op==0 && v.expires==0 && v.lease==0 && v.snapshot_revision==0 && v.controller==0 && v.binding==0 && v.config_digest[0]==0 && v.receipt_hash[0]==0);}
+
+#[test]
+fn runtime_kind_mismatch(){let mut r=runtime_context();let mut a=runtime_row();let mut leased=a;let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut x=runtime_light();a.kind=5;leased.kind=5;let v=runtime_lighting(r,a,leased,c,e,x);assert!(v.status==12 && v.loop_id==0 && v.domain_status==0 && v.op==0 && v.expires==0 && v.lease==0 && v.snapshot_revision==0 && v.controller==0 && v.binding==0 && v.config_digest[0]==0 && v.receipt_hash[0]==0);}
+
+#[test]
+fn runtime_lease_physical_mismatch(){let mut r=runtime_context();let mut a=runtime_row();let mut leased=a;let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut x=runtime_light();leased.physical=33;let v=runtime_lighting(r,a,leased,c,e,x);assert!(v.status==12 && v.loop_id==0 && v.domain_status==0 && v.op==0 && v.expires==0 && v.lease==0 && v.snapshot_revision==0 && v.controller==0 && v.binding==0 && v.config_digest[0]==0 && v.receipt_hash[0]==0);}
+
+#[test]
+fn runtime_lease_profile_revision_mismatch(){let mut r=runtime_context();let mut a=runtime_row();let mut leased=a;let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut x=runtime_light();leased.profile_revision=9;let v=runtime_lighting(r,a,leased,c,e,x);assert!(v.status==12 && v.loop_id==0 && v.domain_status==0 && v.op==0 && v.expires==0 && v.lease==0 && v.snapshot_revision==0 && v.controller==0 && v.binding==0 && v.config_digest[0]==0 && v.receipt_hash[0]==0);}
+
+#[test]
+fn runtime_lease_binding_mismatch(){let mut r=runtime_context();let mut a=runtime_row();let mut leased=a;let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut x=runtime_light();leased.binding=6;let v=runtime_lighting(r,a,leased,c,e,x);assert!(v.status==12 && v.loop_id==0 && v.domain_status==0 && v.op==0 && v.expires==0 && v.lease==0 && v.snapshot_revision==0 && v.controller==0 && v.binding==0 && v.config_digest[0]==0 && v.receipt_hash[0]==0);}
+
+#[test]
+fn runtime_lease_mask_mismatch(){let mut r=runtime_context();let mut a=runtime_row();let mut leased=a;let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut x=runtime_light();leased.required_channels=1;let v=runtime_lighting(r,a,leased,c,e,x);assert!(v.status==12 && v.loop_id==0 && v.domain_status==0 && v.op==0 && v.expires==0 && v.lease==0 && v.snapshot_revision==0 && v.controller==0 && v.binding==0 && v.config_digest[0]==0 && v.receipt_hash[0]==0);}
+
+#[test]
+fn runtime_snapshot_loop_mismatch(){let mut r=runtime_context();let mut a=runtime_row();let mut leased=a;let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut x=runtime_light();a.loop_id=4;leased.loop_id=4;let v=runtime_lighting(r,a,leased,c,e,x);assert!(v.status==13 && v.loop_id==0 && v.domain_status==0 && v.op==0 && v.expires==0 && v.lease==0 && v.snapshot_revision==0 && v.controller==0 && v.binding==0 && v.config_digest[0]==0 && v.receipt_hash[0]==0);}
+
+#[test]
+fn runtime_snapshot_generation_mismatch(){let mut r=runtime_context();let mut a=runtime_row();let mut leased=a;let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut x=runtime_light();r.generation=3;r.lease_generation=3;let v=runtime_lighting(r,a,leased,c,e,x);assert!(v.status==13 && v.loop_id==0 && v.domain_status==0 && v.op==0 && v.expires==0 && v.lease==0 && v.snapshot_revision==0 && v.controller==0 && v.binding==0 && v.config_digest[0]==0 && v.receipt_hash[0]==0);}
+
+#[test]
+fn runtime_snapshot_registry_mismatch(){let mut r=runtime_context();let mut a=runtime_row();let mut leased=a;let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut x=runtime_light();r.registry=4;let v=runtime_lighting(r,a,leased,c,e,x);assert!(v.status==13 && v.loop_id==0 && v.domain_status==0 && v.op==0 && v.expires==0 && v.lease==0 && v.snapshot_revision==0 && v.controller==0 && v.binding==0 && v.config_digest[0]==0 && v.receipt_hash[0]==0);}
+
+#[test]
+fn runtime_receipt_not_published(){let mut r=runtime_context();let mut a=runtime_row();let mut leased=a;let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut x=runtime_light();e.published=c.old;let v=runtime_lighting(r,a,leased,c,e,x);assert!(v.status==13 && v.loop_id==0 && v.domain_status==0 && v.op==0 && v.expires==0 && v.lease==0 && v.snapshot_revision==0 && v.controller==0 && v.binding==0 && v.config_digest[0]==0 && v.receipt_hash[0]==0);}
+
+#[test]
+fn runtime_receipt_anchor_mismatch(){let mut r=runtime_context();let mut a=runtime_row();let mut leased=a;let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut x=runtime_light();e.anchor.attempt=101;let v=runtime_lighting(r,a,leased,c,e,x);assert!(v.status==13 && v.loop_id==0 && v.domain_status==0 && v.op==0 && v.expires==0 && v.lease==0 && v.snapshot_revision==0 && v.controller==0 && v.binding==0 && v.config_digest[0]==0 && v.receipt_hash[0]==0);}
+
+#[test]
+fn runtime_receipt_no_durable_proof(){let mut r=runtime_context();let mut a=runtime_row();let mut leased=a;let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut x=runtime_light();e.atomic_durable=false;let v=runtime_lighting(r,a,leased,c,e,x);assert!(v.status==13 && v.loop_id==0 && v.domain_status==0 && v.op==0 && v.expires==0 && v.lease==0 && v.snapshot_revision==0 && v.controller==0 && v.binding==0 && v.config_digest[0]==0 && v.receipt_hash[0]==0);}
+
+#[test]
+fn runtime_lease_revoked(){let mut r=runtime_context();let mut a=runtime_row();let mut leased=a;let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut x=runtime_light();r.current_lease_id=6;let v=runtime_lighting(r,a,leased,c,e,x);assert!(v.status==14 && v.loop_id==0 && v.domain_status==0 && v.op==0 && v.expires==0 && v.lease==0 && v.snapshot_revision==0 && v.controller==0 && v.binding==0 && v.config_digest[0]==0 && v.receipt_hash[0]==0);}
+
+#[test]
+fn runtime_lease_fence_advanced(){let mut r=runtime_context();let mut a=runtime_row();let mut leased=a;let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut x=runtime_light();r.current_lease_fence=8;let v=runtime_lighting(r,a,leased,c,e,x);assert!(v.status==14 && v.loop_id==0 && v.domain_status==0 && v.op==0 && v.expires==0 && v.lease==0 && v.snapshot_revision==0 && v.controller==0 && v.binding==0 && v.config_digest[0]==0 && v.receipt_hash[0]==0);}
+
+#[test]
+fn runtime_revision_consumed(){let mut r=runtime_context();let mut a=runtime_row();let mut leased=a;let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut x=runtime_light();r.last_consumed_revision=11;let v=runtime_lighting(r,a,leased,c,e,x);assert!(v.status==15 && v.loop_id==0 && v.domain_status==0 && v.op==0 && v.expires==0 && v.lease==0 && v.snapshot_revision==0 && v.controller==0 && v.binding==0 && v.config_digest[0]==0 && v.receipt_hash[0]==0);}
+
+#[test]
+fn runtime_fence_consumed(){let mut r=runtime_context();let mut a=runtime_row();let mut leased=a;let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut x=runtime_light();r.last_consumed_fence=21;let v=runtime_lighting(r,a,leased,c,e,x);assert!(v.status==15 && v.loop_id==0 && v.domain_status==0 && v.op==0 && v.expires==0 && v.lease==0 && v.snapshot_revision==0 && v.controller==0 && v.binding==0 && v.config_digest[0]==0 && v.receipt_hash[0]==0);}
+
+#[test]
+fn runtime_observation_already_used(){let mut r=runtime_context();let mut a=runtime_row();let mut leased=a;let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut x=runtime_light();r.last_obs_seq=101;let v=runtime_lighting(r,a,leased,c,e,x);assert!(v.status==15 && v.loop_id==0 && v.domain_status==0 && v.op==0 && v.expires==0 && v.lease==0 && v.snapshot_revision==0 && v.controller==0 && v.binding==0 && v.config_digest[0]==0 && v.receipt_hash[0]==0);}
+
+#[test]
+fn runtime_required_mask_partial(){let mut r=runtime_context();let mut a=runtime_row();let mut leased=a;let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut x=runtime_light();r.observed_mask=1;let v=runtime_lighting(r,a,leased,c,e,x);assert!(v.status==15 && v.loop_id==0 && v.domain_status==0 && v.op==0 && v.expires==0 && v.lease==0 && v.snapshot_revision==0 && v.controller==0 && v.binding==0 && v.config_digest[0]==0 && v.receipt_hash[0]==0);}
+
+#[test]
+fn runtime_active_expired(){let mut r=runtime_context();let mut a=runtime_row();let mut leased=a;let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut x=runtime_light();r.active_until=1000;let v=runtime_lighting(r,a,leased,c,e,x);assert!(v.status==16 && v.loop_id==0 && v.domain_status==0 && v.op==0 && v.expires==0 && v.lease==0 && v.snapshot_revision==0 && v.controller==0 && v.binding==0 && v.config_digest[0]==0 && v.receipt_hash[0]==0);}
+
+#[test]
+fn runtime_receipt_expired(){let mut r=runtime_context();let mut a=runtime_row();let mut leased=a;let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut x=runtime_light();r.receipt_until=1000;let v=runtime_lighting(r,a,leased,c,e,x);assert!(v.status==16 && v.loop_id==0 && v.domain_status==0 && v.op==0 && v.expires==0 && v.lease==0 && v.snapshot_revision==0 && v.controller==0 && v.binding==0 && v.config_digest[0]==0 && v.receipt_hash[0]==0);}
+
+#[test]
+fn runtime_lease_expired(){let mut r=runtime_context();let mut a=runtime_row();let mut leased=a;let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut x=runtime_light();r.lease_until=1000;let v=runtime_lighting(r,a,leased,c,e,x);assert!(v.status==16 && v.loop_id==0 && v.domain_status==0 && v.op==0 && v.expires==0 && v.lease==0 && v.snapshot_revision==0 && v.controller==0 && v.binding==0 && v.config_digest[0]==0 && v.receipt_hash[0]==0);}
+
+#[test]
+fn runtime_capture_future(){let mut r=runtime_context();let mut a=runtime_row();let mut leased=a;let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut x=runtime_light();r.capture=1001;let v=runtime_lighting(r,a,leased,c,e,x);assert!(v.status==16 && v.loop_id==0 && v.domain_status==0 && v.op==0 && v.expires==0 && v.lease==0 && v.snapshot_revision==0 && v.controller==0 && v.binding==0 && v.config_digest[0]==0 && v.receipt_hash[0]==0);}
+
+#[test]
+fn runtime_capture_expired(){let mut r=runtime_context();let mut a=runtime_row();let mut leased=a;let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut x=runtime_light();r.capture=900;let v=runtime_lighting(r,a,leased,c,e,x);assert!(v.status==16 && v.loop_id==0 && v.domain_status==0 && v.op==0 && v.expires==0 && v.lease==0 && v.snapshot_revision==0 && v.controller==0 && v.binding==0 && v.config_digest[0]==0 && v.receipt_hash[0]==0);}
+
+#[test]
+fn runtime_lease_earliest(){let mut r=runtime_context();let mut a=runtime_row();let mut leased=a;let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut x=runtime_light();r.lease_until=1020;let v=runtime_lighting(r,a,leased,c,e,x);assert!(v.status==1 && v.loop_id==1 && v.domain_status==1 && v.op==2 && v.expires==1020 && v.lease==5 && v.snapshot_revision==11 && v.controller==11 && v.binding==3 && v.config_digest[0]==101 && v.receipt_hash[0]==31);}
+
+#[test]
+fn runtime_sample_earliest(){let mut r=runtime_context();let mut a=runtime_row();let mut leased=a;let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut x=runtime_light();r.capture=930;x.capture=930;let v=runtime_lighting(r,a,leased,c,e,x);assert!(v.status==1 && v.loop_id==1 && v.domain_status==1 && v.op==2 && v.expires==1030 && v.lease==5 && v.snapshot_revision==11 && v.controller==11 && v.binding==3 && v.config_digest[0]==101 && v.receipt_hash[0]==31);}
+
+#[test]
+fn runtime_active_earliest(){let mut r=runtime_context();let mut a=runtime_row();let mut leased=a;let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut x=runtime_light();r.active_until=1010;let v=runtime_lighting(r,a,leased,c,e,x);assert!(v.status==1 && v.loop_id==1 && v.domain_status==1 && v.op==2 && v.expires==1010 && v.lease==5 && v.snapshot_revision==11 && v.controller==11 && v.binding==3 && v.config_digest[0]==101 && v.receipt_hash[0]==31);}
+
+#[test]
+fn runtime_domain_wrong_expected_resource(){let mut r=runtime_context();let mut a=runtime_row();let mut leased=a;let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut x=runtime_light();x.expected_resource=23;x.resource=23;let v=runtime_lighting(r,a,leased,c,e,x);assert!(v.status==17 && v.loop_id==0 && v.domain_status==0 && v.op==0 && v.expires==0 && v.lease==0 && v.snapshot_revision==0 && v.controller==0 && v.binding==0 && v.config_digest[0]==0 && v.receipt_hash[0]==0);}
+
+#[test]
+fn runtime_domain_wrong_lease(){let mut r=runtime_context();let mut a=runtime_row();let mut leased=a;let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut x=runtime_light();x.expected_lease=7;x.lease=7;let v=runtime_lighting(r,a,leased,c,e,x);assert!(v.status==17 && v.loop_id==0 && v.domain_status==0 && v.op==0 && v.expires==0 && v.lease==0 && v.snapshot_revision==0 && v.controller==0 && v.binding==0 && v.config_digest[0]==0 && v.receipt_hash[0]==0);}
+
+#[test]
+fn runtime_domain_wrong_capture(){let mut r=runtime_context();let mut a=runtime_row();let mut leased=a;let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut x=runtime_light();x.capture=995;let v=runtime_lighting(r,a,leased,c,e,x);assert!(v.status==17 && v.loop_id==0 && v.domain_status==0 && v.op==0 && v.expires==0 && v.lease==0 && v.snapshot_revision==0 && v.controller==0 && v.binding==0 && v.config_digest[0]==0 && v.receipt_hash[0]==0);}
+
+#[test]
+fn runtime_domain_wrong_ttl(){let mut r=runtime_context();let mut a=runtime_row();let mut leased=a;let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut x=runtime_light();x.ttl=99;let v=runtime_lighting(r,a,leased,c,e,x);assert!(v.status==17 && v.loop_id==0 && v.domain_status==0 && v.op==0 && v.expires==0 && v.lease==0 && v.snapshot_revision==0 && v.controller==0 && v.binding==0 && v.config_digest[0]==0 && v.receipt_hash[0]==0);}
+
+#[test]
+fn runtime_domain_wrong_seq(){let mut r=runtime_context();let mut a=runtime_row();let mut leased=a;let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut x=runtime_light();x.observation_seq=102;let v=runtime_lighting(r,a,leased,c,e,x);assert!(v.status==17 && v.loop_id==0 && v.domain_status==0 && v.op==0 && v.expires==0 && v.lease==0 && v.snapshot_revision==0 && v.controller==0 && v.binding==0 && v.config_digest[0]==0 && v.receipt_hash[0]==0);}
+
+#[test]
+fn runtime_vent_success(){let mut r=runtime_context();let mut a=runtime_row();a.kind=5;let mut leased=a;let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut x=runtime_vent();let v=runtime_ventilation(r,a,leased,c,e,x);assert!(v.status==1 && v.loop_id==1 && v.domain_status==1 && v.op==2 && v.expires==1050 && v.lease==5 && v.snapshot_revision==11 && v.controller==11 && v.binding==3 && v.config_digest[0]==101 && v.receipt_hash[0]==31);}
+
+#[test]
+fn runtime_vent_fire(){let mut r=runtime_context();let mut a=runtime_row();a.kind=5;let mut leased=a;let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut x=runtime_vent();x.fire=true;let v=runtime_ventilation(r,a,leased,c,e,x);assert!(v.status==18 && v.loop_id==0 && v.domain_status==2 && v.op==0 && v.expires==0 && v.lease==0 && v.snapshot_revision==0 && v.controller==0 && v.binding==0 && v.config_digest[0]==0 && v.receipt_hash[0]==0);}
+
+#[test]
+fn runtime_vent_stove(){let mut r=runtime_context();let mut a=runtime_row();a.kind=5;let mut leased=a;let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut x=runtime_vent();x.stove_hold=true;let v=runtime_ventilation(r,a,leased,c,e,x);assert!(v.status==18 && v.loop_id==0 && v.domain_status==2 && v.op==0 && v.expires==0 && v.lease==0 && v.snapshot_revision==0 && v.controller==0 && v.binding==0 && v.config_digest[0]==0 && v.receipt_hash[0]==0);}
+
+#[test]
+fn runtime_vent_no_dwell(){let mut r=runtime_context();let mut a=runtime_row();a.kind=5;let mut leased=a;let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut x=runtime_vent();x.pending_continuous_verified=false;let v=runtime_ventilation(r,a,leased,c,e,x);assert!(v.status==18 && v.loop_id==0 && v.domain_status==5 && v.op==0 && v.expires==0 && v.lease==0 && v.snapshot_revision==0 && v.controller==0 && v.binding==0 && v.config_digest[0]==0 && v.receipt_hash[0]==0);}
+
+#[test]
+fn runtime_vent_stale_mirror(){let mut r=runtime_context();let mut a=runtime_row();a.kind=5;let mut leased=a;let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut x=runtime_vent();x.safety_fresh=false;let v=runtime_ventilation(r,a,leased,c,e,x);assert!(v.status==18 && v.loop_id==0 && v.domain_status==4 && v.op==0 && v.expires==0 && v.lease==0 && v.snapshot_revision==0 && v.controller==0 && v.binding==0 && v.config_digest[0]==0 && v.receipt_hash[0]==0);}
+
+#[test]
+fn runtime_vent_domain_earliest(){let mut r=runtime_context();let mut a=runtime_row();a.kind=5;let mut leased=a;let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut x=runtime_vent();x.proposal_ttl=10;let v=runtime_ventilation(r,a,leased,c,e,x);assert!(v.status==1 && v.loop_id==1 && v.domain_status==1 && v.op==2 && v.expires==1010 && v.lease==5 && v.snapshot_revision==11 && v.controller==11 && v.binding==3 && v.config_digest[0]==101 && v.receipt_hash[0]==31);}
+
+#[test]
+fn runtime_vent_lease_split(){let mut r=runtime_context();let mut a=runtime_row();a.kind=5;let mut leased=a;let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut x=runtime_vent();x.lease_expires=1080;let v=runtime_ventilation(r,a,leased,c,e,x);assert!(v.status==17 && v.loop_id==0 && v.domain_status==0 && v.op==0 && v.expires==0 && v.lease==0 && v.snapshot_revision==0 && v.controller==0 && v.binding==0 && v.config_digest[0]==0 && v.receipt_hash[0]==0);}
+
+#[test]
+fn runtime_vent_binding_split(){let mut r=runtime_context();let mut a=runtime_row();a.kind=5;let mut leased=a;let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut x=runtime_vent();x.binding=4;x.expected_binding=4;let v=runtime_ventilation(r,a,leased,c,e,x);assert!(v.status==17 && v.loop_id==0 && v.domain_status==0 && v.op==0 && v.expires==0 && v.lease==0 && v.snapshot_revision==0 && v.controller==0 && v.binding==0 && v.config_digest[0]==0 && v.receipt_hash[0]==0);}
+
+#[test]
+fn runtime_policy_unverified(){let mut r=runtime_context();let mut a=runtime_row();let mut leased=a;let c=runtime_candidate();let e=runtime_evidence(c);let mut x=runtime_light();r.policy_verified=false;let v=runtime_lighting(r,a,leased,c,e,x);assert!(v.status==10 && v.domain_status==0 && v.op==0 && v.kind==0 && v.loop_id==0 && v.expires==0 && v.lease==0 && v.snapshot_revision==0);}
+
+#[test]
+fn runtime_overflow_expiry(){let mut r=runtime_context();let mut a=runtime_row();let mut leased=a;let c=runtime_candidate();let e=runtime_evidence(c);let mut x=runtime_light();r.now=18446744073709551600u64;r.capture=18446744073709551599u64;r.active_until=18446744073709551615u64;r.receipt_until=r.active_until;r.lease_until=r.active_until;let v=runtime_lighting(r,a,leased,c,e,x);assert!(v.status==16 && v.domain_status==0 && v.op==0 && v.kind==0 && v.loop_id==0 && v.expires==0 && v.lease==0 && v.snapshot_revision==0);}
+
+#[test]
+fn runtime_lease_identity_zero(){let mut r=runtime_context();let mut a=runtime_row();let mut leased=a;let c=runtime_candidate();let e=runtime_evidence(c);let mut x=runtime_light();r.lease_id=0;r.current_lease_id=0;let v=runtime_lighting(r,a,leased,c,e,x);assert!(v.status==14 && v.domain_status==0 && v.op==0 && v.kind==0 && v.loop_id==0 && v.expires==0 && v.lease==0 && v.snapshot_revision==0);}
+
+#[test]
+fn runtime_row_profile_revision_zero(){let mut r=runtime_context();let mut a=runtime_row();let mut leased=a;let c=runtime_candidate();let e=runtime_evidence(c);let mut x=runtime_light();a.profile_revision=0;leased.profile_revision=0;let v=runtime_lighting(r,a,leased,c,e,x);assert!(v.status==12 && v.domain_status==0 && v.op==0 && v.kind==0 && v.loop_id==0 && v.expires==0 && v.lease==0 && v.snapshot_revision==0);}
+
+#[test]
+fn runtime_domain_wrong_profile(){let mut r=runtime_context();let mut a=runtime_row();let mut leased=a;let c=runtime_candidate();let e=runtime_evidence(c);let mut x=runtime_light();x.profile=9;x.expected_profile=9;let v=runtime_lighting(r,a,leased,c,e,x);assert!(v.status==17 && v.domain_status==0 && v.op==0 && v.kind==0 && v.loop_id==0 && v.expires==0 && v.lease==0 && v.snapshot_revision==0);}

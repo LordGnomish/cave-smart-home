@@ -180,3 +180,15 @@ rattle_test(
     size = "small",
     crate = ":config_admission",
 )
+
+rattle_library(
+    name = "runtime_binding",
+    root = "src/runtime_binding.rt",
+    srcs = ["src/runtime_binding.rt"],
+    deps = [":config_admission", ":snapshot_receipt", ":lighting_intent", ":ventilation_intent", "@rattle//library/std"],
+)
+rattle_test(
+    name = "runtime_binding_test",
+    size = "small",
+    crate = ":runtime_binding",
+)
