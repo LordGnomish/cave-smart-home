@@ -193,11 +193,94 @@
           "reason": "expired"
         }
       ]
+    },
+    {
+      "api_version": "cave-client-contract-v1",
+      "snapshot_id": "room-projection-7",
+      "site_id": "site-1",
+      "mode": "room",
+      "room_id": "room-1",
+      "observed_at": "2026-01-01T00:05:00Z",
+      "captured_at": "2026-01-01T00:05:02Z",
+      "ttl_seconds": 600,
+      "source": "live",
+      "cache_state": "fresh",
+      "read_only": true,
+      "write_policy": "deny_all",
+      "authorization": {
+        "server_asserted": true
+      },
+      "capabilities": [
+        {
+          "id": "cap-light",
+          "capability": "light",
+          "availability": "measured",
+          "value_type": "boolean",
+          "unit": "1",
+          "reason": null,
+          "value": true
+        }
+      ]
+    },
+    {
+      "api_version": "cave-client-contract-v1",
+      "snapshot_id": "room-projection-8",
+      "site_id": "site-1",
+      "mode": "room",
+      "room_id": "room-1",
+      "observed_at": "2026-01-01T00:05:00Z",
+      "captured_at": "2026-01-01T00:05:02Z",
+      "ttl_seconds": 600,
+      "source": "live",
+      "cache_state": "fresh",
+      "read_only": true,
+      "write_policy": "deny_all",
+      "authorization": {
+        "server_asserted": true
+      },
+      "capabilities": [
+        {
+          "id": "cap-light",
+          "capability": "light",
+          "availability": "measured",
+          "value_type": "boolean",
+          "unit": "1",
+          "reason": null,
+          "value": false
+        }
+      ]
+    },
+    {
+      "api_version": "cave-client-contract-v1",
+      "snapshot_id": "room-projection-9",
+      "site_id": "site-1",
+      "mode": "room",
+      "room_id": "room-1",
+      "observed_at": "2026-01-01T00:05:00Z",
+      "captured_at": "2026-01-01T00:05:02Z",
+      "ttl_seconds": 600,
+      "source": "live",
+      "cache_state": "fresh",
+      "read_only": true,
+      "write_policy": "deny_all",
+      "authorization": {
+        "server_asserted": true
+      },
+      "capabilities": [
+        {
+          "id": "cap-light",
+          "capability": "light",
+          "availability": "missing",
+          "value_type": "boolean",
+          "unit": "1",
+          "reason": "not reported"
+        }
+      ]
     }
   ],
   "invalid_cases": [
-    7,
-    8,
+    10,
+    11,
     4294967295
   ]
 }

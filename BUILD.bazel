@@ -259,7 +259,7 @@ rattle_test(
 rattle_library(name="room_projection",root="src/room_projection.rt",srcs=["src/room_projection.rt"],deps=["@rattle//library/std"])
 rattle_test(name="room_projection_test",size="small",crate=":room_projection")
 
-rattle_binary(name="room_client_fixture",root="src/room_client_main.rt",srcs=["src/room_client_main.rt"],deps=[":room_projection","@rattle//library/std"])
+rattle_binary(name="room_client_fixture",root="src/room_client_main.rt",srcs=["src/room_client_main.rt"],deps=[":room_projection",":hue_observation","@rattle//library/std"])
 
 # Conditional fixture-only foreign ABI. Headers supplied by verified isolated builder.
 cc_library(

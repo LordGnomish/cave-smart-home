@@ -1,5 +1,6 @@
 #![targets("x86_64-linux")]
 use room_projection::{RoomProjectionInput, room_projection};
+use hue_observation::{hue_power_class};
 #[unconfined]
 fn main() -> u8 {
     let mut args=std::env::args(); let _=args.next();
@@ -52,6 +53,24 @@ fn main() -> u8 {
         let o=room_projection(RoomProjectionInput { verified_identity:true, verified_source:true, present:true, capability_supported:true, conflict:false, quality:1, temp_centi:2100, observed:1767225600, capture:1767225602, now:1767226200, ttl:600 });
         if o.code != 6 || o.present != false { return 3; }
         println!("{{\"api_version\":\"cave-client-contract-v1\",\"snapshot_id\":\"room-projection-6\",\"site_id\":\"site-1\",\"mode\":\"room\",\"room_id\":\"room-1\",\"observed_at\":\"2026-01-01T00:00:00Z\",\"captured_at\":\"2026-01-01T00:00:02Z\",\"ttl_seconds\":600,\"source\":\"live\",\"cache_state\":\"fresh\",\"read_only\":true,\"write_policy\":\"deny_all\",\"authorization\":{{\"server_asserted\":true}},\"capabilities\":[{{\"id\":\"cap-temperature\",\"capability\":\"temperature\",\"availability\":\"missing\",\"value_type\":\"number\",\"unit\":\"Cel\",\"reason\":\"expired\"}}]}}");
+        return 0;
+    }
+    if n == 7 {
+        let power=hue_power_class(true, true, true, true, true, true);
+        if power != 2 { return 3; }
+        println!("{{\"api_version\":\"cave-client-contract-v1\",\"snapshot_id\":\"room-projection-7\",\"site_id\":\"site-1\",\"mode\":\"room\",\"room_id\":\"room-1\",\"observed_at\":\"2026-01-01T00:05:00Z\",\"captured_at\":\"2026-01-01T00:05:02Z\",\"ttl_seconds\":600,\"source\":\"live\",\"cache_state\":\"fresh\",\"read_only\":true,\"write_policy\":\"deny_all\",\"authorization\":{{\"server_asserted\":true}},\"capabilities\":[{{\"id\":\"cap-light\",\"capability\":\"light\",\"availability\":\"measured\",\"value_type\":\"boolean\",\"unit\":\"1\",\"reason\":null,\"value\":true}}]}}");
+        return 0;
+    }
+    if n == 8 {
+        let power=hue_power_class(true, true, true, true, true, false);
+        if power != 1 { return 3; }
+        println!("{{\"api_version\":\"cave-client-contract-v1\",\"snapshot_id\":\"room-projection-8\",\"site_id\":\"site-1\",\"mode\":\"room\",\"room_id\":\"room-1\",\"observed_at\":\"2026-01-01T00:05:00Z\",\"captured_at\":\"2026-01-01T00:05:02Z\",\"ttl_seconds\":600,\"source\":\"live\",\"cache_state\":\"fresh\",\"read_only\":true,\"write_policy\":\"deny_all\",\"authorization\":{{\"server_asserted\":true}},\"capabilities\":[{{\"id\":\"cap-light\",\"capability\":\"light\",\"availability\":\"measured\",\"value_type\":\"boolean\",\"unit\":\"1\",\"reason\":null,\"value\":false}}]}}");
+        return 0;
+    }
+    if n == 9 {
+        let power=hue_power_class(true, true, true, false, true, true);
+        if power != 0 { return 3; }
+        println!("{{\"api_version\":\"cave-client-contract-v1\",\"snapshot_id\":\"room-projection-9\",\"site_id\":\"site-1\",\"mode\":\"room\",\"room_id\":\"room-1\",\"observed_at\":\"2026-01-01T00:05:00Z\",\"captured_at\":\"2026-01-01T00:05:02Z\",\"ttl_seconds\":600,\"source\":\"live\",\"cache_state\":\"fresh\",\"read_only\":true,\"write_policy\":\"deny_all\",\"authorization\":{{\"server_asserted\":true}},\"capabilities\":[{{\"id\":\"cap-light\",\"capability\":\"light\",\"availability\":\"missing\",\"value_type\":\"boolean\",\"unit\":\"1\",\"reason\":\"not reported\"}}]}}");
         return 0;
     }
     return 2;
