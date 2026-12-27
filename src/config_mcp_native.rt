@@ -1,5 +1,6 @@
 #![targets("x86_64-linux")]
 use config_admission::{cfg_decode,cfg_bind_manifest,cfg_digest_words,cfg_bound_verdict,CfgVerdict};
+#[derive(Copy, Clone)]
 #[repr(C)]
 struct CaveMcpRequest {wire:[u8;1064],digest:[u8;32],len:u64,previous:u64,registry:u64}
 unsafe extern "C" {
