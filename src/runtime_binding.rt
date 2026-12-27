@@ -241,3 +241,194 @@ fn runtime_row_profile_revision_zero(){let mut r=runtime_context();let mut a=run
 
 #[test]
 fn runtime_domain_wrong_profile(){let mut r=runtime_context();let mut a=runtime_row();let mut leased=a;let c=runtime_candidate();let e=runtime_evidence(c);let mut x=runtime_light();x.profile=9;x.expected_profile=9;let v=runtime_lighting(r,a,leased,c,e,x);assert!(v.status==17 && v.domain_status==0 && v.op==0 && v.kind==0 && v.loop_id==0 && v.expires==0 && v.lease==0 && v.snapshot_revision==0);}
+
+// Pure finalization eligibility; full authenticated authority hash and original emission hash are external inputs, no consumption or action.
+#[derive(Copy, Clone)]
+pub struct FinalizeContext {pub now:u64,pub issued:u64,pub observed:u64,pub authority_until:u64,pub authority_revision:u64,pub authority_hash:[u64;4],pub emission_hash:[u64;4],pub recomputed_hash:[u64;4],pub active_generation:u64,pub registry:u64,pub config_digest:[u64;4],pub active_until:u64,pub receipt_until:u64,pub lease_until:u64,pub lease_id:u64,pub lease_fence:u64,pub last_consumed_revision:u64,pub last_consumed_fence:u64,pub last_consumed_obs:u64,pub authenticated:bool,pub emission_verified:bool,pub payload_recomputed:bool,pub authority_recomputed:bool,pub clock_verified:bool,pub config_verified:bool,pub lease_verified:bool,pub consumption_verified:bool,pub cutover_clear:bool,pub safety_clear:bool,pub prior_commit_known:bool}
+#[derive(Copy, Clone)]
+pub struct FinalizeResult {pub code:u8,pub expected_authority_revision:u64,pub expected_authority_hash:[u64;4],pub emission_hash:[u64;4],pub expires:u64}
+fn finalize_deny(code:u8)->FinalizeResult {return FinalizeResult {code:code,expected_authority_revision:0,expected_authority_hash:[0,0,0,0],emission_hash:[0,0,0,0],expires:0};}
+fn finalize_equal(p:RuntimeProposal,o:RuntimeProposal)->bool {return p.status==o.status && p.domain_status==o.domain_status && p.op==o.op && p.kind==o.kind && p.loop_id==o.loop_id && p.value==o.value && p.expires==o.expires && p.generation==o.generation && p.snapshot_revision==o.snapshot_revision && p.snapshot_fence==o.snapshot_fence && p.lease==o.lease && p.lease_fence==o.lease_fence && p.controller==o.controller && p.physical==o.physical && p.binding==o.binding && p.profile==o.profile && p.profile_revision==o.profile_revision && p.obs_seq==o.obs_seq && runtime_equal(p.config_digest,o.config_digest) && runtime_equal(p.receipt_hash,o.receipt_hash);}
+fn finalize_op(p:RuntimeProposal)->bool {
+    if p.kind==4 {
+        return (p.op==1 && p.value==0) || (p.op==2 && p.value==1) || ((p.op==3 || p.op==4) && p.value<=10000) || ((p.op==5 || p.op==6) && p.value>0);
+    }
+    return p.kind==5 && (p.op==1 || p.op==2) && p.value==0;
+}
+pub fn finalize_candidate(p:RuntimeProposal,o:RuntimeProposal,a:CfgRow,c:SnapshotCandidate,e:SnapshotCommitEvidence,f:FinalizeContext)->FinalizeResult {
+    if !f.authenticated || !f.emission_verified || !f.payload_recomputed || !f.authority_recomputed || !f.clock_verified || !f.config_verified || !f.lease_verified || !f.consumption_verified || !f.cutover_clear || !f.safety_clear || !f.prior_commit_known {return finalize_deny(1);}
+    if f.authority_revision==0 || runtime_equal(f.authority_hash,[0,0,0,0]) || runtime_equal(f.emission_hash,[0,0,0,0]) || !runtime_equal(f.emission_hash,f.recomputed_hash) || !finalize_equal(p,o) {return finalize_deny(2);}
+    if p.status!=1 || p.domain_status!=1 || !finalize_op(p) || p.loop_id==0 || p.controller==0 || p.physical==0 || p.profile==0 || p.profile_revision==0 || p.binding==0 || p.lease==0 || p.lease_fence==0 || p.obs_seq==0 || p.generation==0 || p.snapshot_revision==0 || p.snapshot_fence==0 {return finalize_deny(3);}
+    if a.mode!=1 || a.required_channels==0 || a.ttl==0 || a.reserved!=0 || a.phase_mask!=0 || a.kind!=p.kind || a.loop_id!=p.loop_id || a.controller!=p.controller || a.physical!=p.physical || a.profile!=p.profile || a.profile_revision!=p.profile_revision || a.binding!=p.binding || f.active_generation!=p.generation || runtime_equal(f.config_digest,[0,0,0,0]) || !runtime_equal(f.config_digest,p.config_digest) {return finalize_deny(4);}
+    if c.next.loop_id!=p.loop_id || f.registry==0 || c.next.registry!=f.registry || c.next.config!=p.generation || c.next.revision!=p.snapshot_revision || c.next.fence!=p.snapshot_fence || !runtime_equal(c.candidate_hash,p.receipt_hash) || snapshot_receipt(1,c,e)!=1 {return finalize_deny(5);}
+    if f.lease_id!=p.lease || f.lease_fence!=p.lease_fence || p.snapshot_revision<=f.last_consumed_revision || p.snapshot_fence<=f.last_consumed_fence || p.obs_seq<=f.last_consumed_obs {return finalize_deny(6);}
+    if f.issued>f.now || f.observed>f.now || f.observed<f.issued || p.expires<=f.now || f.authority_until<=f.now || f.active_until<=f.now || f.receipt_until<=f.now || f.lease_until<=f.now {return finalize_deny(7);}
+    let end=if p.expires<f.authority_until {p.expires} else {f.authority_until};
+    let end=if end<f.active_until {end} else {f.active_until};
+    let end=if end<f.receipt_until {end} else {f.receipt_until};
+    let end=if end<f.lease_until {end} else {f.lease_until};
+    return FinalizeResult {code:0,expected_authority_revision:f.authority_revision,expected_authority_hash:f.authority_hash,emission_hash:f.emission_hash,expires:end};
+}
+fn finalize_fixture()->FinalizeContext {return FinalizeContext {now:1001,issued:1000,observed:1001,authority_until:1040,authority_revision:30,authority_hash:[201,202,203,204],emission_hash:[301,302,303,304],recomputed_hash:[301,302,303,304],active_generation:2,registry:3,config_digest:[101,102,103,104],active_until:1080,receipt_until:1050,lease_until:1070,lease_id:5,lease_fence:7,last_consumed_revision:10,last_consumed_fence:20,last_consumed_obs:100,authenticated:true,emission_verified:true,payload_recomputed:true,authority_recomputed:true,clock_verified:true,config_verified:true,lease_verified:true,consumption_verified:true,cutover_clear:true,safety_clear:true,prior_commit_known:true};}
+fn finalize_sample()->RuntimeProposal {
+    let r=runtime_context();let a=runtime_row();let c=runtime_candidate();let e=runtime_evidence(c);let x=runtime_light();
+    return runtime_lighting(r,a,a,c,e,x);
+}
+
+#[test]
+fn finalize_eligible(){let mut p=finalize_sample();let mut o=p;let mut a=runtime_row();let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut f=finalize_fixture();let z=finalize_candidate(p,o,a,c,e,f);assert!(z.code==0 && z.expires==1040 && z.expected_authority_revision==30 && z.expected_authority_hash[0]==201 && z.emission_hash[0]==301);}
+
+#[test]
+fn finalize_authority_unverified(){let mut p=finalize_sample();let mut o=p;let mut a=runtime_row();let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut f=finalize_fixture();f.authenticated=false;let z=finalize_candidate(p,o,a,c,e,f);assert!(z.code==1 && z.expires==0 && z.expected_authority_revision==0 && z.expected_authority_hash[0]==0 && z.emission_hash[0]==0);}
+
+#[test]
+fn finalize_emission_unverified(){let mut p=finalize_sample();let mut o=p;let mut a=runtime_row();let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut f=finalize_fixture();f.emission_verified=false;let z=finalize_candidate(p,o,a,c,e,f);assert!(z.code==1 && z.expires==0 && z.expected_authority_revision==0 && z.expected_authority_hash[0]==0 && z.emission_hash[0]==0);}
+
+#[test]
+fn finalize_payload_unverified(){let mut p=finalize_sample();let mut o=p;let mut a=runtime_row();let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut f=finalize_fixture();f.payload_recomputed=false;let z=finalize_candidate(p,o,a,c,e,f);assert!(z.code==1 && z.expires==0 && z.expected_authority_revision==0 && z.expected_authority_hash[0]==0 && z.emission_hash[0]==0);}
+
+#[test]
+fn finalize_authority_hash_unverified(){let mut p=finalize_sample();let mut o=p;let mut a=runtime_row();let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut f=finalize_fixture();f.authority_recomputed=false;let z=finalize_candidate(p,o,a,c,e,f);assert!(z.code==1 && z.expires==0 && z.expected_authority_revision==0 && z.expected_authority_hash[0]==0 && z.emission_hash[0]==0);}
+
+#[test]
+fn finalize_clock_unverified(){let mut p=finalize_sample();let mut o=p;let mut a=runtime_row();let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut f=finalize_fixture();f.clock_verified=false;let z=finalize_candidate(p,o,a,c,e,f);assert!(z.code==1 && z.expires==0 && z.expected_authority_revision==0 && z.expected_authority_hash[0]==0 && z.emission_hash[0]==0);}
+
+#[test]
+fn finalize_config_unverified(){let mut p=finalize_sample();let mut o=p;let mut a=runtime_row();let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut f=finalize_fixture();f.config_verified=false;let z=finalize_candidate(p,o,a,c,e,f);assert!(z.code==1 && z.expires==0 && z.expected_authority_revision==0 && z.expected_authority_hash[0]==0 && z.emission_hash[0]==0);}
+
+#[test]
+fn finalize_lease_unverified(){let mut p=finalize_sample();let mut o=p;let mut a=runtime_row();let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut f=finalize_fixture();f.lease_verified=false;let z=finalize_candidate(p,o,a,c,e,f);assert!(z.code==1 && z.expires==0 && z.expected_authority_revision==0 && z.expected_authority_hash[0]==0 && z.emission_hash[0]==0);}
+
+#[test]
+fn finalize_consumption_unverified(){let mut p=finalize_sample();let mut o=p;let mut a=runtime_row();let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut f=finalize_fixture();f.consumption_verified=false;let z=finalize_candidate(p,o,a,c,e,f);assert!(z.code==1 && z.expires==0 && z.expected_authority_revision==0 && z.expected_authority_hash[0]==0 && z.emission_hash[0]==0);}
+
+#[test]
+fn finalize_cutover(){let mut p=finalize_sample();let mut o=p;let mut a=runtime_row();let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut f=finalize_fixture();f.cutover_clear=false;let z=finalize_candidate(p,o,a,c,e,f);assert!(z.code==1 && z.expires==0 && z.expected_authority_revision==0 && z.expected_authority_hash[0]==0 && z.emission_hash[0]==0);}
+
+#[test]
+fn finalize_safety_override(){let mut p=finalize_sample();let mut o=p;let mut a=runtime_row();let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut f=finalize_fixture();f.safety_clear=false;let z=finalize_candidate(p,o,a,c,e,f);assert!(z.code==1 && z.expires==0 && z.expected_authority_revision==0 && z.expected_authority_hash[0]==0 && z.emission_hash[0]==0);}
+
+#[test]
+fn finalize_unknown_commit(){let mut p=finalize_sample();let mut o=p;let mut a=runtime_row();let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut f=finalize_fixture();f.prior_commit_known=false;let z=finalize_candidate(p,o,a,c,e,f);assert!(z.code==1 && z.expires==0 && z.expected_authority_revision==0 && z.expected_authority_hash[0]==0 && z.emission_hash[0]==0);}
+
+#[test]
+fn finalize_authority_rev_zero(){let mut p=finalize_sample();let mut o=p;let mut a=runtime_row();let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut f=finalize_fixture();f.authority_revision=0;let z=finalize_candidate(p,o,a,c,e,f);assert!(z.code==2 && z.expires==0 && z.expected_authority_revision==0 && z.expected_authority_hash[0]==0 && z.emission_hash[0]==0);}
+
+#[test]
+fn finalize_authority_digest_zero(){let mut p=finalize_sample();let mut o=p;let mut a=runtime_row();let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut f=finalize_fixture();f.authority_hash=[0,0,0,0];let z=finalize_candidate(p,o,a,c,e,f);assert!(z.code==2 && z.expires==0 && z.expected_authority_revision==0 && z.expected_authority_hash[0]==0 && z.emission_hash[0]==0);}
+
+#[test]
+fn finalize_emission_digest_zero(){let mut p=finalize_sample();let mut o=p;let mut a=runtime_row();let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut f=finalize_fixture();f.emission_hash=[0,0,0,0];f.recomputed_hash=f.emission_hash;let z=finalize_candidate(p,o,a,c,e,f);assert!(z.code==2 && z.expires==0 && z.expected_authority_revision==0 && z.expected_authority_hash[0]==0 && z.emission_hash[0]==0);}
+
+#[test]
+fn finalize_payload_digest_mismatch(){let mut p=finalize_sample();let mut o=p;let mut a=runtime_row();let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut f=finalize_fixture();f.recomputed_hash[0]=99;let z=finalize_candidate(p,o,a,c,e,f);assert!(z.code==2 && z.expires==0 && z.expected_authority_revision==0 && z.expected_authority_hash[0]==0 && z.emission_hash[0]==0);}
+
+#[test]
+fn finalize_payload_op_tamper(){let mut p=finalize_sample();let mut o=p;let mut a=runtime_row();let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut f=finalize_fixture();p.op=1;let z=finalize_candidate(p,o,a,c,e,f);assert!(z.code==2 && z.expires==0 && z.expected_authority_revision==0 && z.expected_authority_hash[0]==0 && z.emission_hash[0]==0);}
+
+#[test]
+fn finalize_payload_value_tamper(){let mut p=finalize_sample();let mut o=p;let mut a=runtime_row();let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut f=finalize_fixture();p.value=0;let z=finalize_candidate(p,o,a,c,e,f);assert!(z.code==2 && z.expires==0 && z.expected_authority_revision==0 && z.expected_authority_hash[0]==0 && z.emission_hash[0]==0);}
+
+#[test]
+fn finalize_payload_deadline_tamper(){let mut p=finalize_sample();let mut o=p;let mut a=runtime_row();let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut f=finalize_fixture();p.expires=9000;let z=finalize_candidate(p,o,a,c,e,f);assert!(z.code==2 && z.expires==0 && z.expected_authority_revision==0 && z.expected_authority_hash[0]==0 && z.emission_hash[0]==0);}
+
+#[test]
+fn finalize_payload_lease_tamper(){let mut p=finalize_sample();let mut o=p;let mut a=runtime_row();let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut f=finalize_fixture();p.lease=8;let z=finalize_candidate(p,o,a,c,e,f);assert!(z.code==2 && z.expires==0 && z.expected_authority_revision==0 && z.expected_authority_hash[0]==0 && z.emission_hash[0]==0);}
+
+#[test]
+fn finalize_payload_reanchored_wrong_op(){let mut p=finalize_sample();let mut o=p;let mut a=runtime_row();let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut f=finalize_fixture();p.op=7;o.op=7;let z=finalize_candidate(p,o,a,c,e,f);assert!(z.code==3 && z.expires==0 && z.expected_authority_revision==0 && z.expected_authority_hash[0]==0 && z.emission_hash[0]==0);}
+
+#[test]
+fn finalize_payload_reanchored_wrong_value(){let mut p=finalize_sample();let mut o=p;let mut a=runtime_row();let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut f=finalize_fixture();p.value=0;o.value=0;let z=finalize_candidate(p,o,a,c,e,f);assert!(z.code==3 && z.expires==0 && z.expected_authority_revision==0 && z.expected_authority_hash[0]==0 && z.emission_hash[0]==0);}
+
+#[test]
+fn finalize_payload_reanchored_wrong_kind(){let mut p=finalize_sample();let mut o=p;let mut a=runtime_row();let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut f=finalize_fixture();p.kind=5;o.kind=5;let z=finalize_candidate(p,o,a,c,e,f);assert!(z.code==3 && z.expires==0 && z.expected_authority_revision==0 && z.expected_authority_hash[0]==0 && z.emission_hash[0]==0);}
+
+#[test]
+fn finalize_active_generation_changed(){let mut p=finalize_sample();let mut o=p;let mut a=runtime_row();let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut f=finalize_fixture();f.active_generation=3;let z=finalize_candidate(p,o,a,c,e,f);assert!(z.code==4 && z.expires==0 && z.expected_authority_revision==0 && z.expected_authority_hash[0]==0 && z.emission_hash[0]==0);}
+
+#[test]
+fn finalize_active_digest_changed(){let mut p=finalize_sample();let mut o=p;let mut a=runtime_row();let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut f=finalize_fixture();f.config_digest[1]=7;let z=finalize_candidate(p,o,a,c,e,f);assert!(z.code==4 && z.expires==0 && z.expected_authority_revision==0 && z.expected_authority_hash[0]==0 && z.emission_hash[0]==0);}
+
+#[test]
+fn finalize_row_mode_changed(){let mut p=finalize_sample();let mut o=p;let mut a=runtime_row();let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut f=finalize_fixture();a.mode=0;let z=finalize_candidate(p,o,a,c,e,f);assert!(z.code==4 && z.expires==0 && z.expected_authority_revision==0 && z.expected_authority_hash[0]==0 && z.emission_hash[0]==0);}
+
+#[test]
+fn finalize_resource_changed(){let mut p=finalize_sample();let mut o=p;let mut a=runtime_row();let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut f=finalize_fixture();a.physical=33;let z=finalize_candidate(p,o,a,c,e,f);assert!(z.code==4 && z.expires==0 && z.expected_authority_revision==0 && z.expected_authority_hash[0]==0 && z.emission_hash[0]==0);}
+
+#[test]
+fn finalize_profile_revision_changed(){let mut p=finalize_sample();let mut o=p;let mut a=runtime_row();let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut f=finalize_fixture();a.profile_revision=9;let z=finalize_candidate(p,o,a,c,e,f);assert!(z.code==4 && z.expires==0 && z.expected_authority_revision==0 && z.expected_authority_hash[0]==0 && z.emission_hash[0]==0);}
+
+#[test]
+fn finalize_binding_changed(){let mut p=finalize_sample();let mut o=p;let mut a=runtime_row();let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut f=finalize_fixture();a.binding=8;let z=finalize_candidate(p,o,a,c,e,f);assert!(z.code==4 && z.expires==0 && z.expected_authority_revision==0 && z.expected_authority_hash[0]==0 && z.emission_hash[0]==0);}
+
+#[test]
+fn finalize_controller_changed(){let mut p=finalize_sample();let mut o=p;let mut a=runtime_row();let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut f=finalize_fixture();a.controller=9;let z=finalize_candidate(p,o,a,c,e,f);assert!(z.code==4 && z.expires==0 && z.expected_authority_revision==0 && z.expected_authority_hash[0]==0 && z.emission_hash[0]==0);}
+
+#[test]
+fn finalize_snapshot_receipt_superseded(){let mut p=finalize_sample();let mut o=p;let mut a=runtime_row();let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut f=finalize_fixture();e.current=c.old;let z=finalize_candidate(p,o,a,c,e,f);assert!(z.code==5 && z.expires==0 && z.expected_authority_revision==0 && z.expected_authority_hash[0]==0 && z.emission_hash[0]==0);}
+
+#[test]
+fn finalize_snapshot_publish_missing(){let mut p=finalize_sample();let mut o=p;let mut a=runtime_row();let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut f=finalize_fixture();e.published=c.old;let z=finalize_candidate(p,o,a,c,e,f);assert!(z.code==5 && z.expires==0 && z.expected_authority_revision==0 && z.expected_authority_hash[0]==0 && z.emission_hash[0]==0);}
+
+#[test]
+fn finalize_receipt_attempt_mismatch(){let mut p=finalize_sample();let mut o=p;let mut a=runtime_row();let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut f=finalize_fixture();e.anchor.attempt=99;let z=finalize_candidate(p,o,a,c,e,f);assert!(z.code==5 && z.expires==0 && z.expected_authority_revision==0 && z.expected_authority_hash[0]==0 && z.emission_hash[0]==0);}
+
+#[test]
+fn finalize_receipt_state_mismatch(){let mut p=finalize_sample();let mut o=p;let mut a=runtime_row();let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut f=finalize_fixture();e.receipt.next.state[3]=11;let z=finalize_candidate(p,o,a,c,e,f);assert!(z.code==5 && z.expires==0 && z.expected_authority_revision==0 && z.expected_authority_hash[0]==0 && z.emission_hash[0]==0);}
+
+#[test]
+fn finalize_revoked_lease(){let mut p=finalize_sample();let mut o=p;let mut a=runtime_row();let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut f=finalize_fixture();f.lease_id=6;let z=finalize_candidate(p,o,a,c,e,f);assert!(z.code==6 && z.expires==0 && z.expected_authority_revision==0 && z.expected_authority_hash[0]==0 && z.emission_hash[0]==0);}
+
+#[test]
+fn finalize_new_lease_fence(){let mut p=finalize_sample();let mut o=p;let mut a=runtime_row();let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut f=finalize_fixture();f.lease_fence=8;let z=finalize_candidate(p,o,a,c,e,f);assert!(z.code==6 && z.expires==0 && z.expected_authority_revision==0 && z.expected_authority_hash[0]==0 && z.emission_hash[0]==0);}
+
+#[test]
+fn finalize_consumed_revision(){let mut p=finalize_sample();let mut o=p;let mut a=runtime_row();let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut f=finalize_fixture();f.last_consumed_revision=11;let z=finalize_candidate(p,o,a,c,e,f);assert!(z.code==6 && z.expires==0 && z.expected_authority_revision==0 && z.expected_authority_hash[0]==0 && z.emission_hash[0]==0);}
+
+#[test]
+fn finalize_consumed_fence(){let mut p=finalize_sample();let mut o=p;let mut a=runtime_row();let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut f=finalize_fixture();f.last_consumed_fence=21;let z=finalize_candidate(p,o,a,c,e,f);assert!(z.code==6 && z.expires==0 && z.expected_authority_revision==0 && z.expected_authority_hash[0]==0 && z.emission_hash[0]==0);}
+
+#[test]
+fn finalize_consumed_obs(){let mut p=finalize_sample();let mut o=p;let mut a=runtime_row();let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut f=finalize_fixture();f.last_consumed_obs=101;let z=finalize_candidate(p,o,a,c,e,f);assert!(z.code==6 && z.expires==0 && z.expected_authority_revision==0 && z.expected_authority_hash[0]==0 && z.emission_hash[0]==0);}
+
+#[test]
+fn finalize_future_issue(){let mut p=finalize_sample();let mut o=p;let mut a=runtime_row();let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut f=finalize_fixture();f.issued=1002;let z=finalize_candidate(p,o,a,c,e,f);assert!(z.code==7 && z.expires==0 && z.expected_authority_revision==0 && z.expected_authority_hash[0]==0 && z.emission_hash[0]==0);}
+
+#[test]
+fn finalize_future_authority_time(){let mut p=finalize_sample();let mut o=p;let mut a=runtime_row();let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut f=finalize_fixture();f.observed=1002;let z=finalize_candidate(p,o,a,c,e,f);assert!(z.code==7 && z.expires==0 && z.expected_authority_revision==0 && z.expected_authority_hash[0]==0 && z.emission_hash[0]==0);}
+
+#[test]
+fn finalize_authority_predates_emission(){let mut p=finalize_sample();let mut o=p;let mut a=runtime_row();let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut f=finalize_fixture();f.observed=999;let z=finalize_candidate(p,o,a,c,e,f);assert!(z.code==7 && z.expires==0 && z.expected_authority_revision==0 && z.expected_authority_hash[0]==0 && z.emission_hash[0]==0);}
+
+#[test]
+fn finalize_authority_expiry(){let mut p=finalize_sample();let mut o=p;let mut a=runtime_row();let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut f=finalize_fixture();f.authority_until=1001;let z=finalize_candidate(p,o,a,c,e,f);assert!(z.code==7 && z.expires==0 && z.expected_authority_revision==0 && z.expected_authority_hash[0]==0 && z.emission_hash[0]==0);}
+
+#[test]
+fn finalize_config_expiry(){let mut p=finalize_sample();let mut o=p;let mut a=runtime_row();let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut f=finalize_fixture();f.active_until=1001;let z=finalize_candidate(p,o,a,c,e,f);assert!(z.code==7 && z.expires==0 && z.expected_authority_revision==0 && z.expected_authority_hash[0]==0 && z.emission_hash[0]==0);}
+
+#[test]
+fn finalize_receipt_expiry(){let mut p=finalize_sample();let mut o=p;let mut a=runtime_row();let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut f=finalize_fixture();f.receipt_until=1001;let z=finalize_candidate(p,o,a,c,e,f);assert!(z.code==7 && z.expires==0 && z.expected_authority_revision==0 && z.expected_authority_hash[0]==0 && z.emission_hash[0]==0);}
+
+#[test]
+fn finalize_lease_expiry(){let mut p=finalize_sample();let mut o=p;let mut a=runtime_row();let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut f=finalize_fixture();f.lease_until=1001;let z=finalize_candidate(p,o,a,c,e,f);assert!(z.code==7 && z.expires==0 && z.expected_authority_revision==0 && z.expected_authority_hash[0]==0 && z.emission_hash[0]==0);}
+
+#[test]
+fn finalize_proposal_expiry(){let mut p=finalize_sample();let mut o=p;let mut a=runtime_row();let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut f=finalize_fixture();f.now=1050;f.observed=1050;f.authority_until=1060;f.receipt_until=1060;let z=finalize_candidate(p,o,a,c,e,f);assert!(z.code==7 && z.expires==0 && z.expected_authority_revision==0 && z.expected_authority_hash[0]==0 && z.emission_hash[0]==0);}
+
+#[test]
+fn finalize_lease_earliest(){let mut p=finalize_sample();let mut o=p;let mut a=runtime_row();let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut f=finalize_fixture();f.lease_until=1020;let z=finalize_candidate(p,o,a,c,e,f);assert!(z.code==0 && z.expires==1020 && z.expected_authority_revision==30 && z.expected_authority_hash[0]==201 && z.emission_hash[0]==301);}
+
+#[test]
+fn finalize_receipt_earliest(){let mut p=finalize_sample();let mut o=p;let mut a=runtime_row();let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut f=finalize_fixture();f.receipt_until=1015;let z=finalize_candidate(p,o,a,c,e,f);assert!(z.code==0 && z.expires==1015 && z.expected_authority_revision==30 && z.expected_authority_hash[0]==201 && z.emission_hash[0]==301);}
+
+#[test]
+fn finalize_config_earliest(){let mut p=finalize_sample();let mut o=p;let mut a=runtime_row();let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut f=finalize_fixture();f.active_until=1010;let z=finalize_candidate(p,o,a,c,e,f);assert!(z.code==0 && z.expires==1010 && z.expected_authority_revision==30 && z.expected_authority_hash[0]==201 && z.emission_hash[0]==301);}
+
+#[test]
+fn finalize_repeat_is_only_eligibility() {let p=finalize_sample();let a=runtime_row();let c=runtime_candidate();let e=runtime_evidence(c);let f=finalize_fixture();let first=finalize_candidate(p,p,a,c,e,f);let second=finalize_candidate(p,p,a,c,e,f);assert!(first.code==0 && second.code==0 && first.expected_authority_revision==second.expected_authority_revision && runtime_equal(first.expected_authority_hash,second.expected_authority_hash));}
+#[test]
+fn finalize_new_authority_token() {let p=finalize_sample();let a=runtime_row();let c=runtime_candidate();let e=runtime_evidence(c);let mut f=finalize_fixture();let first=finalize_candidate(p,p,a,c,e,f);f.authority_revision=31;f.authority_hash[0]=205;let second=finalize_candidate(p,p,a,c,e,f);assert!(first.code==0 && second.code==0 && first.expected_authority_revision!=second.expected_authority_revision && !runtime_equal(first.expected_authority_hash,second.expected_authority_hash));}
+
+#[test]
+fn finalize_registry_mismatch(){let mut p=finalize_sample();let mut o=p;let mut a=runtime_row();let mut c=runtime_candidate();let mut e=runtime_evidence(c);let mut f=finalize_fixture();f.registry=4;let z=finalize_candidate(p,o,a,c,e,f);assert!(z.code==5 && z.expected_authority_revision==0 && z.expires==0);}
