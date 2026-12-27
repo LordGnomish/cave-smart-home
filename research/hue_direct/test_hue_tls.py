@@ -121,6 +121,71 @@ def run(d,ctx,name,wire,good=False,host=HOST,ca="ca.pem",expect_request=True):
     else:require(not seen,name)
     print("PASS",name)
 
+def no_key_cases(d,contexts,bin_path):
+    # Every fixture uses a fresh numeric loopback socket. Client cannot choose host or port.
+    def mk_simple(stem,san=None):
+        key=d/(stem+".key"); csr=d/(stem+".csr"); cert=d/(stem+".pem")
+        openssl("req","-newkey","rsa:2048","-nodes","-subj",f"/CN={HOST}","-keyout",str(key),"-out",str(csr))
+        ext=d/(stem+".ext")
+        ext.write_text("basicConstraints=critical,CA:FALSE\nkeyUsage=digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\n"+(f"subjectAltName={san}\n" if san else ""))
+        openssl("x509","-req","-in",str(csr),"-CA",str(d/"ca.pem"),"-CAkey",str(d/"ca.key"),"-CAcreateserial","-days","1","-extfile",str(ext),"-out",str(cert))
+        c=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER);c.minimum_version=ssl.TLSVersion.TLSv1_2
+        c.load_cert_chain(cert,key)
+        return c
+    def probe(name,context,ca,good=False,stall=False):
+        listener=socket.socket();listener.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)
+        listener.bind(("127.0.0.1",18444));listener.listen(2);listener.settimeout(4)
+        handshakes=[];data=[];extra=[];errors=[]
+        def server():
+            try:
+                raw,_=listener.accept()
+                with raw:
+                    raw.settimeout(3)
+                    if stall:
+                        time.sleep(2.4)
+                    else:
+                        try:
+                            with context.wrap_socket(raw,server_side=True) as conn:
+                                handshakes.append(conn.getpeercert())
+                                try:data.append(conn.recv(4096))
+                                except (ConnectionResetError,ssl.SSLEOFError):data.append(b"")
+                        except ssl.SSLError:
+                            if good:errors.append("unexpected TLS rejection")
+                listener.settimeout(.1)
+                try:
+                    raw,_=listener.accept();raw.close();extra.append(True)
+                except socket.timeout:pass
+            except Exception as e:errors.append(type(e).__name__)
+            finally:listener.close()
+        th=threading.Thread(target=server);th.start()
+        env=dict(os.environ,SSL_CERT_FILE=str(d/"chain-root.pem"),SSL_CERT_DIR=str(d/"empty-ca"),HTTPS_PROXY="http://127.0.0.1:1")
+        start=time.monotonic();p=subprocess.run([bin_path,str(d/ca)],capture_output=True,timeout=4,env=env);elapsed=time.monotonic()-start
+        th.join(5)
+        require(not th.is_alive() and not errors and not extra and all(x==b"" for x in data),(name,errors,extra,data))
+        if good:
+            require(p.returncode==0 and p.stdout.strip()==b"synthetic TLS handshake verified" and not p.stderr and handshakes==[None] and data==[b""],(name,p,handshakes,data))
+        else:
+            require(p.returncode==1 and not p.stdout and bool(p.stderr),(name,p))
+        require(elapsed<3,(name,elapsed))
+        print("PASS no-key",name)
+    valid,missing,wrong,expired=contexts
+    probe("valid chain",valid,"chain-root.pem",True)
+    probe("missing intermediate",missing,"chain-root.pem")
+    probe("wrong SAN",wrong,"chain-root.pem")
+    probe("unrelated CA despite default env",valid,"wrong.pem")
+    probe("expired certificate",expired,"chain-root.pem")
+    probe("wildcard SAN",mk_simple("wildcard","DNS:*.fixture.test"),"ca.pem")
+    probe("CN only",mk_simple("cn-only"),"ca.pem")
+    probe("IP SAN only",mk_simple("ip-only","IP:127.0.0.1"),"ca.pem")
+    optional=mk_simple("optional-client",f"DNS:{HOST}")
+    optional.load_verify_locations(cafile=str(d/"ca.pem"));optional.verify_mode=ssl.CERT_OPTIONAL
+    probe("optional client certificate remains absent",optional,"ca.pem",True)
+    probe("absolute deadline stalled handshake",None,"ca.pem",stall=True)
+    p=subprocess.run([bin_path,str(d/"ca.pem"),"override"],capture_output=True,timeout=4)
+    require(p.returncode==2 and not p.stdout,"no-key extra argv")
+    print("PASS no-key extra argv denied")
+    print("11/11 synthetic no-key TLS preflight cases passed; zero application data")
+
 with tempfile.TemporaryDirectory() as tmp:
     d=pathlib.Path(tmp);ctx=fixture_cert(d)
     run(d,ctx,"verified TLS + exact path/key",response(),good=True)
@@ -142,4 +207,6 @@ with tempfile.TemporaryDirectory() as tmp:
     run(d,wrong_san,"valid chain but mismatched SAN with matching CN",response(),ca="chain-root.pem",expect_request=False)
     run(d,valid_chain,"valid chain but unrelated trust anchor",response(),ca="wrong.pem",expect_request=False)
     run(d,expired_chain,"expired leaf",response(),ca="chain-root.pem",expect_request=False)
+    require(len(sys.argv)==3,"expected both fixture binaries")
+    no_key_cases(d,(valid_chain,missing_inter,wrong_san,expired_chain),str(pathlib.Path(sys.argv[2]).resolve()))
 print("16/16 synthetic direct HTTPS transport cases passed")
