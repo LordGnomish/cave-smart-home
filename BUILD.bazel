@@ -212,3 +212,14 @@ rattle_binary(
     tags = ["manual"],
     deps = [":config_admission", "@rattle//library/std"],
 )
+
+rattle_binary(
+    name = "config_digest_cli",
+    root = "src/config_digest_cli.rt",
+    srcs = ["src/config_digest_cli.rt"],
+    cc_deps = [":config_digest_boundary"],
+    axioms = ["config_digest_cli::cave_cfg_digest_match"],
+    fallback = False,
+    tags = ["manual"],
+    deps = [":config_admission", "@rattle//library/std"],
+)
