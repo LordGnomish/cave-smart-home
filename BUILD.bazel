@@ -391,3 +391,9 @@ rattle_test(name="hue_event_ingress_test",size="small",crate=":hue_event_ingress
 # Read plan scheduling only; protected receipt join is internal and fixture-tested.
 rattle_library(name="hue_event_scheduler",root="src/hue_event_scheduler.rt",srcs=["src/hue_event_scheduler.rt"],deps=[":hue_event_ingress",":hue_observation","@rattle//library/std"])
 rattle_test(name="hue_event_scheduler_test",size="small",crate=":hue_event_scheduler")
+
+# Pure synthetic JUDO evidence boundary; no wire provider or valve control.
+rattle_library(name="receipt_primitives",root="src/receipt_primitives.rt",srcs=["src/receipt_primitives.rt"],deps=["@rattle//library/std"])
+rattle_test(name="receipt_primitives_test",size="small",crate=":receipt_primitives")
+rattle_library(name="judo_bound_projection",root="src/judo_bound_projection.rt",srcs=["src/judo_bound_projection.rt"],deps=[":judo_status",":receipt_primitives","@rattle//library/std"])
+rattle_test(name="judo_bound_projection_test",size="small",crate=":judo_bound_projection")

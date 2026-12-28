@@ -40,6 +40,7 @@ REFERENCE_TESTS = frozenset({
     'tests/test_mcp_stdio_framing.py', 'tests/test_planner_safety_guards.py',
     'tests/test_reference.py', 'tests/test_sma_decoder_contract.py',
     'tests/test_zehnder_decoder_contract.py', 'tests/test_zehnder_mcp_projection.py',
+    'tests/test_zehnder_room_humidity_projection.py',
 })
 GUARD_TOOLS = frozenset({'security/check_repository.py', 'security/test_repository_guard.py',
                          'security/check_scan_paths.py', 'security/test_check_scan_paths.py'})

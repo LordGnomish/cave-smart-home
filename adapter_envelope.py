@@ -22,6 +22,14 @@ def validated_freshness(snapshot, require):
     return as_of - captured < ttl
 
 
+def validated_clock_freshness(snapshot, require):
+    """Validate shared synthetic clock fields after adapter-specific envelope checks."""
+    for name in ("captured_s", "as_of_s", "ttl_s"):
+        _time(snapshot, name, require)
+    require(snapshot["ttl_s"] > 0 and snapshot["captured_s"] <= snapshot["as_of_s"])
+    return snapshot["as_of_s"] - snapshot["captured_s"] < snapshot["ttl_s"]
+
+
 def _time(snapshot, name, require):
     value = snapshot[name]
     require(type(value) is int and 0 <= value <= MAX_TIME_S)

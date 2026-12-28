@@ -43,7 +43,7 @@ jobs:
           test "$(git -C toolchain-policy rev-parse HEAD)" = 9fc27e8e6f5c378e98f6586f5c7c487298dfd34a
           test "$(git -C toolchain-policy hash-object security/extract_compiler.py)" = ea4d295e5d5e4c26d38971de826a3f66dfe89d15
           test "$(git -C toolchain-policy hash-object security/test_extract_compiler.py)" = b2fcc242df04a107814a4750c7ebb417f20af73e
-          test "$(git -C project hash-object BUILD.bazel)" = f3d48f626b6c66a761e9b144ff553155539de9a8
+          test "$(git -C project hash-object BUILD.bazel)" = 00c9e855c81fa4d0b94d8b3f206103e7a6d4b9e1
           test "$(git -C project hash-object MODULE.bazel)" = 97ddbf4800084303f4f0eaed6309235d6b2f7683
           test "$(git -C project hash-object proofs/Lib.antt)" = 604fd273e74680d1233cc6085b382bc4d8b96440
           test "$(git -C project hash-object src/hue_gradient_admission.rt)" = 681cd40730aa76eb240406f17a77d605c322da67
@@ -65,6 +65,9 @@ jobs:
           test "$(git -C project hash-object src/zehnder_envelope.rt)" = ad7aea648904346072bd417dde0bb8f844e21916
           test "$(git -C project hash-object src/zehnder_wire.rt)" = e6e6c44deeb7b48d9acc8485809d4e38028a6cfe
           test "$(git -C project hash-object src/hue_write_admission.rt)" = 22fc72b237a41594fd96ce47a4f5d701729186b4
+          test "$(git -C project hash-object src/judo_status.rt)" = 13b13924dac224199c1bd9a9f5dbd256bcd5bb3f
+          test "$(git -C project hash-object src/receipt_primitives.rt)" = 830c89d05a77b566d8123cd2121cf8d323401352
+          test "$(git -C project hash-object src/judo_bound_projection.rt)" = b26f9c438b2820942d4fe491b6f1231b84e9709e
           test "$(git -C project ls-files 'proofs/*' 'specs/*' 'lemmas/*')" = proofs/Lib.antt
           test "$(uname -m)" = x86_64
           grep -qw avx2 /proc/cpuinfo
@@ -96,8 +99,8 @@ jobs:
           evidence="$RUNNER_TEMP/rattle-hue-evidence"
           export PATH="$RUNNER_TEMP:/usr/bin:/bin"
           ulimit -c 0
-          printf '%s\n' 'Proof-default, pure synthetic target set including read-plan scheduler only. No native device/FFI/runtime release or read entitlement claim.' > "$evidence/scope.txt"
-          "$RUNNER_TEMP/bazel" --batch --output_base="$RUNNER_TEMP/rattle-hue-bazel" test --jobs=1 --nocache_test_results --test_output=errors //:hue_gradient_admission_test //:hue_gradient_readback_test //:runtime_binding_test //:hue_event_ingress_test //:hue_event_decode_test //:sse_pipeline_test //:hue_event_parity_test //:hue_observation_test //:hue_event_scheduler_test 2>&1 | tee "$evidence/native-build.log"
+          printf '%s\n' 'Proof-default, pure synthetic target set including Hue read-plan scheduler and JUDO normalized evidence only. No native device/FFI/runtime release, read entitlement, physical valve or actuation claim.' > "$evidence/scope.txt"
+          "$RUNNER_TEMP/bazel" --batch --output_base="$RUNNER_TEMP/rattle-hue-bazel" test --jobs=1 --nocache_test_results --test_output=errors //:hue_gradient_admission_test //:hue_gradient_readback_test //:runtime_binding_test //:hue_event_ingress_test //:hue_event_decode_test //:sse_pipeline_test //:hue_event_parity_test //:hue_observation_test //:hue_event_scheduler_test //:judo_status_test //:receipt_primitives_test //:judo_bound_projection_test 2>&1 | tee "$evidence/native-build.log"
           grep -Fx '23 passed, 0 failed' bazel-testlogs/hue_gradient_admission_test/test.log
           cp bazel-testlogs/hue_gradient_admission_test/test.log "$evidence/hue_gradient_admission_test.log"
           grep -Fx '24 passed, 0 failed' bazel-testlogs/hue_gradient_readback_test/test.log
@@ -116,8 +119,15 @@ jobs:
           cp bazel-testlogs/hue_observation_test/test.log "$evidence/hue_observation_test.log"
           grep -Fx '40 passed, 0 failed' bazel-testlogs/hue_event_scheduler_test/test.log
           cp bazel-testlogs/hue_event_scheduler_test/test.log "$evidence/hue_event_scheduler_test.log"
+          grep -Fx '20 passed, 0 failed' bazel-testlogs/judo_status_test/test.log
+          cp bazel-testlogs/judo_status_test/test.log "$evidence/judo_status_test.log"
+          grep -Fx '46 passed, 0 failed' bazel-testlogs/receipt_primitives_test/test.log
+          cp bazel-testlogs/receipt_primitives_test/test.log "$evidence/receipt_primitives_test.log"
+          grep -Fx '61 passed, 0 failed' bazel-testlogs/judo_bound_projection_test/test.log
+          cp bazel-testlogs/judo_bound_projection_test/test.log "$evidence/judo_bound_projection_test.log"
           test -z "$(git -C ../rattle status --porcelain --untracked-files=no)"
           printf '%s\n' '568 expected cases observed as 23 + 24 + 348 + 11 + 12 + 8 + 40 + 62 + 40; nine unique pure targets; no test result reuse.' > "$evidence/native-verdict.txt"
+          printf '%s\n' '127 expected JUDO cases as 20 + 46 + 61; 695 total across twelve unique pure targets; no test result reuse or live authority.' > "$evidence/judo-native-verdict.txt"
       - name: Preserve public proof/test evidence (no binaries)
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

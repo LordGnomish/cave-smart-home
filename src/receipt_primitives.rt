@@ -1,0 +1,493 @@
+#![targets("x86_64-linux")]
+// Format validation only. No SHA calculation, signature, authenticity, authority,
+// constant-time guarantee, allocation or I/O. UUID has no version/variant policy.
+// Private fields prevent external construction that bypasses the zero guard.
+#[derive(Copy,Clone,PartialEq,Eq,Debug)]
+pub struct Digest { bytes:[u8;32] }
+#[derive(Copy,Clone,PartialEq,Eq,Debug)]
+pub struct Uuid { bytes:[u8;16] }
+
+fn lower_nibble(b:u8)->Option<u8> {
+    if b>=48 && b<=57 {return Some(b-48);}
+    if b>=97 && b<=102 {return Some(b-97+10);}
+    return None;
+}
+pub fn digest_from_bytes(bytes:[u8;32])->Option<Digest> {
+    if bytes==[0u8;32] {return None;}
+    return Some(Digest{bytes});
+}
+pub fn uuid_from_bytes(bytes:[u8;16])->Option<Uuid> {
+    if bytes==[0u8;16] {return None;}
+    return Some(Uuid{bytes});
+}
+// Copy-only access: mutation of returned array cannot change typed value.
+pub fn digest_bytes(d:&Digest)->[u8;32] {return d.bytes;}
+pub fn uuid_bytes(u:&Uuid)->[u8;16] {return u.bytes;}
+
+pub fn parse_digest_hex(input:&[u8])->Option<[u8;32]> {
+    if input.len()!=64 {return None;}
+    let mut out=[0u8;32];
+    let mut i=0usize;
+    while i<32 {
+        let Some(j)=i.checked_mul(2usize) else {return None;};
+        let Some(k)=j.checked_add(1usize) else {return None;};
+        if j>=64 || k>=64 || j>=input.len() || k>=input.len() {return None;}
+        let Some(hi)=lower_nibble(input[j]) else {return None;};
+        let Some(lo)=lower_nibble(input[k]) else {return None;};
+        out[i]=(hi<<4)|lo;
+        let Some(next)=i.checked_add(1usize) else {return None;};
+        i=next;
+    }
+    if i!=32 || out==[0u8;32] {return None;}
+    return Some(out);
+}
+pub fn digest_parse(input:&[u8])->Option<Digest> {
+    let Some(bytes)=parse_digest_hex(input) else {return None;};
+    return digest_from_bytes(bytes);
+}
+// Total for a typed nonzero digest. Explicit fixed index bounds; no text
+// conversion or fallback value. Arithmetic 2*i+1 cannot overflow for i<32.
+fn encode_nibble(n:u8)->u8 {
+    let x=n&15u8;
+    if x<10 {return x+48;}
+    return x+87;
+}
+pub fn digest_to_lower_hex(d:&Digest)->[u8;64] {
+    let mut out=[0u8;64];
+    let mut i=0usize;
+    while i<32 {
+        let j=i*2usize;
+        let k=j+1usize;
+        if j<64 && k<64 {
+            let b=d.bytes[i];
+            out[j]=encode_nibble((b>>4)&15u8);
+            out[k]=encode_nibble(b&15u8);
+        }
+        i=i+1usize;
+    }
+    return out;
+}
+
+pub fn parse_uuid(input:&[u8])->Option<[u8;16]> {
+    if input.len()!=36 {return None;}
+    let mut out=[0u8;16];
+    let mut nibbles=0usize;
+    let mut j=0usize;
+    while j<36 {
+        if j>=input.len() {return None;}
+        let c=input[j];
+        if j==8 || j==13 || j==18 || j==23 {
+            if c!=45 {return None;}
+        } else {
+            if nibbles>=32 {return None;}
+            let Some(v)=lower_nibble(c) else {return None;};
+            let idx=nibbles/2usize;
+            if idx>=16 {return None;}
+            if nibbles%2usize==0 {out[idx]=v<<4;}
+            else {out[idx]=out[idx]|v;}
+            let Some(next)=nibbles.checked_add(1usize) else {return None;};
+            nibbles=next;
+        }
+        let Some(next)=j.checked_add(1usize) else {return None;};
+        j=next;
+    }
+    if j!=36 || nibbles!=32 || out==[0u8;16] {return None;}
+    return Some(out);
+}
+pub fn uuid_parse(input:&[u8])->Option<Uuid> {
+    let Some(bytes)=parse_uuid(input) else {return None;};
+    return uuid_from_bytes(bytes);
+}
+
+#[test]
+fn digest_canonical(){
+    let input:[u8;64]=[101u8,51u8,98u8,48u8,99u8,52u8,52u8,50u8,57u8,56u8,102u8,99u8,49u8,99u8,49u8,52u8,57u8,97u8,102u8,98u8,102u8,52u8,99u8,56u8,57u8,57u8,54u8,102u8,98u8,57u8,50u8,52u8,50u8,55u8,97u8,101u8,52u8,49u8,101u8,52u8,54u8,52u8,57u8,98u8,57u8,51u8,52u8,99u8,97u8,52u8,57u8,53u8,57u8,57u8,49u8,98u8,55u8,56u8,53u8,50u8,98u8,56u8,53u8,53u8];
+    assert!(input.len()==64);
+    let expected=[227u8,176u8,196u8,66u8,152u8,252u8,28u8,20u8,154u8,251u8,244u8,200u8,153u8,111u8,185u8,36u8,39u8,174u8,65u8,228u8,100u8,155u8,147u8,76u8,164u8,149u8,153u8,27u8,120u8,82u8,184u8,85u8];
+    assert!(parse_digest_hex(&input)==Some(expected));
+    let Some(t)=digest_parse(&input) else {assert!(false);return;};
+    assert!(digest_bytes(&t)==expected);
+    let encoded=digest_to_lower_hex(&t);
+    assert!(encoded==input);
+    assert!(parse_digest_hex(&encoded)==Some(expected));
+}
+
+#[test]
+fn digest_zero(){
+    let input:[u8;64]=[48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8];
+    assert!(input.len()==64);
+    assert!(parse_digest_hex(&input).is_none());
+    assert!(digest_parse(&input).is_none());
+}
+
+#[test]
+fn digest_63(){
+    let input:[u8;63]=[101u8,51u8,98u8,48u8,99u8,52u8,52u8,50u8,57u8,56u8,102u8,99u8,49u8,99u8,49u8,52u8,57u8,97u8,102u8,98u8,102u8,52u8,99u8,56u8,57u8,57u8,54u8,102u8,98u8,57u8,50u8,52u8,50u8,55u8,97u8,101u8,52u8,49u8,101u8,52u8,54u8,52u8,57u8,98u8,57u8,51u8,52u8,99u8,97u8,52u8,57u8,53u8,57u8,57u8,49u8,98u8,55u8,56u8,53u8,50u8,98u8,56u8,53u8];
+    assert!(input.len()==63);
+    assert!(parse_digest_hex(&input).is_none());
+    assert!(digest_parse(&input).is_none());
+}
+
+#[test]
+fn digest_65(){
+    let input:[u8;65]=[101u8,51u8,98u8,48u8,99u8,52u8,52u8,50u8,57u8,56u8,102u8,99u8,49u8,99u8,49u8,52u8,57u8,97u8,102u8,98u8,102u8,52u8,99u8,56u8,57u8,57u8,54u8,102u8,98u8,57u8,50u8,52u8,50u8,55u8,97u8,101u8,52u8,49u8,101u8,52u8,54u8,52u8,57u8,98u8,57u8,51u8,52u8,99u8,97u8,52u8,57u8,53u8,57u8,57u8,49u8,98u8,55u8,56u8,53u8,50u8,98u8,56u8,53u8,53u8,48u8];
+    assert!(input.len()==65);
+    assert!(parse_digest_hex(&input).is_none());
+    assert!(digest_parse(&input).is_none());
+}
+
+#[test]
+fn digest_empty(){
+    let input:[u8;0]=[];
+    assert!(input.len()==0);
+    assert!(parse_digest_hex(&input).is_none());
+    assert!(digest_parse(&input).is_none());
+}
+
+#[test]
+fn digest_trailing_newline(){
+    let input:[u8;65]=[101u8,51u8,98u8,48u8,99u8,52u8,52u8,50u8,57u8,56u8,102u8,99u8,49u8,99u8,49u8,52u8,57u8,97u8,102u8,98u8,102u8,52u8,99u8,56u8,57u8,57u8,54u8,102u8,98u8,57u8,50u8,52u8,50u8,55u8,97u8,101u8,52u8,49u8,101u8,52u8,54u8,52u8,57u8,98u8,57u8,51u8,52u8,99u8,97u8,52u8,57u8,53u8,57u8,57u8,49u8,98u8,55u8,56u8,53u8,50u8,98u8,56u8,53u8,53u8,10u8];
+    assert!(input.len()==65);
+    assert!(parse_digest_hex(&input).is_none());
+    assert!(digest_parse(&input).is_none());
+}
+
+#[test]
+fn digest_newline_same_length(){
+    let input:[u8;64]=[101u8,51u8,98u8,48u8,99u8,52u8,52u8,50u8,57u8,56u8,102u8,99u8,49u8,99u8,49u8,52u8,57u8,97u8,102u8,98u8,102u8,52u8,99u8,56u8,57u8,57u8,54u8,102u8,98u8,57u8,50u8,52u8,50u8,55u8,97u8,101u8,52u8,49u8,101u8,52u8,54u8,52u8,57u8,98u8,57u8,51u8,52u8,99u8,97u8,52u8,57u8,53u8,57u8,57u8,49u8,98u8,55u8,56u8,53u8,50u8,98u8,56u8,53u8,10u8];
+    assert!(input.len()==64);
+    assert!(parse_digest_hex(&input).is_none());
+    assert!(digest_parse(&input).is_none());
+}
+
+#[test]
+fn digest_upper(){
+    let input:[u8;64]=[69u8,51u8,66u8,48u8,67u8,52u8,52u8,50u8,57u8,56u8,70u8,67u8,49u8,67u8,49u8,52u8,57u8,65u8,70u8,66u8,70u8,52u8,67u8,56u8,57u8,57u8,54u8,70u8,66u8,57u8,50u8,52u8,50u8,55u8,65u8,69u8,52u8,49u8,69u8,52u8,54u8,52u8,57u8,66u8,57u8,51u8,52u8,67u8,65u8,52u8,57u8,53u8,57u8,57u8,49u8,66u8,55u8,56u8,53u8,50u8,66u8,56u8,53u8,53u8];
+    assert!(input.len()==64);
+    assert!(parse_digest_hex(&input).is_none());
+    assert!(digest_parse(&input).is_none());
+}
+
+#[test]
+fn digest_mixed(){
+    let input:[u8;64]=[69u8,51u8,98u8,48u8,99u8,52u8,52u8,50u8,57u8,56u8,102u8,99u8,49u8,99u8,49u8,52u8,57u8,97u8,102u8,98u8,102u8,52u8,99u8,56u8,57u8,57u8,54u8,102u8,98u8,57u8,50u8,52u8,50u8,55u8,97u8,101u8,52u8,49u8,101u8,52u8,54u8,52u8,57u8,98u8,57u8,51u8,52u8,99u8,97u8,52u8,57u8,53u8,57u8,57u8,49u8,98u8,55u8,56u8,53u8,50u8,98u8,56u8,53u8,53u8];
+    assert!(input.len()==64);
+    assert!(parse_digest_hex(&input).is_none());
+    assert!(digest_parse(&input).is_none());
+}
+
+#[test]
+fn digest_nonhex(){
+    let input:[u8;64]=[101u8,51u8,98u8,48u8,99u8,52u8,52u8,50u8,57u8,56u8,102u8,99u8,49u8,99u8,49u8,52u8,57u8,97u8,102u8,98u8,102u8,52u8,99u8,56u8,57u8,57u8,54u8,102u8,98u8,57u8,50u8,52u8,50u8,55u8,97u8,101u8,52u8,49u8,101u8,52u8,54u8,52u8,57u8,98u8,57u8,51u8,52u8,99u8,97u8,52u8,57u8,53u8,57u8,57u8,49u8,98u8,55u8,56u8,53u8,50u8,98u8,56u8,53u8,103u8];
+    assert!(input.len()==64);
+    assert!(parse_digest_hex(&input).is_none());
+    assert!(digest_parse(&input).is_none());
+}
+
+#[test]
+fn digest_nonascii_utf8_same_size(){
+    let input:[u8;64]=[97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,195u8,169u8];
+    assert!(input.len()==64);
+    assert!(parse_digest_hex(&input).is_none());
+    assert!(digest_parse(&input).is_none());
+}
+
+#[test]
+fn digest_invalid_utf8_same_size(){
+    let input:[u8;64]=[97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,97u8,255u8];
+    assert!(input.len()==64);
+    assert!(parse_digest_hex(&input).is_none());
+    assert!(digest_parse(&input).is_none());
+}
+
+#[test]
+fn digest_embedded_nul(){
+    let input:[u8;64]=[101u8,51u8,98u8,48u8,99u8,52u8,52u8,50u8,57u8,56u8,102u8,99u8,49u8,99u8,49u8,52u8,57u8,97u8,102u8,98u8,102u8,52u8,99u8,56u8,57u8,57u8,54u8,102u8,98u8,57u8,50u8,52u8,50u8,55u8,97u8,101u8,52u8,49u8,101u8,52u8,54u8,52u8,57u8,98u8,57u8,51u8,52u8,99u8,97u8,52u8,57u8,53u8,57u8,57u8,49u8,98u8,55u8,56u8,53u8,50u8,98u8,56u8,53u8,0u8];
+    assert!(input.len()==64);
+    assert!(parse_digest_hex(&input).is_none());
+    assert!(digest_parse(&input).is_none());
+}
+
+#[test]
+fn digest_leading_zero(){
+    let input:[u8;64]=[48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,102u8,102u8];
+    assert!(input.len()==64);
+    let expected=[0u8,0u8,0u8,0u8,0u8,0u8,0u8,0u8,0u8,0u8,0u8,0u8,0u8,0u8,0u8,0u8,0u8,0u8,0u8,0u8,0u8,0u8,0u8,0u8,0u8,0u8,0u8,0u8,0u8,0u8,0u8,255u8];
+    assert!(parse_digest_hex(&input)==Some(expected));
+    let Some(t)=digest_parse(&input) else {assert!(false);return;};
+    assert!(digest_bytes(&t)==expected);
+    let encoded=digest_to_lower_hex(&t);
+    assert!(encoded==input);
+    assert!(parse_digest_hex(&encoded)==Some(expected));
+}
+
+#[test]
+fn digest_first_nonzero(){
+    let input:[u8;64]=[48u8,49u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8];
+    assert!(input.len()==64);
+    let expected=[1u8,0u8,0u8,0u8,0u8,0u8,0u8,0u8,0u8,0u8,0u8,0u8,0u8,0u8,0u8,0u8,0u8,0u8,0u8,0u8,0u8,0u8,0u8,0u8,0u8,0u8,0u8,0u8,0u8,0u8,0u8,0u8];
+    assert!(parse_digest_hex(&input)==Some(expected));
+    let Some(t)=digest_parse(&input) else {assert!(false);return;};
+    assert!(digest_bytes(&t)==expected);
+    let encoded=digest_to_lower_hex(&t);
+    assert!(encoded==input);
+    assert!(parse_digest_hex(&encoded)==Some(expected));
+}
+
+#[test]
+fn digest_all_ff(){
+    let input:[u8;64]=[102u8,102u8,102u8,102u8,102u8,102u8,102u8,102u8,102u8,102u8,102u8,102u8,102u8,102u8,102u8,102u8,102u8,102u8,102u8,102u8,102u8,102u8,102u8,102u8,102u8,102u8,102u8,102u8,102u8,102u8,102u8,102u8,102u8,102u8,102u8,102u8,102u8,102u8,102u8,102u8,102u8,102u8,102u8,102u8,102u8,102u8,102u8,102u8,102u8,102u8,102u8,102u8,102u8,102u8,102u8,102u8,102u8,102u8,102u8,102u8,102u8,102u8,102u8,102u8];
+    assert!(input.len()==64);
+    let expected=[255u8,255u8,255u8,255u8,255u8,255u8,255u8,255u8,255u8,255u8,255u8,255u8,255u8,255u8,255u8,255u8,255u8,255u8,255u8,255u8,255u8,255u8,255u8,255u8,255u8,255u8,255u8,255u8,255u8,255u8,255u8,255u8];
+    assert!(parse_digest_hex(&input)==Some(expected));
+    let Some(t)=digest_parse(&input) else {assert!(false);return;};
+    assert!(digest_bytes(&t)==expected);
+    let encoded=digest_to_lower_hex(&t);
+    assert!(encoded==input);
+    assert!(parse_digest_hex(&encoded)==Some(expected));
+}
+
+#[test]
+fn digest_encoder_ab(){
+    let input:[u8;64]=[97u8,98u8,97u8,98u8,97u8,98u8,97u8,98u8,97u8,98u8,97u8,98u8,97u8,98u8,97u8,98u8,97u8,98u8,97u8,98u8,97u8,98u8,97u8,98u8,97u8,98u8,97u8,98u8,97u8,98u8,97u8,98u8,97u8,98u8,97u8,98u8,97u8,98u8,97u8,98u8,97u8,98u8,97u8,98u8,97u8,98u8,97u8,98u8,97u8,98u8,97u8,98u8,97u8,98u8,97u8,98u8,97u8,98u8,97u8,98u8,97u8,98u8,97u8,98u8];
+    assert!(input.len()==64);
+    let expected=[171u8,171u8,171u8,171u8,171u8,171u8,171u8,171u8,171u8,171u8,171u8,171u8,171u8,171u8,171u8,171u8,171u8,171u8,171u8,171u8,171u8,171u8,171u8,171u8,171u8,171u8,171u8,171u8,171u8,171u8,171u8,171u8];
+    assert!(parse_digest_hex(&input)==Some(expected));
+    let Some(t)=digest_parse(&input) else {assert!(false);return;};
+    assert!(digest_bytes(&t)==expected);
+    let encoded=digest_to_lower_hex(&t);
+    assert!(encoded==input);
+    assert!(parse_digest_hex(&encoded)==Some(expected));
+}
+
+#[test]
+fn digest_uuid_cross_type(){
+    let input:[u8;36]=[101u8,51u8,98u8,48u8,99u8,52u8,52u8,50u8,45u8,57u8,56u8,102u8,99u8,45u8,49u8,99u8,49u8,52u8,45u8,57u8,97u8,102u8,98u8,45u8,102u8,52u8,99u8,56u8,57u8,57u8,54u8,102u8,98u8,57u8,50u8,52u8];
+    assert!(input.len()==36);
+    assert!(parse_digest_hex(&input).is_none());
+    assert!(digest_parse(&input).is_none());
+}
+
+#[test]
+fn digest_space_same_len(){
+    let input:[u8;64]=[32u8,51u8,98u8,48u8,99u8,52u8,52u8,50u8,57u8,56u8,102u8,99u8,49u8,99u8,49u8,52u8,57u8,97u8,102u8,98u8,102u8,52u8,99u8,56u8,57u8,57u8,54u8,102u8,98u8,57u8,50u8,52u8,50u8,55u8,97u8,101u8,52u8,49u8,101u8,52u8,54u8,52u8,57u8,98u8,57u8,51u8,52u8,99u8,97u8,52u8,57u8,53u8,57u8,57u8,49u8,98u8,55u8,56u8,53u8,50u8,98u8,56u8,53u8,53u8];
+    assert!(input.len()==64);
+    assert!(parse_digest_hex(&input).is_none());
+    assert!(digest_parse(&input).is_none());
+}
+
+#[test]
+fn digest_hex_0x(){
+    let input:[u8;64]=[48u8,120u8,98u8,48u8,99u8,52u8,52u8,50u8,57u8,56u8,102u8,99u8,49u8,99u8,49u8,52u8,57u8,97u8,102u8,98u8,102u8,52u8,99u8,56u8,57u8,57u8,54u8,102u8,98u8,57u8,50u8,52u8,50u8,55u8,97u8,101u8,52u8,49u8,101u8,52u8,54u8,52u8,57u8,98u8,57u8,51u8,52u8,99u8,97u8,52u8,57u8,53u8,57u8,57u8,49u8,98u8,55u8,56u8,53u8,50u8,98u8,56u8,53u8,53u8];
+    assert!(input.len()==64);
+    assert!(parse_digest_hex(&input).is_none());
+    assert!(digest_parse(&input).is_none());
+}
+
+#[test]
+fn uuid_canonical(){
+    let input:[u8;36]=[101u8,51u8,98u8,48u8,99u8,52u8,52u8,50u8,45u8,57u8,56u8,102u8,99u8,45u8,49u8,99u8,49u8,52u8,45u8,57u8,97u8,102u8,98u8,45u8,102u8,52u8,99u8,56u8,57u8,57u8,54u8,102u8,98u8,57u8,50u8,52u8];
+    assert!(input.len()==36);
+    let expected=[227u8,176u8,196u8,66u8,152u8,252u8,28u8,20u8,154u8,251u8,244u8,200u8,153u8,111u8,185u8,36u8];
+    assert!(parse_uuid(&input)==Some(expected));
+    let Some(t)=uuid_parse(&input) else {assert!(false);return;};
+    assert!(uuid_bytes(&t)==expected);
+}
+
+#[test]
+fn uuid_nil(){
+    let input:[u8;36]=[48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,45u8,48u8,48u8,48u8,48u8,45u8,48u8,48u8,48u8,48u8,45u8,48u8,48u8,48u8,48u8,45u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8];
+    assert!(input.len()==36);
+    assert!(parse_uuid(&input).is_none());
+    assert!(uuid_parse(&input).is_none());
+}
+
+#[test]
+fn uuid_35(){
+    let input:[u8;35]=[101u8,51u8,98u8,48u8,99u8,52u8,52u8,50u8,45u8,57u8,56u8,102u8,99u8,45u8,49u8,99u8,49u8,52u8,45u8,57u8,97u8,102u8,98u8,45u8,102u8,52u8,99u8,56u8,57u8,57u8,54u8,102u8,98u8,57u8,50u8];
+    assert!(input.len()==35);
+    assert!(parse_uuid(&input).is_none());
+    assert!(uuid_parse(&input).is_none());
+}
+
+#[test]
+fn uuid_37(){
+    let input:[u8;37]=[101u8,51u8,98u8,48u8,99u8,52u8,52u8,50u8,45u8,57u8,56u8,102u8,99u8,45u8,49u8,99u8,49u8,52u8,45u8,57u8,97u8,102u8,98u8,45u8,102u8,52u8,99u8,56u8,57u8,57u8,54u8,102u8,98u8,57u8,50u8,52u8,48u8];
+    assert!(input.len()==37);
+    assert!(parse_uuid(&input).is_none());
+    assert!(uuid_parse(&input).is_none());
+}
+
+#[test]
+fn uuid_empty(){
+    let input:[u8;0]=[];
+    assert!(input.len()==0);
+    assert!(parse_uuid(&input).is_none());
+    assert!(uuid_parse(&input).is_none());
+}
+
+#[test]
+fn uuid_bad_hyphen(){
+    let input:[u8;36]=[101u8,51u8,98u8,48u8,99u8,52u8,52u8,50u8,57u8,45u8,56u8,102u8,99u8,45u8,49u8,99u8,49u8,52u8,45u8,57u8,97u8,102u8,98u8,45u8,102u8,52u8,99u8,56u8,57u8,57u8,54u8,102u8,98u8,57u8,50u8,52u8];
+    assert!(input.len()==36);
+    assert!(parse_uuid(&input).is_none());
+    assert!(uuid_parse(&input).is_none());
+}
+
+#[test]
+fn uuid_no_hyphens(){
+    let input:[u8;36]=[101u8,51u8,98u8,48u8,99u8,52u8,52u8,50u8,57u8,56u8,102u8,99u8,49u8,99u8,49u8,52u8,57u8,97u8,102u8,98u8,102u8,52u8,99u8,56u8,57u8,57u8,54u8,102u8,98u8,57u8,50u8,52u8,97u8,98u8,99u8,100u8];
+    assert!(input.len()==36);
+    assert!(parse_uuid(&input).is_none());
+    assert!(uuid_parse(&input).is_none());
+}
+
+#[test]
+fn uuid_upper(){
+    let input:[u8;36]=[69u8,51u8,66u8,48u8,67u8,52u8,52u8,50u8,45u8,57u8,56u8,70u8,67u8,45u8,49u8,67u8,49u8,52u8,45u8,57u8,65u8,70u8,66u8,45u8,70u8,52u8,67u8,56u8,57u8,57u8,54u8,70u8,66u8,57u8,50u8,52u8];
+    assert!(input.len()==36);
+    assert!(parse_uuid(&input).is_none());
+    assert!(uuid_parse(&input).is_none());
+}
+
+#[test]
+fn uuid_mixed(){
+    let input:[u8;36]=[69u8,51u8,98u8,48u8,99u8,52u8,52u8,50u8,45u8,57u8,56u8,102u8,99u8,45u8,49u8,99u8,49u8,52u8,45u8,57u8,97u8,102u8,98u8,45u8,102u8,52u8,99u8,56u8,57u8,57u8,54u8,102u8,98u8,57u8,50u8,52u8];
+    assert!(input.len()==36);
+    assert!(parse_uuid(&input).is_none());
+    assert!(uuid_parse(&input).is_none());
+}
+
+#[test]
+fn uuid_nonhex(){
+    let input:[u8;36]=[101u8,51u8,98u8,48u8,99u8,52u8,52u8,50u8,45u8,57u8,56u8,102u8,99u8,45u8,49u8,99u8,49u8,52u8,45u8,57u8,97u8,102u8,98u8,45u8,102u8,52u8,99u8,56u8,57u8,57u8,54u8,102u8,98u8,57u8,50u8,103u8];
+    assert!(input.len()==36);
+    assert!(parse_uuid(&input).is_none());
+    assert!(uuid_parse(&input).is_none());
+}
+
+#[test]
+fn uuid_trailing_newline(){
+    let input:[u8;37]=[101u8,51u8,98u8,48u8,99u8,52u8,52u8,50u8,45u8,57u8,56u8,102u8,99u8,45u8,49u8,99u8,49u8,52u8,45u8,57u8,97u8,102u8,98u8,45u8,102u8,52u8,99u8,56u8,57u8,57u8,54u8,102u8,98u8,57u8,50u8,52u8,10u8];
+    assert!(input.len()==37);
+    assert!(parse_uuid(&input).is_none());
+    assert!(uuid_parse(&input).is_none());
+}
+
+#[test]
+fn uuid_newline_same_len(){
+    let input:[u8;36]=[101u8,51u8,98u8,48u8,99u8,52u8,52u8,50u8,45u8,57u8,56u8,102u8,99u8,45u8,49u8,99u8,49u8,52u8,45u8,57u8,97u8,102u8,98u8,45u8,102u8,52u8,99u8,56u8,57u8,57u8,54u8,102u8,98u8,57u8,50u8,10u8];
+    assert!(input.len()==36);
+    assert!(parse_uuid(&input).is_none());
+    assert!(uuid_parse(&input).is_none());
+}
+
+#[test]
+fn uuid_nonascii_utf8_same_size(){
+    let input:[u8;36]=[101u8,51u8,98u8,48u8,99u8,52u8,52u8,50u8,45u8,57u8,56u8,102u8,99u8,45u8,49u8,99u8,49u8,52u8,45u8,57u8,97u8,102u8,98u8,45u8,102u8,52u8,99u8,56u8,57u8,57u8,54u8,102u8,98u8,57u8,195u8,169u8];
+    assert!(input.len()==36);
+    assert!(parse_uuid(&input).is_none());
+    assert!(uuid_parse(&input).is_none());
+}
+
+#[test]
+fn uuid_invalid_utf8_same_size(){
+    let input:[u8;36]=[101u8,51u8,98u8,48u8,99u8,52u8,52u8,50u8,45u8,57u8,56u8,102u8,99u8,45u8,49u8,99u8,49u8,52u8,45u8,57u8,97u8,102u8,98u8,45u8,102u8,52u8,99u8,56u8,57u8,57u8,54u8,102u8,98u8,57u8,50u8,255u8];
+    assert!(input.len()==36);
+    assert!(parse_uuid(&input).is_none());
+    assert!(uuid_parse(&input).is_none());
+}
+
+#[test]
+fn uuid_embedded_nul(){
+    let input:[u8;36]=[101u8,51u8,98u8,48u8,99u8,52u8,52u8,50u8,45u8,57u8,56u8,102u8,99u8,45u8,49u8,99u8,49u8,52u8,45u8,57u8,97u8,102u8,98u8,45u8,102u8,52u8,99u8,56u8,57u8,57u8,54u8,102u8,98u8,57u8,50u8,0u8];
+    assert!(input.len()==36);
+    assert!(parse_uuid(&input).is_none());
+    assert!(uuid_parse(&input).is_none());
+}
+
+#[test]
+fn uuid_digest_cross_type(){
+    let input:[u8;64]=[101u8,51u8,98u8,48u8,99u8,52u8,52u8,50u8,57u8,56u8,102u8,99u8,49u8,99u8,49u8,52u8,57u8,97u8,102u8,98u8,102u8,52u8,99u8,56u8,57u8,57u8,54u8,102u8,98u8,57u8,50u8,52u8,50u8,55u8,97u8,101u8,52u8,49u8,101u8,52u8,54u8,52u8,57u8,98u8,57u8,51u8,52u8,99u8,97u8,52u8,57u8,53u8,57u8,57u8,49u8,98u8,55u8,56u8,53u8,50u8,98u8,56u8,53u8,53u8];
+    assert!(input.len()==64);
+    assert!(parse_uuid(&input).is_none());
+    assert!(uuid_parse(&input).is_none());
+}
+
+#[test]
+fn uuid_braces(){
+    let input:[u8;38]=[123u8,101u8,51u8,98u8,48u8,99u8,52u8,52u8,50u8,45u8,57u8,56u8,102u8,99u8,45u8,49u8,99u8,49u8,52u8,45u8,57u8,97u8,102u8,98u8,45u8,102u8,52u8,99u8,56u8,57u8,57u8,54u8,102u8,98u8,57u8,50u8,52u8,125u8];
+    assert!(input.len()==38);
+    assert!(parse_uuid(&input).is_none());
+    assert!(uuid_parse(&input).is_none());
+}
+
+#[test]
+fn uuid_urn(){
+    let input:[u8;45]=[117u8,114u8,110u8,58u8,117u8,117u8,105u8,100u8,58u8,101u8,51u8,98u8,48u8,99u8,52u8,52u8,50u8,45u8,57u8,56u8,102u8,99u8,45u8,49u8,99u8,49u8,52u8,45u8,57u8,97u8,102u8,98u8,45u8,102u8,52u8,99u8,56u8,57u8,57u8,54u8,102u8,98u8,57u8,50u8,52u8];
+    assert!(input.len()==45);
+    assert!(parse_uuid(&input).is_none());
+    assert!(uuid_parse(&input).is_none());
+}
+
+#[test]
+fn uuid_leading_zero(){
+    let input:[u8;36]=[48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,45u8,48u8,48u8,48u8,48u8,45u8,48u8,48u8,48u8,48u8,45u8,48u8,48u8,48u8,48u8,45u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,49u8];
+    assert!(input.len()==36);
+    let expected=[0u8,0u8,0u8,0u8,0u8,0u8,0u8,0u8,0u8,0u8,0u8,0u8,0u8,0u8,0u8,1u8];
+    assert!(parse_uuid(&input)==Some(expected));
+    let Some(t)=uuid_parse(&input) else {assert!(false);return;};
+    assert!(uuid_bytes(&t)==expected);
+}
+
+#[test]
+fn uuid_all_ff(){
+    let input:[u8;36]=[102u8,102u8,102u8,102u8,102u8,102u8,102u8,102u8,45u8,102u8,102u8,102u8,102u8,45u8,102u8,102u8,102u8,102u8,45u8,102u8,102u8,102u8,102u8,45u8,102u8,102u8,102u8,102u8,102u8,102u8,102u8,102u8,102u8,102u8,102u8,102u8];
+    assert!(input.len()==36);
+    let expected=[255u8,255u8,255u8,255u8,255u8,255u8,255u8,255u8,255u8,255u8,255u8,255u8,255u8,255u8,255u8,255u8];
+    assert!(parse_uuid(&input)==Some(expected));
+    let Some(t)=uuid_parse(&input) else {assert!(false);return;};
+    assert!(uuid_bytes(&t)==expected);
+}
+
+#[test]
+fn uuid_nonstandard_version(){
+    let input:[u8;36]=[49u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,45u8,48u8,48u8,48u8,48u8,45u8,48u8,48u8,48u8,48u8,45u8,48u8,48u8,48u8,48u8,45u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8,48u8];
+    assert!(input.len()==36);
+    let expected=[16u8,0u8,0u8,0u8,0u8,0u8,0u8,0u8,0u8,0u8,0u8,0u8,0u8,0u8,0u8,0u8];
+    assert!(parse_uuid(&input)==Some(expected));
+    let Some(t)=uuid_parse(&input) else {assert!(false);return;};
+    assert!(uuid_bytes(&t)==expected);
+}
+
+#[test]
+fn digest_constructor_zero_denied(){assert!(digest_from_bytes([0u8;32]).is_none());}
+#[test]
+fn uuid_constructor_zero_denied(){assert!(uuid_from_bytes([0u8;16]).is_none());}
+#[test]
+fn digest_semantic_equality_copy_isolation(){
+    let Some(a)=digest_from_bytes([171u8;32]) else {assert!(false);return;};
+    let Some(b)=digest_from_bytes([171u8;32]) else {assert!(false);return;};
+    let mut copied=digest_bytes(&a);copied[31]=170;
+    let Some(c)=digest_from_bytes(copied) else {assert!(false);return;};
+    assert!(a==b && a!=c && digest_bytes(&a)[31]==171 && digest_bytes(&c)[31]==170);
+}
+#[test]
+fn uuid_semantic_equality_copy_isolation(){
+    let Some(a)=uuid_from_bytes([171u8;16]) else {assert!(false);return;};
+    let Some(b)=uuid_from_bytes([171u8;16]) else {assert!(false);return;};
+    let mut copied=uuid_bytes(&a);copied[15]=170;
+    let Some(c)=uuid_from_bytes(copied) else {assert!(false);return;};
+    assert!(a==b && a!=c && uuid_bytes(&a)[15]==171 && uuid_bytes(&c)[15]==170);
+}
+#[test]
+fn digest_lower_encoder_all_byte_values(){
+    let mut i=0u32;
+    while i<256 {
+        let mut raw=[0u8;32];raw[31]=1;raw[0]=i as u8;
+        let Some(d)=digest_from_bytes(raw) else {assert!(false);return;};
+        let enc=digest_to_lower_hex(&d);
+        assert!(parse_digest_hex(&enc)==Some(raw));
+        i=i+1u32;
+    }
+}

@@ -77,7 +77,7 @@ jobs:
           python3 security/check_scan_paths.py prepare > "$scan_dir/inventory.json"
           python3 security/check_scan_paths.py targets "$scan_dir/inventory.json" > "$scan_dir/targets.z"
           mapfile -d '' -t targets < "$scan_dir/targets.z"
-          test "${#targets[@]}" -eq 47
+          test "${#targets[@]}" -eq 48
           sg=0
           timeout 300 docker run --rm --platform linux/amd64 --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g -e HOME=/tmp -e XDG_CACHE_HOME=/tmp -e SEMGREP_SETTINGS_FILE=/tmp/semgrep.yml -e PYTHONDONTWRITEBYTECODE=1 --tmpfs /tmp:rw,nosuid,nodev,size=256m -v "$GITHUB_WORKSPACE:/src:ro" -w /src --entrypoint semgrep semgrep/semgrep@sha256:0c0fe9fef107f51e1f5b14be4214f6763da376af817efef17e30a859671dbdf9 scan --config /src/security/semgrep.yml --strict --error --metrics=off --disable-version-check --disable-nosem --no-git-ignore --json "${targets[@]}" > "$scan_dir/semgrep.json" 2> "$scan_dir/semgrep.stderr" || sg=$?
           bd=0
