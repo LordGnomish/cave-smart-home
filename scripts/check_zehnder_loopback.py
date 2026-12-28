@@ -61,7 +61,7 @@ def exchange(name,fc,address,parts,expected,hold=0.0):
             if not (p.returncode == 0 and p.stderr == '' and (len(p.stdout.splitlines()) == 1)):
                 raise AssertionError("fixture validation failed: 58")
             got=json.loads(p.stdout)
-            want=dict(zip(["code","kind","negative","magnitude"],expected),mode="loopback_fixture_only")
+            want=dict(zip(["code","kind","negative","magnitude"],expected, strict=True),mode="loopback_fixture_only")
             if not (got == want and all((type(got[k]) is type(want[k]) for k in want))):
                 raise AssertionError("fixture validation failed: 61")
         count+=1

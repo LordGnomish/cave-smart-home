@@ -18,6 +18,6 @@ wire.extend(x[1] for x in extra);expect.extend([1]*len(extra));names.extend(x[0]
 p=subprocess.run([str(exe)],input=b"".join(wire),capture_output=True,timeout=10,env={"LANG":"C.UTF-8"})
 out=[json.loads(line) for line in p.stdout.splitlines()]
 if p.returncode or p.stderr or len(out)!=len(expect): raise RuntimeError(f"framing failure: {p.returncode}, answers={len(out)}, expected={len(expect)}")
-failures=[{"case":n,"expected":v,"actual":a} for n,v,a in zip(names,expect,out) if a!={"decision":v}]
+failures=[{"case":n,"expected":v,"actual":a} for n,v,a in zip(names,expect,out, strict=True) if a!={"decision":v}]
 print(json.dumps({"total":len(expect),"pass":len(expect)-len(failures),"failures":failures},indent=2))
 sys.exit(bool(failures))

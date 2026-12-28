@@ -6,7 +6,7 @@ RUNTIME=len(sys.argv)==3 and sys.argv[2] in ('--runtime','--native-runtime')
 HOST='bridge.fixture.test'
 ids=['11111111-1111-1111-1111-111111111111','22222222-2222-2222-2222-222222222222','33333333-3333-3333-3333-333333333333']
 kinds=['light','device','zigbee_connectivity']
-paths=[f'GET /clip/v2/resource/{kind}/{uid} HTTP/1.1'.encode() for kind,uid in zip(kinds,ids)]
+paths=[f'GET /clip/v2/resource/{kind}/{uid} HTTP/1.1'.encode() for kind,uid in zip(kinds,ids, strict=True)]
 def openssl(*args):subprocess.run(['openssl',*map(str,args)],check=True,capture_output=True,timeout=20)
 def setup(d):
     openssl('req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN=Synthetic Chain CA','-addext','basicConstraints=critical,CA:TRUE','-keyout',d/'ca.key','-out',d/'ca.pem')

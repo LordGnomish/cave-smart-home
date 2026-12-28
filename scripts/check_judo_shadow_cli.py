@@ -14,7 +14,7 @@ prefix = sys.argv[2:]
 for case in cases:
     argv = [str(int(value)) for value in case["args"]]
     result = subprocess.run([binary, *prefix, *argv], capture_output=True, text=True, timeout=5)
-    want = dict(zip(("status_class", "literal_leakage", "reported_open_valid"), case["expected"]))
+    want = dict(zip(("status_class", "literal_leakage", "reported_open_valid"), case["expected"], strict=True))
     want["mode"] = "shadow_only"
     if result.returncode or len(result.stdout.splitlines()) != 1 or json.loads(result.stdout) != want:
         raise SystemExit(f"CLI FAIL {case['id']}: {result.returncode} {result.stdout!r}")

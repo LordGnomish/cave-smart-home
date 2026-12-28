@@ -16,7 +16,7 @@ def exact(a,b):
     if type(a) in (int,float) and type(b) in (int,float):return a==b
     if type(a) is not type(b):return False
     if type(a) is dict:return set(a)==set(b) and all(exact(a[k],b[k]) for k in a)
-    if type(a) is list:return len(a)==len(b) and all(exact(x,y) for x,y in zip(a,b))
+    if type(a) is list:return len(a)==len(b) and all(exact(x,y) for x,y in zip(a,b, strict=True))
     return a==b
 def main():
     if len(sys.argv)!=3 or sys.argv[2] not in ("rattle","blood"):raise SystemExit("usage: check_room_client.py EXEC rattle|blood")
