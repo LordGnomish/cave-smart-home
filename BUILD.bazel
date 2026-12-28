@@ -191,10 +191,34 @@ rattle_library(
 )
 
 rattle_library(
+    name = "hue_gradient_admission",
+    root = "src/hue_gradient_admission.rt",
+    srcs = ["src/hue_gradient_admission.rt"],
+    deps = ["@rattle//library/std"],
+)
+rattle_test(
+    name = "hue_gradient_admission_test",
+    size = "small",
+    crate = ":hue_gradient_admission",
+)
+
+rattle_library(
+    name = "hue_gradient_readback",
+    root = "src/hue_gradient_readback.rt",
+    srcs = ["src/hue_gradient_readback.rt"],
+    deps = ["@rattle//library/std"],
+)
+rattle_test(
+    name = "hue_gradient_readback_test",
+    size = "small",
+    crate = ":hue_gradient_readback",
+)
+
+rattle_library(
     name = "runtime_binding",
     root = "src/runtime_binding.rt",
     srcs = ["src/runtime_binding.rt"],
-    deps = [":config_admission", ":snapshot_receipt", ":lighting_intent", ":ventilation_intent", ":hue_observation", ":zehnder_envelope", ":hue_write_admission", "@rattle//library/std"],
+    deps = [":config_admission", ":snapshot_receipt", ":lighting_intent", ":ventilation_intent", ":hue_observation", ":zehnder_envelope", ":hue_write_admission", ":hue_gradient_admission", "@rattle//library/std"],
 )
 rattle_test(
     name = "runtime_binding_test",

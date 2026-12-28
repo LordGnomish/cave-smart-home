@@ -2264,3 +2264,127 @@ fn hp_binding_mismatch(){let mut x=runtime_light();x.resource=23;let p=hp_test(x
 fn hp_unauthorized(){let r=runtime_context();let a=runtime_row();let c=runtime_candidate();let e=runtime_evidence(c);let p=runtime_hue_plan(r,a,a,c,e,runtime_light(),true,false);assert!(p.reason==1 && p.kind==0);}
 #[test]
 fn hp_expired(){let mut r=runtime_context();r.active_until=r.now;let a=runtime_row();let c=runtime_candidate();let e=runtime_evidence(c);let p=runtime_hue_plan(r,a,a,c,e,runtime_light(),true,true);assert!(p.reason!=0 && p.kind==0);}
+
+// Separate inert color intent. The scalar proposal type remains unchanged.
+// Color facts are trusted internal observations for these exact requested points.
+use hue_gradient_admission::{Gradient,Point,gradient_reason};
+#[derive(Copy, Clone)]
+pub struct ColorPoint {pub x:u32,pub y:u32}
+#[derive(Copy, Clone)]
+pub struct ColorRequest {pub kind:u8,pub count:u32,pub mode:u32,pub p1:ColorPoint,pub p2:ColorPoint,pub p3:ColorPoint,pub p4:ColorPoint,pub p5:ColorPoint}
+#[derive(Copy, Clone)]
+pub struct ColorFacts {pub verified:bool,pub known:bool,pub xy:bool,pub gradient:bool,pub off_adjust:bool,pub controller:u64,pub physical:u64,pub binding:u64,pub profile:u64,pub observation_seq:u64,pub lease:u64,pub points:Gradient}
+#[derive(Copy, Clone)]
+pub struct ColorBinding {pub expires:u64,pub generation:u64,pub config_digest:[u64;4],pub receipt_hash:[u64;4],pub snapshot_revision:u64,pub snapshot_fence:u64,pub lease:u64,pub lease_fence:u64,pub controller:u64,pub physical:u64,pub binding:u64,pub profile:u64,pub profile_revision:u64,pub obs_seq:u64,pub loop_id:u64}
+#[derive(Copy, Clone)]
+pub struct RuntimeColorPlan {pub reason:u8,pub request:ColorRequest,pub binding:ColorBinding}
+fn cp_zero()->ColorPoint {return ColorPoint{x:0,y:0};}
+fn cr_empty()->ColorRequest {let z=cp_zero();return ColorRequest{kind:0,count:0,mode:0,p1:z,p2:z,p3:z,p4:z,p5:z};}
+fn color_denied(reason:u8)->RuntimeColorPlan {return RuntimeColorPlan{reason,request:cr_empty(),binding:ColorBinding{expires:0,generation:0,config_digest:[0,0,0,0],receipt_hash:[0,0,0,0],snapshot_revision:0,snapshot_fence:0,lease:0,lease_fence:0,controller:0,physical:0,binding:0,profile:0,profile_revision:0,obs_seq:0,loop_id:0}};}
+fn point_bound(a:ColorPoint,b:Point)->bool {return a.x==b.x && a.y==b.y;}
+fn point_zero(a:ColorPoint)->bool {return a.x==0 && a.y==0;}
+pub fn runtime_color_plan(r:RuntimeContext,a:CfgRow,leased:CfgRow,c:SnapshotCandidate,e:SnapshotCommitEvidence,x:LightingInput,f:ColorFacts,request:ColorRequest,authenticated:bool,authorized:bool)->RuntimeColorPlan {
+    if !authenticated || !authorized {return color_denied(1);}
+    if x.want_power!=0 || x.level_mode!=0 || x.ct_mode!=0 {return color_denied(2);}
+    // The existing scalar domain policy must accept the observed state and find no scalar intent.
+    let scalar=runtime_lighting(r,a,leased,c,e,x);
+    if scalar.status!=18 || scalar.domain_status!=0 {return color_denied(3);}
+    let gate=runtime_gate(r,a,leased,c,e,4);
+    if gate.code!=0 {return color_denied(3);}
+    if !f.verified || !f.known || f.controller!=a.controller || f.physical!=a.physical || f.binding!=a.binding || f.profile!=a.profile || f.observation_seq!=r.obs_seq || f.lease!=r.lease_id {return color_denied(4);}
+    if x.power==1 && (!x.off_adjust || !f.off_adjust) {return color_denied(5);}
+    if request.count!=f.points.count || request.mode!=f.points.mode || !point_bound(request.p1,f.points.p1) || !point_bound(request.p2,f.points.p2) || !point_bound(request.p3,f.points.p3) || !point_bound(request.p4,f.points.p4) || !point_bound(request.p5,f.points.p5) {return color_denied(6);}
+    if request.kind==1 {
+        if !f.xy || request.count!=1 || request.mode!=0 || !point_zero(request.p2) || !point_zero(request.p3) || !point_zero(request.p4) || !point_zero(request.p5) || f.points.p2.gamut || f.points.p3.gamut || f.points.p4.gamut || f.points.p5.gamut {return color_denied(7);}
+        let w=WriteFacts{authenticated,authorized,writer_lease:r.lease_verified,bridge_identity:r.active_verified,resource_bound:r.row_verified,fresh:r.time_verified,reachable:x.reachable,schema_valid:r.policy_verified,new_intent:r.consumption_verified,capability:f.xy,gamut_valid:f.points.p1.gamut,kind:3,a:request.p1.x,b:request.p1.y,min_ct:0,max_ct:0};
+        if hue_write_reason(w)!=0 {return color_denied(8);}
+    } else if request.kind==2 {
+        if !f.gradient || gradient_reason(f.points)!=0 {return color_denied(8);}
+    } else {return color_denied(9);}
+    // Binding metadata has a distinct type with no command operation or value.
+    return RuntimeColorPlan{reason:0,request,binding:ColorBinding{expires:gate.expires,generation:r.generation,config_digest:r.config_digest,receipt_hash:c.candidate_hash,snapshot_revision:c.next.revision,snapshot_fence:c.next.fence,lease:r.lease_id,lease_fence:r.lease_fence,controller:a.controller,physical:a.physical,binding:a.binding,profile:a.profile,profile_revision:a.profile_revision,obs_seq:r.obs_seq,loop_id:a.loop_id}};
+}
+fn color_test_req()->ColorRequest {let z=cp_zero();return ColorRequest{kind:1,count:1,mode:0,p1:ColorPoint{x:3500,y:3500},p2:z,p3:z,p4:z,p5:z};}
+fn color_test_facts()->ColorFacts {
+    let z=Point{x:0,y:0,gamut:false};let p=Point{x:3500,y:3500,gamut:true};
+    return ColorFacts{verified:true,known:true,xy:true,gradient:true,off_adjust:true,controller:11,physical:22,binding:3,profile:4,observation_seq:101,lease:5,points:Gradient{count:1,max_points:5,mode:0,modes:15,p1:p,p2:z,p3:z,p4:z,p5:z}};
+}
+fn color_test_eval(x:LightingInput,f:ColorFacts,q:ColorRequest)->RuntimeColorPlan {let r=runtime_context();let a=runtime_row();let c=runtime_candidate();let e=runtime_evidence(c);return runtime_color_plan(r,a,a,c,e,x,f,q,true,true);}
+fn color_test_scalar()->LightingInput {let mut x=runtime_light();x.want_power=0;return x;}
+#[test]
+fn color_xy_ok(){let p=color_test_eval(color_test_scalar(),color_test_facts(),color_test_req());assert!(p.reason==0 && p.request.kind==1 && p.binding.expires==1050 && p.binding.lease==5 && p.binding.obs_seq==101);}
+#[test]
+fn color_no_scalar_overlap(){let p=color_test_eval(runtime_light(),color_test_facts(),color_test_req());assert!(p.reason!=0 && p.request.kind==0);}
+#[test]
+fn color_unknown(){let mut f=color_test_facts();f.known=false;let p=color_test_eval(color_test_scalar(),f,color_test_req());assert!(p.reason!=0);}
+#[test]
+fn color_wrong_point(){let mut f=color_test_facts();f.points.p1.x=3499;let p=color_test_eval(color_test_scalar(),f,color_test_req());assert!(p.reason!=0);}
+#[test]
+fn color_gamut_false(){let mut f=color_test_facts();f.points.p1.gamut=false;let p=color_test_eval(color_test_scalar(),f,color_test_req());assert!(p.reason!=0);}
+#[test]
+fn color_wrong_binding(){let mut f=color_test_facts();f.physical=23;let p=color_test_eval(color_test_scalar(),f,color_test_req());assert!(p.reason!=0);}
+#[test]
+fn color_stale(){let mut f=color_test_facts();f.observation_seq=100;let p=color_test_eval(color_test_scalar(),f,color_test_req());assert!(p.reason!=0);}
+#[test]
+fn color_unreachable(){let mut x=color_test_scalar();x.reachable=false;let p=color_test_eval(x,color_test_facts(),color_test_req());assert!(p.reason!=0);}
+#[test]
+fn color_off_adjust(){let mut f=color_test_facts();f.off_adjust=false;let p=color_test_eval(color_test_scalar(),f,color_test_req());assert!(p.reason!=0);}
+#[test]
+fn color_xy_unsupported(){let mut f=color_test_facts();f.xy=false;let p=color_test_eval(color_test_scalar(),f,color_test_req());assert!(p.reason!=0);}
+#[test]
+fn color_gradient_ok(){let mut f=color_test_facts();let mut q=color_test_req();f.points.count=2;f.points.mode=1;f.points.p2=f.points.p1;q.kind=2;q.count=2;q.mode=1;q.p2=q.p1;let p=color_test_eval(color_test_scalar(),f,q);assert!(p.reason==0 && p.request.count==2 && p.binding.physical==22 && p.binding.profile==4);}
+#[test]
+fn color_gradient_bad_mode(){let mut f=color_test_facts();let mut q=color_test_req();f.points.count=2;f.points.mode=4;f.points.modes=7;f.points.p2=f.points.p1;q.kind=2;q.count=2;q.mode=4;q.p2=q.p1;let p=color_test_eval(color_test_scalar(),f,q);assert!(p.reason!=0);}
+#[test]
+fn color_gradient_extra_point(){let mut f=color_test_facts();let mut q=color_test_req();f.points.count=2;f.points.mode=1;f.points.p2=f.points.p1;f.points.p3=f.points.p1;q.kind=2;q.count=2;q.mode=1;q.p2=q.p1;q.p3=q.p1;let p=color_test_eval(color_test_scalar(),f,q);assert!(p.reason!=0);}
+#[test]
+fn color_gradient_gamut(){let mut f=color_test_facts();let mut q=color_test_req();f.points.count=2;f.points.mode=1;f.points.p2=f.points.p1;f.points.p2.gamut=false;q.kind=2;q.count=2;q.mode=1;q.p2=q.p1;let p=color_test_eval(color_test_scalar(),f,q);assert!(p.reason!=0);}
+
+#[test]
+fn color_binding_exact_metadata(){let p=color_test_eval(color_test_scalar(),color_test_facts(),color_test_req());let c=runtime_candidate();assert!(p.reason==0 && p.binding.generation==2 && p.binding.controller==11 && p.binding.physical==22 && p.binding.binding==3 && p.binding.profile==4 && p.binding.lease==5 && p.binding.lease_fence==7 && p.binding.obs_seq==101 && p.binding.snapshot_revision==c.next.revision && p.binding.snapshot_fence==c.next.fence && runtime_equal(p.binding.receipt_hash,c.candidate_hash));}
+#[test]
+fn color_denied_has_empty_binding(){let mut f=color_test_facts();f.verified=false;let p=color_test_eval(color_test_scalar(),f,color_test_req());assert!(p.reason!=0 && p.request.kind==0 && p.binding.controller==0 && p.binding.physical==0 && p.binding.expires==0 && p.binding.lease==0 && runtime_equal(p.binding.receipt_hash,[0,0,0,0]));}
+#[test]
+fn color_wrong_lease(){let mut f=color_test_facts();f.lease=6;let p=color_test_eval(color_test_scalar(),f,color_test_req());assert!(p.reason!=0 && p.binding.lease==0);}
+
+// Pure, typed wire composition. No caller-supplied "trusted facts" bitmask.
+// The result is inert until the host's exclusive writer and journal authorize dispatch.
+#[derive(Drop)]
+pub struct ScalarWirePlan {pub reason:u8,pub payload:String,pub binding:RuntimeProposal}
+#[derive(Drop)]
+pub struct ColorWirePlan {pub reason:u8,pub payload:String,pub binding:ColorBinding}
+fn wire_decimal100(v:u32)->String {return format!("{}.{}{}",v/100,(v/10)%10,v%10);}
+fn wire_decimal10000(v:u32)->String {return format!("{}.{}{}{}{}",v/10000,(v/1000)%10,(v/100)%10,(v/10)%10,v%10);}
+pub fn runtime_scalar_wire(r:RuntimeContext,a:CfgRow,leased:CfgRow,c:SnapshotCandidate,e:SnapshotCommitEvidence,x:LightingInput,authenticated:bool,authorized:bool)->ScalarWirePlan {
+    let p=runtime_hue_plan(r,a,leased,c,e,x,authenticated,authorized);
+    if p.reason!=0 {return ScalarWirePlan{reason:p.reason,payload:String::new(),binding:runtime_empty(0,0)};}
+    let payload=if p.kind==1 && p.a==1 {"{\"on\":{\"on\":true}}".to_string()}
+    else if p.kind==1 && p.a==0 {"{\"on\":{\"on\":false}}".to_string()}
+    else if p.kind==2 {format!(r#"{{"dimming":{{"brightness":{}}}}}"#,wire_decimal100(p.a))}
+    else if p.kind==4 {format!(r#"{{"color_temperature":{{"mirek":{}}}}}"#,p.a)}
+    else {return ScalarWirePlan{reason:10,payload:String::new(),binding:runtime_empty(0,0)};};
+    return ScalarWirePlan{reason:0,payload,binding:p.proposal};
+}
+pub fn runtime_xy_wire(r:RuntimeContext,a:CfgRow,leased:CfgRow,c:SnapshotCandidate,e:SnapshotCommitEvidence,x:LightingInput,f:ColorFacts,request:ColorRequest,authenticated:bool,authorized:bool)->ColorWirePlan {
+    let p=runtime_color_plan(r,a,leased,c,e,x,f,request,authenticated,authorized);
+    if p.reason!=0 {return ColorWirePlan{reason:p.reason,payload:String::new(),binding:color_denied(p.reason).binding};}
+    // Gradient serialization withheld until exact vendor mode mapping is validated.
+    if p.request.kind!=1 {return ColorWirePlan{reason:10,payload:String::new(),binding:color_denied(10).binding};}
+    let payload=format!(r#"{{"color":{{"xy":{{"x":{},"y":{}}}}}}}"#,wire_decimal10000(p.request.p1.x),wire_decimal10000(p.request.p1.y));
+    return ColorWirePlan{reason:0,payload,binding:p.binding};
+}
+fn scalar_wire_test(x:LightingInput)->ScalarWirePlan {let r=runtime_context();let a=runtime_row();let c=runtime_candidate();let e=runtime_evidence(c);return runtime_scalar_wire(r,a,a,c,e,x,true,true);}
+#[test]
+fn wire_on(){let p=scalar_wire_test(runtime_light());assert!(p.reason==0 && p.binding.op==2 && p.payload.as_bytes()==b"{\"on\":{\"on\":true}}");}
+#[test]
+fn wire_off(){let mut x=runtime_light();x.power=2;x.want_power=1;let p=scalar_wire_test(x);assert!(p.reason==0 && p.binding.op==1 && p.payload.as_bytes()==b"{\"on\":{\"on\":false}}");}
+#[test]
+fn wire_dim(){let mut x=runtime_light();x.power=2;x.want_power=0;x.level_mode=1;x.want_level=4250;let p=scalar_wire_test(x);assert!(p.reason==0 && p.payload.as_bytes()==b"{\"dimming\":{\"brightness\":42.50}}" && p.binding.lease==5);}
+#[test]
+fn wire_ct(){let mut x=runtime_light();x.power=2;x.want_power=0;x.ct_mode=1;let p=scalar_wire_test(x);assert!(p.reason==0 && p.payload.as_bytes()==b"{\"color_temperature\":{\"mirek\":300}}");}
+#[test]
+fn wire_denied(){let mut x=runtime_light();x.safety_hold=true;let p=scalar_wire_test(x);assert!(p.reason!=0 && p.payload.is_empty() && p.binding.lease==0);}
+#[test]
+fn wire_xy(){let r=runtime_context();let a=runtime_row();let c=runtime_candidate();let e=runtime_evidence(c);let p=runtime_xy_wire(r,a,a,c,e,color_test_scalar(),color_test_facts(),color_test_req(),true,true);assert!(p.reason==0 && p.binding.lease==5 && p.payload.as_bytes()==b"{\"color\":{\"xy\":{\"x\":0.3500,\"y\":0.3500}}}");}
+#[test]
+fn wire_xy_denied(){let r=runtime_context();let a=runtime_row();let c=runtime_candidate();let e=runtime_evidence(c);let mut f=color_test_facts();f.verified=false;let p=runtime_xy_wire(r,a,a,c,e,color_test_scalar(),f,color_test_req(),true,true);assert!(p.reason!=0 && p.payload.is_empty() && p.binding.lease==0);}
