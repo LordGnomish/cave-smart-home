@@ -1,6 +1,6 @@
 """Synthetic Zehnder ComfoAirQ/Flex decoded-value contract; no device or wire I/O.
 
-Only official ComfoConnect PRO CO2, filter and temperature fields are accepted.
+Only official ComfoConnect PRO CO2, filter, temperature and opt-in room humidity fields are accepted.
 The decoder handles already decoded integers/booleans, never Modbus bytes.
 Freshness is a synthetic caller-supplied TTL, not a Zehnder firmware contract.
 """
@@ -83,6 +83,16 @@ _OPTIONAL_FIELDS = {
         "unit": "°C*10",
         "scale": "0.1°C",
     }, minimum=MIN_SHORT, maximum=MAX_SHORT),
+    "room_humidity": _scalar_descriptor({
+        "gateway": GATEWAY,
+        "device_family": DEVICE_FAMILY,
+        "table": "input registers",
+        "address": 0x000D,
+        "name": "Room humidity",
+        "access": "R",
+        "type": "byte",
+        "unit": "%",
+    }, minimum=0, maximum=100),
     "supply_temperature": _scalar_descriptor({
         "gateway": GATEWAY,
         "device_family": DEVICE_FAMILY,
@@ -157,7 +167,7 @@ def _decode_optional_scalar(field, fresh, descriptor):
 
 
 def decode_snapshot(snapshot):
-    """Decode bounded structured CO2, filter and temperature values."""
+    """Decode bounded structured CO2, filter, temperature and opt-in room humidity values."""
     core = snapshot
     if type(snapshot) is dict:
         core = {key: value for key, value in snapshot.items()
@@ -192,6 +202,9 @@ def decode_snapshot(snapshot):
         "observation": observation,
     }
     for key, descriptor in _OPTIONAL_FIELDS.items():
+        # Newly supported field is opt-in; preserve exact legacy v1 projection.
+        if key == "room_humidity" and key not in snapshot:
+            continue
         result[key] = _decode_optional_scalar(snapshot.get(key), fresh, descriptor)
     return result
 
@@ -214,7 +227,7 @@ def _project_optional_scalar(observation):
 
 
 def project_snapshot(snapshot):
-    """Project decoded CO2, filter and temperature observations for read-only MCP."""
+    """Project decoded CO2, filter, temperature and opt-in room humidity observations for read-only MCP."""
     decoded = decode_snapshot(snapshot)
     observation = decoded["observation"]
     source_quality = observation["quality"]
@@ -247,6 +260,8 @@ def project_snapshot(snapshot):
         },
     }
     for key in _OPTIONAL_FIELDS:
+        if key not in decoded:
+            continue
         result[key] = _project_optional_scalar(decoded[key])
     return result
 
