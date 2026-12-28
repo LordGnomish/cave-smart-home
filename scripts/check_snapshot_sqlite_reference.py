@@ -238,7 +238,9 @@ class Reference(unittest.TestCase):
     def counts(self):
         c=conn(self.d)
         try:
-            return tuple(c.execute("SELECT count(*) FROM "+t).fetchone()[0] for t in ("snapshots","cursors","head"))
+            return (c.execute("SELECT count(*) FROM snapshots").fetchone()[0],
+                    c.execute("SELECT count(*) FROM cursors").fetchone()[0],
+                    c.execute("SELECT count(*) FROM head").fetchone()[0])
         finally:
             c.close()
     def test_commit_and_exact_recovery(self):

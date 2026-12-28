@@ -43,7 +43,29 @@ REFERENCE_TESTS = frozenset({
 })
 GUARD_TOOLS = frozenset({'security/check_repository.py', 'security/test_repository_guard.py',
                          'security/check_scan_paths.py', 'security/test_check_scan_paths.py'})
-APPROVED_PYTHON_PATHS = frozenset(f'{m}.py' for m in APPLICATION_MODULES) | REFERENCE_TESTS | GUARD_TOOLS
+# Exact research scripts already enumerated in check_scan_paths.EXPECTED.
+# Path admission is not a scanner exception; all remain subject to every gate.
+RESEARCH_TEST_TOOLS = frozenset({
+    'research/hue-event-parity/build_vectors.py',
+    'research/hue-event-parity/oracle.py',
+    'research/hue-event-parity/test_oracle.py',
+    'research/hue_direct/check_native_fixture.py',
+    'research/hue_direct/test_hue_chain.py',
+    'research/hue_direct/test_hue_tls.py',
+    'research/protect-fixture/conformance.py',
+    'scripts/check_config_mcp.py',
+    'scripts/check_config_wire_cli.py',
+    'scripts/check_config_wire_reference.py',
+    'scripts/check_hue_shadow_cli.py',
+    'scripts/check_hue_wire_room_client.py',
+    'scripts/check_judo_shadow_cli.py',
+    'scripts/check_room_client.py',
+    'scripts/check_snapshot_sqlite_reference.py',
+    'scripts/check_zehnder_loopback.py',
+    'scripts/check_zehnder_shadow_cli.py',
+    'scripts/check_zehnder_wire_cli.py',
+})
+APPROVED_PYTHON_PATHS = frozenset(f'{m}.py' for m in APPLICATION_MODULES) | REFERENCE_TESTS | GUARD_TOOLS | RESEARCH_TEST_TOOLS
 
 RULES = (
     ("private-key", re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH |DSA |PGP )?PRIVATE KEY-----")),

@@ -28,6 +28,13 @@ class GuardTests(unittest.TestCase):
         with self.assertRaises(GuardError):
             check_dependency_policy(raw.replace(b"setuptools>=61",b"setuptools"))
 
+    def test_scanner_scope_matches_repository_admission(self):
+        from check_scan_paths import EXPECTED
+        self.assertEqual(len(EXPECTED),len(set(EXPECTED)))
+        self.assertEqual(APPROVED_PYTHON_PATHS, frozenset(EXPECTED))
+        with self.assertRaises(GuardError):
+            source_path('research/hue_direct/unreviewed.py')
+
     def test_exact_python_scope(self):
         for path in APPROVED_PYTHON_PATHS:
             with self.subTest(path=path):self.assertEqual(source_path(path).as_posix(),path)

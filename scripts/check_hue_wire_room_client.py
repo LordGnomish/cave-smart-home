@@ -4,7 +4,8 @@ from pathlib import Path
 from check_room_client import parse,exact
 root=Path(__file__).resolve().parents[1]
 cases=parse((root/"fixtures/room-client-envelope-v1.json").read_text())["cases"]
-assert len(cases)==10
+if not (len(cases) == 10):
+    raise AssertionError("fixture validation failed: 7")
 if len(sys.argv)==3 and sys.argv[1]=="rattle":
     program=[sys.argv[2]]
     def args(i,identity):return [str(i),str(identity)]

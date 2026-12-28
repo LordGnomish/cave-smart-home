@@ -85,8 +85,10 @@ U64_MAX = (1 << 64) - 1
 
 _HEADER = struct.Struct("<8sHHIQQQ")  # magic, schema, count, reserved, previous, generation, registry
 _ROW = struct.Struct("<6QH4BHQ")      # 6 x u64, required_mask, kind/mode/phase/reserved, padding, ttl
-assert _HEADER.size == HEADER_SIZE, _HEADER.size
-assert _ROW.size == ROW_SIZE, _ROW.size
+if not (_HEADER.size == HEADER_SIZE):
+    raise AssertionError("fixture validation failed: 88")
+if not (_ROW.size == ROW_SIZE):
+    raise AssertionError("fixture validation failed: 89")
 
 IDENTITY_FIELDS = ("loop", "controller", "physical", "profile", "binding")
 
