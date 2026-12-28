@@ -43,13 +43,14 @@ jobs:
           test "$(git -C toolchain-policy rev-parse HEAD)" = 9fc27e8e6f5c378e98f6586f5c7c487298dfd34a
           test "$(git -C toolchain-policy hash-object security/extract_compiler.py)" = ea4d295e5d5e4c26d38971de826a3f66dfe89d15
           test "$(git -C toolchain-policy hash-object security/test_extract_compiler.py)" = b2fcc242df04a107814a4750c7ebb417f20af73e
-          test "$(git -C project hash-object BUILD.bazel)" = 4d3d006d38ab3a2ef4904a8e80d498259c33efa4
+          test "$(git -C project hash-object BUILD.bazel)" = f3d48f626b6c66a761e9b144ff553155539de9a8
           test "$(git -C project hash-object MODULE.bazel)" = 97ddbf4800084303f4f0eaed6309235d6b2f7683
           test "$(git -C project hash-object proofs/Lib.antt)" = 604fd273e74680d1233cc6085b382bc4d8b96440
           test "$(git -C project hash-object src/hue_gradient_admission.rt)" = 681cd40730aa76eb240406f17a77d605c322da67
           test "$(git -C project hash-object src/hue_gradient_readback.rt)" = a84155dff6687f159bcbb3f779073ed6e0e2e286
           test "$(git -C project hash-object src/runtime_binding.rt)" = dc43d0d2fa2096492dc5ee980550910ac4dacdd9
           test "$(git -C project hash-object src/hue_event_ingress.rt)" = 18662d0256acf4889b2d07542e3cd8991a9b7ad3
+          test "$(git -C project hash-object src/hue_event_scheduler.rt)" = f143b9b4fdcba9319d803f733afb5ea71fcf037c
           test "$(git -C project hash-object src/hue_event_decode.rt)" = 83a613547f5d0e1822b7df8f9cad10c2d8d79da6
           test "$(git -C project hash-object src/sse_pipeline.rt)" = 4c7bc797fb0c4705f282507e65500c0e37e10f41
           test "$(git -C project hash-object src/hue_event_parity.rt)" = 6a45ee9164813534c390c06ee7ae08a76cc75e3d
@@ -75,6 +76,7 @@ jobs:
           git -C project rev-parse HEAD^{tree} > "$evidence/source-tree.txt"
           printf '%s\n' "$EVENT_PR_HEAD" > "$evidence/pr-head.txt"
           printf '%s\n' e20b651aaa07ad3ff7b1bf0fb794271e63609097 > "$evidence/reviewed-source-baseline.txt"
+          printf '%s\n' e9fb43c6fc16e5229b0feb75a5db7069b37bda88 > "$evidence/scheduler-reviewed-source-baseline.txt"
           git -C rattle rev-parse HEAD > "$evidence/compiler-commit.txt"
           git -C toolchain-policy rev-parse HEAD > "$evidence/extractor-commit.txt"
           curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 180 --max-filesize 105440186 -o "$RUNNER_TEMP/rattle-toolchain.tar.gz" 'https://github.com/rattle-tools/rattle-toolchain/releases/download/v0.2.0/rattle-0.2.0-linux-x86_64.tar.gz'
@@ -86,7 +88,7 @@ jobs:
           test "$(stat -c %s "$RUNNER_TEMP/bazel")" = 77022209
           printf '%s  %s\n' 7f775b54bbec487efaf0f49ccda1d2ed02cd34f582edfdd6aeeec76e39ef585c "$RUNNER_TEMP/bazel" | sha256sum -c
           chmod 500 "$RUNNER_TEMP/bazel"
-      - name: Compile and run proof-default pure Hue gradient, runtime and ingress targets
+      - name: Compile and run proof-default pure Hue gradient, runtime, ingress and scheduler targets
         shell: bash
         working-directory: project
         run: |
@@ -94,8 +96,8 @@ jobs:
           evidence="$RUNNER_TEMP/rattle-hue-evidence"
           export PATH="$RUNNER_TEMP:/usr/bin:/bin"
           ulimit -c 0
-          printf '%s\n' 'Proof-default, pure synthetic target set only. No native device/FFI/runtime release claim.' > "$evidence/scope.txt"
-          "$RUNNER_TEMP/bazel" --batch --output_base="$RUNNER_TEMP/rattle-hue-bazel" test --jobs=1 --nocache_test_results --test_output=errors //:hue_gradient_admission_test //:hue_gradient_readback_test //:runtime_binding_test //:hue_event_ingress_test //:hue_event_decode_test //:sse_pipeline_test //:hue_event_parity_test //:hue_observation_test 2>&1 | tee "$evidence/native-build.log"
+          printf '%s\n' 'Proof-default, pure synthetic target set including read-plan scheduler only. No native device/FFI/runtime release or read entitlement claim.' > "$evidence/scope.txt"
+          "$RUNNER_TEMP/bazel" --batch --output_base="$RUNNER_TEMP/rattle-hue-bazel" test --jobs=1 --nocache_test_results --test_output=errors //:hue_gradient_admission_test //:hue_gradient_readback_test //:runtime_binding_test //:hue_event_ingress_test //:hue_event_decode_test //:sse_pipeline_test //:hue_event_parity_test //:hue_observation_test //:hue_event_scheduler_test 2>&1 | tee "$evidence/native-build.log"
           grep -Fx '23 passed, 0 failed' bazel-testlogs/hue_gradient_admission_test/test.log
           cp bazel-testlogs/hue_gradient_admission_test/test.log "$evidence/hue_gradient_admission_test.log"
           grep -Fx '24 passed, 0 failed' bazel-testlogs/hue_gradient_readback_test/test.log
@@ -112,8 +114,10 @@ jobs:
           cp bazel-testlogs/hue_event_parity_test/test.log "$evidence/hue_event_parity_test.log"
           grep -Fx '62 passed, 0 failed' bazel-testlogs/hue_observation_test/test.log
           cp bazel-testlogs/hue_observation_test/test.log "$evidence/hue_observation_test.log"
+          grep -Fx '40 passed, 0 failed' bazel-testlogs/hue_event_scheduler_test/test.log
+          cp bazel-testlogs/hue_event_scheduler_test/test.log "$evidence/hue_event_scheduler_test.log"
           test -z "$(git -C ../rattle status --porcelain --untracked-files=no)"
-          printf '%s\n' '528 expected cases observed as 23 + 24 + 348 + 11 + 12 + 8 + 40 + 62; eight unique pure targets; no test result reuse.' > "$evidence/native-verdict.txt"
+          printf '%s\n' '568 expected cases observed as 23 + 24 + 348 + 11 + 12 + 8 + 40 + 62 + 40; nine unique pure targets; no test result reuse.' > "$evidence/native-verdict.txt"
       - name: Preserve public proof/test evidence (no binaries)
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

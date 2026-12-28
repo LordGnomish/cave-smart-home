@@ -387,3 +387,7 @@ rattle_library(name="hue_event_ingress",root="src/hue_event_ingress.rt",srcs=["s
 rattle_test(name="sse_pipeline_test",size="small",crate=":sse_pipeline")
 rattle_test(name="hue_event_decode_test",size="small",crate=":hue_event_decode")
 rattle_test(name="hue_event_ingress_test",size="small",crate=":hue_event_ingress")
+
+# Read plan scheduling only; protected receipt join is internal and fixture-tested.
+rattle_library(name="hue_event_scheduler",root="src/hue_event_scheduler.rt",srcs=["src/hue_event_scheduler.rt"],deps=[":hue_event_ingress",":hue_observation","@rattle//library/std"])
+rattle_test(name="hue_event_scheduler_test",size="small",crate=":hue_event_scheduler")
