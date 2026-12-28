@@ -1,5 +1,35 @@
 # Architecture and staged gates
 
+**Status (2026-12-27):** main is the Python reference; the native Rattle
+implementation and the direct Hue read candidate are under independent draft
+review in [#21](https://github.com/LordGnomish/cave-smart-home/pull/21). Native
+synthetic results are available; no live controller replacement is established.
+The [build and test guide](build-and-test.md) records exact evidence boundaries.
+
+## Target topology
+
+```text
+External versioned configuration (private, supplied explicitly)
+                  |
+        bounded admission + binding
+                  |
+Synthetic/device observations -> normalized typed snapshots
+                  |                         |
+                  |                    read-only API/MCP -> web/iOS/AI
+                  v
+            deterministic planner -> inert proposal / refusal
+                  |
+     future single-writer dispatch gateway (not implemented)
+                  |
+   separately commissioned native controller / vendor safety
+```
+
+The target is a locally runnable coordinator with an eventual incremental
+replacement path for existing automation/energy layers. It must not create
+competing controller authority during transition. A user interface or AI
+explanation is not an actuator receipt. Observations and deterministic fallback
+remain available without external AI or WAN where device interfaces allow it.
+
 ## Design
 
 1. **Config-as-Code:** versioned declarations record ownership, intent,
@@ -25,14 +55,15 @@
    side effect. On uncertain outcome observe rather than replay blindly.
    Manual operation must remain possible without the coordinator.
 
-## Phases (all production gates open)
+## Phases (production acceptance outstanding)
 
 - **0 — current research:** reference planner, synthetic fixtures, stdio
   read-only inspection. Negative tests for stale data, holds, invalid policy,
   weather/darkness, contention, ownership and unknown mutation tools.
-- **1 — Rattle:** pin an official research toolchain; compile candidate source,
-  prove contracts, compare exhaustive bounded truth tables with the reference.
-  Reject any mismatch. No devices.
+- **1 — Rattle, partial research evidence:** separately pinned isolated compiler,
+  candidate native executable and fixture checks on #21. Full conformance,
+  complete discharge of applicable contracts, clean public bootstrap and
+  independently reproducible ABI evidence remain acceptance gates. No devices.
 - **2 — shadow integration:** obtain official documented HA and energy
   adapter contracts and tested release versions. Synthetic and offline
   contract replay before read-only use on an approved isolated environment.
@@ -48,8 +79,10 @@
   actuators controlled by the research planner.
 
 SMA, vehicle charging, heating and ventilation remain separately governed
-energy/vendor domains. Do not reproduce an existing platform or driver unless
-there is a documented gap and a tested protocol contract.
+energy/vendor domains. An eventual native replacement is a scenario-by-scenario
+migration, not permission to bypass vendor interlocks or immediately remove
+existing services. Each domain requires documented interfaces, isolated read-only
+shadow observation, rollback and a verified sole writer before cutover.
 
 ## ADR-001: Model-independent AI host
 
@@ -92,14 +125,34 @@ not assertions of implemented or independently verified field behavior.
 products. No import, shared database, build-time link, or implicit fallback
 to the other repository is permitted. The optional energy ownership role is
 a boundary contract, not an installed dependency. Versioned configuration
-is passed explicitly by the private deployment repository (homelab-iac);
+is passed explicitly by a separate private deployment configuration;
 public examples contain synthetic placeholders only. The Python reference
 exposes standalone planner and MCP entry points via package metadata;
 both validate the same startup config. No production transport is provided.
 
 **Acceptance:** install on a clean environment with no energy project;
 run both entry points against two independent snapshots, verify deterministic
-results and malformed/missing config rejection. The deployment repo owns
+results and malformed/missing config rejection. The deployment environment owns
 environment-specific versions, addresses/credentials and any future adapters;
 the public product owns schema, validation, migration contracts and safe
 default behavior. No public fixtures may contain a private deployment config.
+
+## Native read boundary (draft #21, synthetic evidence only)
+
+The native candidate separates validated config and identity from transport
+and the pure native observation gate. The Hue read process accepts only a
+protected external binding, trust anchor and key through its inherited
+directory descriptor. It validates certificate identity before sending an
+application header, bounds acquisition time and resource parsing, and produces
+a value-bearing result only if the expected observation is coherent. Missing,
+malformed, unavailable or unverified input must result in no usable value.
+
+A separate compiled loopback target exercises synthetic TLS and three resource
+responses; it is deliberately not the physical reader. The public C transport
+and native-language contract evidence is conditional on the foreign ABI and the
+specified toolchain. A synthetic local API test has been exercised separately
+from the source draft. It is not a deployed service. A real Hue bridge,
+commissioning, endpoint authorization, credential lifecycle, concurrent service
+admission, physical control/acknowledgement and global outage recovery remain
+separate acceptance gates. Do not confuse a pinned loopback chain with proof
+that a hardware connection is authorized or operational.
