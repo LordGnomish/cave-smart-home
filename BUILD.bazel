@@ -376,3 +376,14 @@ rattle_test(
     size = "small",
     crate = ":hue_event_parity",
 )
+
+# Pure SSE/JSON ingress. Only refresh hints; no transport, state or authority.
+rattle_library(name="sse_frame",root="src/sse_frame.rt",srcs=["src/sse_frame.rt"],deps=["@rattle//library/std"])
+rattle_library(name="sse_assembler",root="src/sse_assembler.rt",srcs=["src/sse_assembler.rt"],deps=["@rattle//library/std"])
+rattle_library(name="sse_pipeline",root="src/sse_pipeline.rt",srcs=["src/sse_pipeline.rt"],deps=[":sse_frame",":sse_assembler","@rattle//library/std"])
+rattle_library(name="hue_event_refresh",root="src/hue_event_refresh.rt",srcs=["src/hue_event_refresh.rt"],deps=["@rattle//library/std"])
+rattle_library(name="hue_event_decode",root="src/hue_event_decode.rt",srcs=["src/hue_event_decode.rt"],deps=[":hue_event_refresh","@rattle//library/std"])
+rattle_library(name="hue_event_ingress",root="src/hue_event_ingress.rt",srcs=["src/hue_event_ingress.rt"],deps=[":sse_pipeline",":hue_event_refresh",":hue_event_decode","@rattle//library/std"])
+rattle_test(name="sse_pipeline_test",size="small",crate=":sse_pipeline")
+rattle_test(name="hue_event_decode_test",size="small",crate=":hue_event_decode")
+rattle_test(name="hue_event_ingress_test",size="small",crate=":hue_event_ingress")

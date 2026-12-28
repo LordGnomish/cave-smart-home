@@ -1,0 +1,244 @@
+use hue_event_refresh::{Value,Decision,hue_event_refresh_for};
+const MAX_LINE: usize=2048;
+const MAX_DEPTH: usize=16;
+const MAX_MEMBERS: usize=32;
+const MAX_ARRAY: usize=32;
+const MAX_NODES: usize=4096;
+#[derive(Clone, Copy)]
+enum JsonError { Parse, Limit, Duplicate }
+#[derive(Drop)]
+struct Parser<'a> {
+    text: &'a [u8],
+    at: usize,
+    nodes: usize,
+}
+impl<'a> Parser<'a> {
+    fn peek(&self) -> Option<u8> {
+        if self.at < self.text.len() { Some(self.text[self.at]) } else { None }
+    }
+    fn take(&mut self) -> Result<u8, JsonError> {
+        match self.peek() {
+            Some(b) => { self.at = self.at.saturating_add(1); Ok(b) }
+            None => Err(JsonError::Parse),
+        }
+    }
+    fn ws(&mut self) {
+        while let Some(b) = self.peek() {
+            if b == b' ' || b == b'\t' || b == b'\n' || b == b'\r' { self.at = self.at.saturating_add(1); }
+            else { break; }
+        }
+    }
+    fn accept(&mut self, want: u8) -> bool {
+        if self.peek() == Some(want) { self.at = self.at.saturating_add(1); true } else { false }
+    }
+    fn expect(&mut self, want: u8) -> Result<(), JsonError> {
+        if self.accept(want) { Ok(()) } else { Err(JsonError::Parse) }
+    }
+    fn word(&mut self, word: &[u8]) -> Result<(), JsonError> {
+        for b in word { self.expect(*b)?; }
+        Ok(())
+    }
+    fn hex4(&mut self) -> Result<u32, JsonError> {
+        let mut n: u32 = 0;
+        for _ in 0..4 {
+            let b = self.take()?;
+            let d = if b >= b'0' && b <= b'9' { b - b'0' }
+                else if b >= b'a' && b <= b'f' { b - b'a' + 10 }
+                else if b >= b'A' && b <= b'F' { b - b'A' + 10 }
+                else { return Err(JsonError::Parse); };
+            let Some(m)=n.checked_mul(16) else {return Err(JsonError::Limit);};
+            let Some(v)=m.checked_add(d as u32) else {return Err(JsonError::Limit);};
+            n=v;
+        }
+        Ok(n)
+    }
+    fn string(&mut self) -> Result<Vec<u8>, JsonError> {
+        self.expect(b'"')?;
+        let mut out: Vec<u8> = Vec::new();
+        loop {
+            let b = self.take()?;
+            if b == b'"' { return Ok(out); }
+            if b < 0x20 { return Err(JsonError::Parse); }
+            if b != b'\\' { out.push(b); continue; }
+            match self.take()? {
+                b'"' => out.push(b'"'),
+                b'\\' => out.push(b'\\'),
+                b'/' => out.push(b'/'),
+                b'b' => out.push(8),
+                b'f' => out.push(12),
+                b'n' => out.push(10),
+                b'r' => out.push(13),
+                b't' => out.push(9),
+                b'u' => {
+                    let mut cp = self.hex4()?;
+                    if cp >= 0xd800 && cp <= 0xdbff {
+                        self.expect(b'\\')?;
+                        self.expect(b'u')?;
+                        let low = self.hex4()?;
+                        if low < 0xdc00 || low > 0xdfff { return Err(JsonError::Parse); }
+                        cp = 0x10000 + (cp - 0xd800) * 1024 + (low - 0xdc00);
+                    } else if cp >= 0xdc00 && cp <= 0xdfff {
+                        return Err(JsonError::Parse);
+                    }
+                    append_utf8(&mut out, cp)?;
+                }
+                _ => return Err(JsonError::Parse),
+            }
+        }
+    }
+    fn digits(&mut self) -> bool {
+        let start = self.at;
+        while let Some(b) = self.peek() {
+            if !digit(b) { break; }
+            self.at = self.at.saturating_add(1);
+        }
+        self.at != start
+    }
+    fn number(&mut self) -> Result<Value, JsonError> {
+        let start = self.at;
+        self.accept(b'-');
+        if self.accept(b'0') {
+            if let Some(b) = self.peek() {
+                if digit(b) { return Err(JsonError::Parse); }
+            }
+        } else if !self.digits() {
+            return Err(JsonError::Parse);
+        }
+        if self.accept(b'.') && !self.digits() { return Err(JsonError::Parse); }
+        if self.accept(b'e') || self.accept(b'E') {
+            if !self.accept(b'+') { self.accept(b'-'); }
+            if !self.digits() { return Err(JsonError::Parse); }
+        }
+        let Some(raw)=self.text.get(start..self.at) else {return Err(JsonError::Parse);};
+        Ok(Value::Number(raw.to_vec()))
+    }
+    fn value(&mut self, depth: usize) -> Result<Value, JsonError> {
+        if depth > MAX_DEPTH || self.nodes >= MAX_NODES { return Err(JsonError::Limit); }
+        self.nodes += 1;
+        self.ws();
+        match self.peek() {
+            Some(b'n') => { self.word(b"null")?; Ok(Value::Null) }
+            Some(b't') => { self.word(b"true")?; Ok(Value::Boolean(true)) }
+            Some(b'f') => { self.word(b"false")?; Ok(Value::Boolean(false)) }
+            Some(b'"') => Ok(Value::Text(self.string()?)),
+            Some(b'[') => {
+                self.expect(b'[')?; self.ws();
+                let mut items: Vec<Value> = Vec::new();
+                if self.accept(b']') { return Ok(Value::Array(items)); }
+                loop {
+                    if items.len() >= MAX_ARRAY { return Err(JsonError::Limit); }
+                    items.push(self.value(depth + 1)?);
+                    self.ws();
+                    if self.accept(b']') { return Ok(Value::Array(items)); }
+                    self.expect(b',')?; self.ws();
+                }
+            }
+            Some(b'{') => {
+                self.expect(b'{')?; self.ws();
+                let mut fields: Vec<(Vec<u8>, Value)> = Vec::new();
+                if self.accept(b'}') { return Ok(Value::Object(fields)); }
+                loop {
+                    if fields.len() >= MAX_MEMBERS { return Err(JsonError::Limit); }
+                    let key = self.string()?;
+                    for entry in &fields {
+                        if entry.0 == key { return Err(JsonError::Duplicate); }
+                    }
+                    self.ws(); self.expect(b':')?;
+                    let value = self.value(depth + 1)?;
+                    fields.push((key,value));
+                    self.ws();
+                    if self.accept(b'}') { return Ok(Value::Object(fields)); }
+                    self.expect(b',')?; self.ws();
+                }
+            }
+            Some(b) if b == b'-' || digit(b) => self.number(),
+            _ => Err(JsonError::Parse),
+        }
+    }
+}
+fn digit(b: u8) -> bool { b >= b'0' && b <= b'9' }
+fn append_utf8(out: &mut Vec<u8>, cp: u32) -> Result<(),JsonError> {
+    if cp > 0x10ffff {return Err(JsonError::Parse);}
+    if cp < 0x80 { out.push(cp as u8); }
+    else if cp < 0x800 {
+        out.push((0xc0 | (cp >> 6)) as u8);
+        out.push((0x80 | (cp & 0x3f)) as u8);
+    } else if cp < 0x10000 {
+        out.push((0xe0 | (cp >> 12)) as u8);
+        out.push((0x80 | ((cp >> 6) & 0x3f)) as u8);
+        out.push((0x80 | (cp & 0x3f)) as u8);
+    } else {
+        out.push((0xf0 | (cp >> 18)) as u8);
+        out.push((0x80 | ((cp >> 12) & 0x3f)) as u8);
+        out.push((0x80 | ((cp >> 6) & 0x3f)) as u8);
+        out.push((0x80 | (cp & 0x3f)) as u8);
+    }
+    Ok(())
+}
+fn utf8_ok(bytes: &[u8]) -> bool {
+    let mut at = 0;
+    while at < bytes.len() {
+        let lead = bytes[at];
+        at += 1;
+        if lead < 0x80 { continue; }
+        let (remaining, lo, hi) = if lead >= 0xc2 && lead <= 0xdf { (1,0x80,0xbf) }
+            else if lead == 0xe0 { (2,0xa0,0xbf) }
+            else if lead >= 0xe1 && lead <= 0xec { (2,0x80,0xbf) }
+            else if lead == 0xed { (2,0x80,0x9f) }
+            else if lead >= 0xee && lead <= 0xef { (2,0x80,0xbf) }
+            else if lead == 0xf0 { (3,0x90,0xbf) }
+            else if lead >= 0xf1 && lead <= 0xf3 { (3,0x80,0xbf) }
+            else if lead == 0xf4 { (3,0x80,0x8f) }
+            else { return false; };
+        if bytes.len() - at < remaining { return false; }
+        let first = bytes[at];
+        if first < lo || first > hi { return false; }
+        for i in 1..remaining {
+            let b = bytes[at+i];
+            if b < 0x80 || b > 0xbf { return false; }
+        }
+        at += remaining;
+    }
+    true
+}
+fn decode(bytes: &[u8]) -> Result<Value, JsonError> {
+    if bytes.len() > MAX_LINE { return Err(JsonError::Limit); }
+    if !utf8_ok(bytes) { return Err(JsonError::Parse); }
+    let mut p = Parser { text: bytes, at: 0, nodes: 0 };
+    let value = p.value(0)?;
+    p.ws();
+    if p.at != bytes.len() { return Err(JsonError::Parse); }
+    Ok(value)
+}
+
+// No event payload is treated as an observation. A valid matching update is
+// merely a trigger to start an authenticated GET through the trusted service.
+pub fn decode_event_refresh(raw:&[u8],target:&[u8])->Decision {
+    match decode(raw) { Ok(v)=>hue_event_refresh_for(&v,target),Err(_)=>Decision::Reject }
+}
+#[cfg(test)]
+const TARGET:&[u8]=b"00112233-4455-6677-8899-aabbccddeeff";
+#[test]
+fn decode_matching(){assert!(decode_event_refresh(b"[{\"type\":\"update\",\"data\":[{\"type\":\"light\",\"id\":\"00112233-4455-6677-8899-aabbccddeeff\",\"on\":{\"on\":true}}]}]",TARGET)==Decision::RefreshTarget);}
+#[test]
+fn decode_other(){assert!(decode_event_refresh(b"[{\"type\":\"update\",\"data\":[{\"type\":\"light\",\"id\":\"99887766-5544-3322-1100-ffeeddccbbaa\"}]}]",TARGET)==Decision::Ignore);}
+#[test]
+fn decode_duplicate_nested(){assert!(decode_event_refresh(b"[{\"type\":\"update\",\"data\":[{\"type\":\"light\",\"id\":\"00112233-4455-6677-8899-aabbccddeeff\",\"on\":{\"on\":true,\"on\":false}}]}]",TARGET)==Decision::Reject);}
+#[test]
+fn decode_not_array(){assert!(decode_event_refresh(b"{}",TARGET)==Decision::Reject);}
+#[test]
+fn decode_nonfinite(){assert!(decode_event_refresh(b"[NaN]",TARGET)==Decision::Reject);}
+#[test]
+fn decode_truncated(){assert!(decode_event_refresh(b"[{\"type\":\"update\"",TARGET)==Decision::Reject);}
+#[test]
+fn decode_unknown(){assert!(decode_event_refresh(b"[{\"type\":\"delete\",\"data\":[]}]",TARGET)==Decision::RequireFullResnapshot);}
+#[test]
+fn decode_invalid_utf8(){assert!(decode_event_refresh(&[255u8],TARGET)==Decision::Reject);}
+#[test]
+fn decode_deep(){assert!(decode_event_refresh(b"[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]",TARGET)==Decision::Reject);}
+#[test]
+fn decode_trailing(){assert!(decode_event_refresh(b"[]{}",TARGET)==Decision::Reject);}
+#[test]
+fn decode_bad_target(){assert!(decode_event_refresh(b"[]",b"bad")==Decision::Reject);}
+#[test]
+fn decode_empty_events(){assert!(decode_event_refresh(b"[]",TARGET)==Decision::Ignore);}

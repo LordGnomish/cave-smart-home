@@ -1,0 +1,63 @@
+// Pure byte ingress: one instance per independently authenticated stream.
+// The output is a hint, never a state observation, ACK or authorization.
+use sse_pipeline::{StreamFramer,StreamEvent};
+use hue_event_refresh::Decision;
+use hue_event_decode::decode_event_refresh;
+
+#[derive(Copy,Clone,PartialEq,Eq,Debug)]
+pub enum IngressEvent { NeedMore, Control, Ignore, RefreshTarget, Resnapshot, Hold }
+#[derive(Drop)]
+pub struct EventIngress { framer:StreamFramer,target:Vec<u8>,failed:bool }
+impl EventIngress {
+    pub fn new(target:&[u8])->Option<Self>{
+        if decode_event_refresh(b"[]",target)!=Decision::Ignore {return None;}
+        Some(EventIngress{framer:StreamFramer::new(),target:target.to_vec(),failed:false})
+    }
+    pub fn push(&mut self,b:u8)->IngressEvent{
+        if self.failed{return IngressEvent::Hold;}
+        match self.framer.push(b){
+            StreamEvent::NeedMore=>IngressEvent::NeedMore,
+            StreamEvent::ControlFrame=>IngressEvent::Control,
+            StreamEvent::Invalid=>{self.failed=true;IngressEvent::Hold},
+            StreamEvent::DataFrame(parsed)=>match decode_event_refresh(parsed.frame.data(),&self.target[..]){
+                Decision::Ignore=>IngressEvent::Ignore,
+                Decision::RefreshTarget=>IngressEvent::RefreshTarget,
+                Decision::RequireFullResnapshot=>IngressEvent::Resnapshot,
+                Decision::Reject=>{self.failed=true;IngressEvent::Hold},
+            }
+        }
+    }
+    // Even clean EOF invalidates stream continuity. Drop this instance and
+    // establish a new externally verified session; never reuse an old stream.
+    pub fn finish(&mut self)->IngressEvent{self.failed=true;IngressEvent::Hold}
+}
+#[cfg(test)]
+const TARGET:&[u8]=b"00112233-4455-6677-8899-aabbccddeeff";
+#[cfg(test)]
+const MATCH:&[u8]=b"id: 7\r\ndata: [{\"type\":\"update\",\"data\":[{\"type\":\"light\",\"id\":\"00112233-4455-6677-8899-aabbccddeeff\",\"on\":{\"on\":true}}]}]\r\n\r\n";
+#[cfg(test)]
+fn base()->EventIngress{EventIngress::new(TARGET).unwrap()}
+#[cfg(test)]
+fn feed(q:&mut EventIngress,b:&[u8])->IngressEvent{let mut last=IngressEvent::NeedMore;for v in b{let r=q.push(*v);if r!=IngressEvent::NeedMore{last=r;}}last}
+#[test]
+fn matching_refresh_only(){let mut q=base();assert!(feed(&mut q,MATCH)==IngressEvent::RefreshTarget);}
+#[test]
+fn repeated_id_not_continuity(){let mut q=base();assert!(feed(&mut q,MATCH)==IngressEvent::RefreshTarget);assert!(feed(&mut q,MATCH)==IngressEvent::RefreshTarget);}
+#[test]
+fn other_resource(){let mut q=base();assert!(feed(&mut q,b"data: [{\"type\":\"update\",\"data\":[{\"type\":\"light\",\"id\":\"99887766-5544-3322-1100-ffeeddccbbaa\"}]}]\n\n")==IngressEvent::Ignore);}
+#[test]
+fn control_is_not_freshness(){let mut q=base();assert!(feed(&mut q,b": ping\r\n\r\n")==IngressEvent::Control);}
+#[test]
+fn unknown_requires_snapshot(){let mut q=base();assert!(feed(&mut q,b"data: [{\"type\":\"delete\",\"data\":[]} ]\n\n")==IngressEvent::Resnapshot);}
+#[test]
+fn malformed_json_sticky(){let mut q=base();assert!(feed(&mut q,b"data: [{\"type\":\"update\",\"type\":\"delete\",\"data\":[]}]\n\n")==IngressEvent::Hold);assert!(feed(&mut q,MATCH)==IngressEvent::Hold);}
+#[test]
+fn malformed_frame_sticky(){let mut q=base();assert!(feed(&mut q,b"id: a\nid: b\ndata: []\n\n")==IngressEvent::Hold);assert!(feed(&mut q,MATCH)==IngressEvent::Hold);}
+#[test]
+fn fragmented_crlf(){let mut q=base();assert!(feed(&mut q,b"data: [\r")==IngressEvent::NeedMore);assert!(feed(&mut q,b"\ndata: ]\r\n\r")==IngressEvent::NeedMore);assert!(feed(&mut q,b"\n")==IngressEvent::Ignore);}
+#[test]
+fn clean_eof_holds(){let mut q=base();assert!(feed(&mut q,MATCH)==IngressEvent::RefreshTarget);assert!(q.finish()==IngressEvent::Hold);assert!(feed(&mut q,MATCH)==IngressEvent::Hold);}
+#[test]
+fn incomplete_eof_holds(){let mut q=base();assert!(feed(&mut q,b"data: [")==IngressEvent::NeedMore);assert!(q.finish()==IngressEvent::Hold);assert!(feed(&mut q,MATCH)==IngressEvent::Hold);}
+#[test]
+fn invalid_target(){assert!(EventIngress::new(b"bad").is_none());}

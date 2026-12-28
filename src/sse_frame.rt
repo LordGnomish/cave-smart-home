@@ -1,0 +1,632 @@
+// sse_frame.rt
+//
+// Bounded, pure parser for exactly ONE already-assembled SSE frame.
+// The input is a public byte slice produced by the caller's separate raw
+// chunk assembler. This code does no networking, no clock reads, no device
+// ID handling, no filesystem access and no allocation.
+//
+// Input policy (conservative on purpose):
+//   - a frame slice is at most MAX_FRAME_BYTES (4096) bytes
+//   - lines end with LF or CRLF; a CR anywhere else is rejected
+//   - lines whose first byte is ':' are comments and are ignored
+//   - the only known field names are "event", "id" and "data"; any other
+//     field name is rejected (this includes "retry" and names with spaces)
+//   - "event" and "id" are optional and may each appear at most once
+//   - "id" is opaque bytes: stored verbatim, never interpreted as a
+//     sequence number and never matched against any device ID
+//   - several "data" fields are concatenated with one '\n' between them
+//   - exactly one leading space after the ':' is stripped from the value
+//   - a blank line terminates the frame; any byte after it is rejected
+//   - NUL bytes and invalid UTF-8 anywhere in the slice are rejected
+//   - if the slice ends without a terminating blank line the parse fails
+//     and NO partially parsed frame is returned: on every error the
+//     returned frame is fully zeroed (no partial application)
+//
+// Output is bounded (fixed-size arrays) and carries an explicit status.
+// The data payload is handed out as opaque bytes; validating the Hue JSON
+// array is the caller's job and deliberately does not happen here.
+
+pub const MAX_FRAME_BYTES: usize = 4096; // max size of one assembled frame slice
+pub const MAX_EVENT_BYTES: usize = 64;   // max byte length of the event value
+pub const MAX_ID_BYTES: usize = 64;      // max byte length of the id value
+pub const MAX_DATA_BYTES: usize = 2048;  // max byte length of concatenated data
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SseStatus {
+    Ok,
+    FrameTooLarge,     // slice exceeds MAX_FRAME_BYTES
+    MissingTerminator, // no blank line before end of slice
+    InvalidUtf8,       // slice is not valid UTF-8
+    NullByte,          // slice contains a NUL byte
+    InvalidLineEnding, // CR not followed by LF
+    TrailingBytes,     // bytes after the terminating blank line
+    UnknownField,      // field name is not event/id/data (policy)
+    DuplicateEvent,    // more than one event field (policy)
+    DuplicateId,       // more than one id field (policy)
+    EventTooLong,      // event value exceeds MAX_EVENT_BYTES
+    IdTooLong,         // id value exceeds MAX_ID_BYTES
+    DataTooLong,       // concatenated data exceeds MAX_DATA_BYTES
+}
+
+#[derive(Drop)]
+pub struct SseFrame {
+    pub has_event: bool,
+    pub event_len: usize,
+    pub event: [u8; MAX_EVENT_BYTES],
+    pub has_id: bool,
+    pub id_len: usize,
+    pub id: [u8; MAX_ID_BYTES],
+    pub data_lines: usize,
+    pub data_len: usize,
+    pub data: [u8; MAX_DATA_BYTES],
+}
+
+impl SseFrame {
+    pub const fn new() -> SseFrame {
+        SseFrame {
+            has_event: false,
+            event_len: 0,
+            event: [0u8; MAX_EVENT_BYTES],
+            has_id: false,
+            id_len: 0,
+            id: [0u8; MAX_ID_BYTES],
+            data_lines: 0,
+            data_len: 0,
+            data: [0u8; MAX_DATA_BYTES],
+        }
+    }
+
+    pub fn event(&self) -> Option<&[u8]> {
+        if self.has_event && self.event_len <= MAX_EVENT_BYTES {
+            Some(&self.event[..self.event_len])
+        } else {
+            None
+        }
+    }
+
+    pub fn id(&self) -> Option<&[u8]> {
+        if self.has_id && self.id_len <= MAX_ID_BYTES {
+            Some(&self.id[..self.id_len])
+        } else {
+            None
+        }
+    }
+
+    pub fn data(&self) -> &[u8] {
+        if self.data_len <= MAX_DATA_BYTES { &self.data[..self.data_len] } else { &self.data[..0] }
+    }
+}
+
+#[derive(Drop)]
+pub struct SseParseResult {
+    pub status: SseStatus,
+    pub frame: SseFrame, // fully zeroed unless status == SseStatus::Ok
+}
+
+impl SseParseResult {
+    pub fn is_ok(&self) -> bool {
+        self.status == SseStatus::Ok
+    }
+}
+
+fn err(status: SseStatus) -> SseParseResult {
+    SseParseResult {
+        status: status,
+        frame: SseFrame::new(),
+    }
+}
+
+// Strict UTF-8 validation: rejects overlong forms, surrogate halves,
+// truncations and code points above U+10FFFF. Pure bounded byte loop.
+fn is_valid_utf8(bytes: &[u8]) -> bool {
+    let n = bytes.len();
+    let mut i: usize = 0;
+    while i < n {
+        let b0 = bytes[i];
+        if b0 < 0x80 {
+            i += 1;
+            continue;
+        }
+        let (len, lo, hi): (usize, u8, u8) = match b0 {
+            0xC2..=0xDF => (2, 0x80, 0xBF),
+            0xE0 => (3, 0xA0, 0xBF),
+            0xE1..=0xEC => (3, 0x80, 0xBF),
+            0xED => (3, 0x80, 0x9F),
+            0xEE..=0xEF => (3, 0x80, 0xBF),
+            0xF0 => (4, 0x90, 0xBF),
+            0xF1..=0xF3 => (4, 0x80, 0xBF),
+            0xF4 => (4, 0x80, 0x8F),
+            _ => return false,
+        };
+        if i + len > n {
+            return false;
+        }
+        let b1 = bytes[i + 1];
+        if b1 < lo || b1 > hi {
+            return false;
+        }
+        let mut k: usize = 2;
+        while k < len {
+            let bx = bytes[i + k];
+            if bx < 0x80 || bx > 0xBF {
+                return false;
+            }
+            k += 1;
+        }
+        i += len;
+    }
+    true
+}
+
+// Scans the line starting at `pos`. Returns (line_start, line_end, next_pos)
+// where line_end excludes the terminator. Fails with MissingTerminator if
+// no LF/CRLF exists, or InvalidLineEnding on a CR that is not part of CRLF.
+fn scan_line(input: &[u8], pos: usize) -> Result<(usize, usize, usize), SseStatus> {
+    let n = input.len();
+    let mut i = pos;
+    while i < n {
+        let b = input[i];
+        if b == b'\n' {
+            return Ok((pos, i, i + 1));
+        }
+        if b == b'\r' {
+            if i + 1 < n && input[i + 1] == b'\n' {
+                return Ok((pos, i, i + 2));
+            }
+            return Err(SseStatus::InvalidLineEnding);
+        }
+        i += 1;
+    }
+    Err(SseStatus::MissingTerminator)
+}
+
+// Index of the first ':' in `line`, if any.
+fn first_colon(line: &[u8]) -> Option<usize> {
+    let mut i: usize = 0;
+    while i < line.len() {
+        if line[i] == b':' {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
+}
+
+pub fn parse_sse_frame(input: &[u8]) -> SseParseResult {
+    // 1. hard bound on the assembled slice
+    if input.len() > MAX_FRAME_BYTES {
+        return err(SseStatus::FrameTooLarge);
+    }
+
+    // 2. NUL bytes are rejected everywhere (NUL is valid UTF-8, so this is
+    //    a separate check from the UTF-8 validation below)
+    let mut k: usize = 0;
+    while k < input.len() {
+        if input[k] == 0x00 {
+            return err(SseStatus::NullByte);
+        }
+        k += 1;
+    }
+
+    // 3. the whole slice must be valid UTF-8
+    if !is_valid_utf8(input) {
+        return err(SseStatus::InvalidUtf8);
+    }
+
+    let mut frame = SseFrame::new();
+    let n = input.len();
+    let mut pos: usize = 0;
+
+    loop {
+        if pos >= n {
+            // slice ended without a terminating blank line
+            return err(SseStatus::MissingTerminator);
+        }
+
+        let (line_start, line_end, next_pos) = match scan_line(input, pos) {
+            Ok(t) => t,
+            Err(status) => return err(status),
+        };
+        if line_start != pos || line_start > line_end || line_end >= next_pos || next_pos > n { return err(SseStatus::InvalidLineEnding); }
+        let line = &input[line_start..line_end];
+        pos = next_pos;
+
+        // blank line: terminates the frame
+        if line.len() == 0 {
+            if pos != n {
+                return err(SseStatus::TrailingBytes);
+            }
+            return SseParseResult {
+                status: SseStatus::Ok,
+                frame: frame,
+            };
+        }
+
+        // comment line: ignored
+        if line[0] == b':' {
+            continue;
+        }
+
+        // split into field name and value at the first ':'
+        let (name, raw_value) = match first_colon(line) {
+            Some(c) => { if c >= line.len() { return err(SseStatus::UnknownField); } (&line[..c], &line[c + 1..]) },
+            None => (line, &line[line.len()..]),
+        };
+
+        // strip exactly one leading space from the value
+        let value: &[u8] = if raw_value.len() > 0 && raw_value[0] == b' ' {
+            &raw_value[1..]
+        } else {
+            raw_value
+        };
+
+        if name == b"event" {
+            if frame.has_event {
+                return err(SseStatus::DuplicateEvent);
+            }
+            if value.len() > MAX_EVENT_BYTES {
+                return err(SseStatus::EventTooLong);
+            }
+            frame.event[..value.len()].copy_from_slice(value);
+            frame.event_len = value.len();
+            frame.has_event = true;
+        } else if name == b"id" {
+            if frame.has_id {
+                return err(SseStatus::DuplicateId);
+            }
+            if value.len() > MAX_ID_BYTES {
+                return err(SseStatus::IdTooLong);
+            }
+            // stored verbatim; never parsed as a sequence number
+            frame.id[..value.len()].copy_from_slice(value);
+            frame.id_len = value.len();
+            frame.has_id = true;
+        } else if name == b"data" {
+            let sep: usize = if frame.data_lines > 0 { 1 } else { 0 };
+            let needed = match frame
+                .data_len
+                .checked_add(sep)
+                .and_then(|m| m.checked_add(value.len()))
+            {
+                Some(m) => m,
+                None => return err(SseStatus::DataTooLong),
+            };
+            if needed > MAX_DATA_BYTES {
+                return err(SseStatus::DataTooLong);
+            }
+            if sep == 1 {
+                frame.data[frame.data_len] = b'\n';
+            }
+            frame.data[frame.data_len + sep..needed].copy_from_slice(value);
+            frame.data_len = needed;
+            frame.data_lines = match frame.data_lines.checked_add(1) { Some(v) => v, None => return err(SseStatus::DataTooLong) };
+        } else {
+            // conservative policy: unknown / invalid field names are fatal
+            return err(SseStatus::UnknownField);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(text: &str) -> SseParseResult {
+        parse_sse_frame(text.as_bytes())
+    }
+
+    fn repeat_byte(byte: u8, count: usize) -> Vec<u8> {
+        let mut v: Vec<u8> = Vec::new();
+        let mut i: usize = 0;
+        while i < count {
+            v.push(byte);
+            i += 1;
+        }
+        v
+    }
+
+    #[test]
+    fn valid_minimal_data_frame() {
+        let r = parse("data: hello\n\n");
+        assert_eq!(r.status, SseStatus::Ok);
+        assert!(r.is_ok());
+        assert_eq!(r.frame.data(), b"hello");
+        assert_eq!(r.frame.data_lines, 1);
+        assert_eq!(r.frame.event(), None);
+        assert_eq!(r.frame.id(), None);
+    }
+
+    #[test]
+    fn valid_crlf_lines_and_event_field() {
+        let r = parse("event: put\r\ndata: [1,2,3]\r\n\r\n");
+        assert_eq!(r.status, SseStatus::Ok);
+        assert_eq!(r.frame.event(), Some(&b"put"[..]));
+        assert_eq!(r.frame.data(), b"[1,2,3]");
+    }
+
+    #[test]
+    fn valid_mixed_lf_and_crlf_endings() {
+        let r = parse("data: a\r\ndata: b\n\r\n");
+        assert_eq!(r.status, SseStatus::Ok);
+        assert_eq!(r.frame.data(), b"a\nb");
+        assert_eq!(r.frame.data_lines, 2);
+    }
+
+    #[test]
+    fn valid_multiple_data_fields_concatenated_with_newline() {
+        let r = parse("data: one\ndata: two\ndata: three\n\n");
+        assert_eq!(r.status, SseStatus::Ok);
+        assert_eq!(r.frame.data(), b"one\ntwo\nthree");
+        assert_eq!(r.frame.data_lines, 3);
+    }
+
+    #[test]
+    fn valid_comment_lines_are_ignored() {
+        let r = parse(": comment one\ndata: x\n:comment two\n\n");
+        assert_eq!(r.status, SseStatus::Ok);
+        assert_eq!(r.frame.data(), b"x");
+        assert_eq!(r.frame.data_lines, 1);
+    }
+
+    #[test]
+    fn valid_id_is_opaque_and_never_a_sequence_number() {
+        let a = parse("id: 0007\ndata: x\n\n");
+        let b = parse("id: 7\ndata: x\n\n");
+        assert_eq!(a.status, SseStatus::Ok);
+        assert_eq!(b.status, SseStatus::Ok);
+        assert_eq!(a.frame.id(), Some(&b"0007"[..]));
+        assert_eq!(b.frame.id(), Some(&b"7"[..]));
+        assert!(a.frame.id() != b.frame.id());
+    }
+
+    #[test]
+    fn valid_exactly_one_leading_space_is_stripped() {
+        let r = parse("data:  two spaces\n\n");
+        assert_eq!(r.status, SseStatus::Ok);
+        assert_eq!(r.frame.data(), b" two spaces");
+        let r2 = parse("data: nospace\n\n");
+        assert_eq!(r2.status, SseStatus::Ok);
+        assert_eq!(r2.frame.data(), b"nospace");
+    }
+
+    #[test]
+    fn valid_field_without_colon_means_empty_value() {
+        let r = parse("data\n\n");
+        assert_eq!(r.status, SseStatus::Ok);
+        assert_eq!(r.frame.data_lines, 1);
+        assert_eq!(r.frame.data(), b"");
+    }
+
+    #[test]
+    fn valid_value_may_contain_additional_colons() {
+        let r = parse("data: a:b:c\n\n");
+        assert_eq!(r.status, SseStatus::Ok);
+        assert_eq!(r.frame.data(), b"a:b:c");
+    }
+
+    #[test]
+    fn valid_data_is_opaque_bytes_not_json_validated_here() {
+        let r = parse("data: this is not a json array\n\n");
+        assert_eq!(r.status, SseStatus::Ok);
+        assert_eq!(r.frame.data(), b"this is not a json array");
+    }
+
+    #[test]
+    fn valid_event_and_id_fields_are_optional() {
+        let r = parse("data: x\n\n");
+        assert_eq!(r.status, SseStatus::Ok);
+        assert_eq!(r.frame.event(), None);
+        assert_eq!(r.frame.id(), None);
+
+        let r2 = parse("event: put\nid: abc\ndata: x\n\n");
+        assert_eq!(r2.status, SseStatus::Ok);
+        assert_eq!(r2.frame.event(), Some(&b"put"[..]));
+        assert_eq!(r2.frame.id(), Some(&b"abc"[..]));
+
+        // a frame with no data lines still parses; the caller's Hue JSON
+        // validation is what rejects an empty payload, not this parser
+        let r3 = parse("event: put\n\n");
+        assert_eq!(r3.status, SseStatus::Ok);
+        assert_eq!(r3.frame.event(), Some(&b"put"[..]));
+        assert_eq!(r3.frame.data_lines, 0);
+        assert_eq!(r3.frame.data(), b"");
+    }
+
+    #[test]
+    fn valid_multibyte_utf8_data() {
+        let r = parse_sse_frame(b"data: h\xc3\xa9llo w\xc3\xb6rld\n\n");
+        assert_eq!(r.status, SseStatus::Ok);
+        assert_eq!(r.frame.data(), b"h\xc3\xa9llo w\xc3\xb6rld");
+    }
+
+    #[test]
+    fn valid_frame_at_exact_4096_byte_bound() {
+        let mut v: Vec<u8> = Vec::new();
+        v.push(b':');
+        v.extend_from_slice(&repeat_byte(b'p', 4085));
+        v.push(b'\n');
+        v.extend_from_slice(b"data: x\n\n");
+        assert_eq!(v.len(), MAX_FRAME_BYTES);
+        let r = parse_sse_frame(&v);
+        assert_eq!(r.status, SseStatus::Ok);
+        assert_eq!(r.frame.data(), b"x");
+    }
+
+    #[test]
+    fn valid_data_at_exact_output_bound() {
+        let mut v: Vec<u8> = Vec::new();
+        v.extend_from_slice(b"data: ");
+        v.extend_from_slice(&repeat_byte(b'd', MAX_DATA_BYTES));
+        v.extend_from_slice(b"\n\n");
+        let r = parse_sse_frame(&v);
+        assert_eq!(r.status, SseStatus::Ok);
+        assert_eq!(r.frame.data_len, MAX_DATA_BYTES);
+        assert_eq!(r.frame.data_lines, 1);
+    }
+
+    #[test]
+    fn invalid_frame_larger_than_4096_bytes() {
+        let v = repeat_byte(b'a', MAX_FRAME_BYTES + 1);
+        let r = parse_sse_frame(&v);
+        assert_eq!(r.status, SseStatus::FrameTooLarge);
+        assert!(!r.is_ok());
+        assert_eq!(r.frame.data_len, 0);
+        assert!(!r.frame.has_event);
+    }
+
+    #[test]
+    fn invalid_missing_terminator_applies_nothing_partial() {
+        let r = parse("event: put\nid: 9\ndata: [1]\n");
+        assert_eq!(r.status, SseStatus::MissingTerminator);
+        assert!(!r.frame.has_event);
+        assert!(!r.frame.has_id);
+        assert_eq!(r.frame.event(), None);
+        assert_eq!(r.frame.id(), None);
+        assert_eq!(r.frame.data_len, 0);
+        assert_eq!(r.frame.data_lines, 0);
+        assert_eq!(r.frame.data(), b"");
+    }
+
+    #[test]
+    fn invalid_missing_terminator_without_any_lf() {
+        let r = parse("data: x");
+        assert_eq!(r.status, SseStatus::MissingTerminator);
+        assert_eq!(r.frame.data_len, 0);
+    }
+
+    #[test]
+    fn invalid_empty_input_has_no_terminator() {
+        let r = parse_sse_frame(&[]);
+        assert_eq!(r.status, SseStatus::MissingTerminator);
+    }
+
+    #[test]
+    fn invalid_duplicate_event_field() {
+        let r = parse("event: a\nevent: b\ndata: x\n\n");
+        assert_eq!(r.status, SseStatus::DuplicateEvent);
+        assert!(!r.frame.has_event);
+        assert_eq!(r.frame.data_len, 0);
+    }
+
+    #[test]
+    fn invalid_duplicate_id_field() {
+        let r = parse("id: a\nid: b\ndata: x\n\n");
+        assert_eq!(r.status, SseStatus::DuplicateId);
+        assert!(!r.frame.has_id);
+        assert_eq!(r.frame.data_len, 0);
+    }
+
+    #[test]
+    fn invalid_unknown_field_name() {
+        let r = parse("widget: 3\ndata: x\n\n");
+        assert_eq!(r.status, SseStatus::UnknownField);
+        assert_eq!(r.frame.data_len, 0);
+    }
+
+    #[test]
+    fn invalid_retry_field_rejected_by_conservative_policy() {
+        let r = parse("retry: 500\ndata: x\n\n");
+        assert_eq!(r.status, SseStatus::UnknownField);
+    }
+
+    #[test]
+    fn invalid_field_name_with_space_is_unknown() {
+        let r = parse("data : x\n\n");
+        assert_eq!(r.status, SseStatus::UnknownField);
+    }
+
+    #[test]
+    fn invalid_nul_byte_anywhere() {
+        let r = parse_sse_frame(b"data: a\x00b\n\n");
+        assert_eq!(r.status, SseStatus::NullByte);
+        let r2 = parse_sse_frame(b"id: \x00\n\n");
+        assert_eq!(r2.status, SseStatus::NullByte);
+        let r3 = parse_sse_frame(b"\x00");
+        assert_eq!(r3.status, SseStatus::NullByte);
+    }
+
+    #[test]
+    fn invalid_utf8_sequences() {
+        let r = parse_sse_frame(b"data: \xff\xfe\n\n");
+        assert_eq!(r.status, SseStatus::InvalidUtf8);
+        let r2 = parse_sse_frame(b"data: \xc0\xaf\n\n"); // overlong '/'
+        assert_eq!(r2.status, SseStatus::InvalidUtf8);
+        let r3 = parse_sse_frame(b"data: \xed\xa0\x80\n\n"); // surrogate half
+        assert_eq!(r3.status, SseStatus::InvalidUtf8);
+        let r4 = parse_sse_frame(b"data: \xe2\x82"); // truncated sequence
+        assert_eq!(r4.status, SseStatus::InvalidUtf8);
+        let r5 = parse_sse_frame(b"data: \xf4\x90\x80\x80\n\n"); // above U+10FFFF
+        assert_eq!(r5.status, SseStatus::InvalidUtf8);
+    }
+
+    #[test]
+    fn invalid_stray_carriage_return() {
+        let r = parse_sse_frame(b"data: x\ry\n\n");
+        assert_eq!(r.status, SseStatus::InvalidLineEnding);
+        let r2 = parse_sse_frame(b"data: x\r");
+        assert_eq!(r2.status, SseStatus::InvalidLineEnding);
+        let r3 = parse_sse_frame(b"\rX\n\n");
+        assert_eq!(r3.status, SseStatus::InvalidLineEnding);
+    }
+
+    #[test]
+    fn invalid_trailing_bytes_after_blank_line() {
+        let r = parse("data: x\n\ndata: y\n\n");
+        assert_eq!(r.status, SseStatus::TrailingBytes);
+        assert_eq!(r.frame.data_len, 0);
+        let r2 = parse("\n\n");
+        assert_eq!(r2.status, SseStatus::TrailingBytes);
+    }
+
+    #[test]
+    fn invalid_event_value_too_long() {
+        let mut v: Vec<u8> = Vec::new();
+        v.extend_from_slice(b"event: ");
+        v.extend_from_slice(&repeat_byte(b'e', MAX_EVENT_BYTES + 1));
+        v.extend_from_slice(b"\ndata: x\n\n");
+        let r = parse_sse_frame(&v);
+        assert_eq!(r.status, SseStatus::EventTooLong);
+        assert!(!r.frame.has_event);
+        assert_eq!(r.frame.data_len, 0);
+    }
+
+    #[test]
+    fn invalid_id_value_too_long() {
+        let mut v: Vec<u8> = Vec::new();
+        v.extend_from_slice(b"id: ");
+        v.extend_from_slice(&repeat_byte(b'i', MAX_ID_BYTES + 1));
+        v.extend_from_slice(b"\ndata: x\n\n");
+        let r = parse_sse_frame(&v);
+        assert_eq!(r.status, SseStatus::IdTooLong);
+        assert!(!r.frame.has_id);
+    }
+
+    #[test]
+    fn invalid_single_data_value_exceeds_output_bound() {
+        let mut v: Vec<u8> = Vec::new();
+        v.extend_from_slice(b"data: ");
+        v.extend_from_slice(&repeat_byte(b'd', MAX_DATA_BYTES + 1));
+        v.extend_from_slice(b"\n\n");
+        assert!(v.len() <= MAX_FRAME_BYTES);
+        let r = parse_sse_frame(&v);
+        assert_eq!(r.status, SseStatus::DataTooLong);
+        assert_eq!(r.frame.data_len, 0);
+        assert_eq!(r.frame.data_lines, 0);
+    }
+
+    #[test]
+    fn invalid_many_data_lines_exceed_output_bound() {
+        let mut v: Vec<u8> = Vec::new();
+        let mut i: usize = 0;
+        while i < 270 {
+            v.extend_from_slice(b"data: 01234567\n");
+            i += 1;
+        }
+        v.push(b'\n');
+        assert_eq!(v.len(), 270 * 15 + 1);
+        assert!(v.len() <= MAX_FRAME_BYTES);
+        let r = parse_sse_frame(&v);
+        assert_eq!(r.status, SseStatus::DataTooLong);
+        assert_eq!(r.frame.data_len, 0); // nothing partially applied
+    }
+}
