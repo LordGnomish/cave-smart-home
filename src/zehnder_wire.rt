@@ -1,0 +1,898 @@
+#![targets("x86_64-linux")]
+// Synthetic single-value response payload decoder. The public ComfoConnect PRO installer manual revision 137 pp.22–23 defines the field table; exact installed firmware, PDU addressing, byte layout and sensor presence must be independently verified. Humidity 0..100 and strict single-bit padding are explicit conservative policy. No actual device read, transport, write or control. Nonavailable results contain no usable measurement.
+
+#[derive(Copy, Clone)]
+pub struct ZehnderWire { pub code:u8,pub kind:u8,pub negative:bool,pub magnitude:u32 }
+fn empty_wire(code:u8)->ZehnderWire {return ZehnderWire {code,kind:0,negative:false,magnitude:0};}
+pub fn zehnder_decode(fc:u8,address:u16,payload_len:u8,hi:u8,lo:u8,profile_verified:bool,fresh:bool)->ZehnderWire {
+    if !profile_verified {return empty_wire(3);}
+    if fc==2 {
+        if address!=4 {return empty_wire(3);}
+        if payload_len!=1 || hi>1 || lo!=0 {return empty_wire(2);}
+        if !fresh {return empty_wire(4);}
+        return ZehnderWire {code:0,kind:2,negative:false,magnitude:hi as u32};
+    }
+    if fc!=4 || address<7 || address>26 {return empty_wire(3);}
+    if payload_len!=2 {return empty_wire(2);}
+    let Some(h)=(hi as u32).checked_mul(256) else {return empty_wire(2);};
+    let Some(raw)=h.checked_add(lo as u32) else {return empty_wire(2);};
+    if address>=13 && address<=17 && raw>100 {return empty_wire(2);}
+    if !fresh {return empty_wire(4);}
+    if address>=8 && address<=12 {
+        if raw>=32768 {
+            let Some(magnitude)=65536u32.checked_sub(raw) else {return empty_wire(2);};
+            return ZehnderWire {code:0,kind:1,negative:true,magnitude};
+        }
+        return ZehnderWire {code:0,kind:1,negative:false,magnitude:raw};
+    }
+    return ZehnderWire {code:0,kind:0,negative:false,magnitude:raw};
+}
+#[test]
+fn wire_address_7_value() {
+    let r=zehnder_decode(4,7,2,129,2,true,true);
+    assert!(r.code==0 && r.kind==0 && r.negative==false && r.magnitude==33026);
+}
+
+#[test]
+fn wire_address_7_stale() {
+    let r=zehnder_decode(4,7,2,129,2,true,false);
+    assert!(r.code==4 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_7_short() {
+    let r=zehnder_decode(4,7,1,129,2,true,false);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_7_long() {
+    let r=zehnder_decode(4,7,3,129,2,true,true);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_7_profile_unknown() {
+    let r=zehnder_decode(4,7,0,255,255,false,false);
+    assert!(r.code==3 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_8_value() {
+    let r=zehnder_decode(4,8,2,129,2,true,true);
+    assert!(r.code==0 && r.kind==1 && r.negative==true && r.magnitude==32510);
+}
+
+#[test]
+fn wire_address_8_stale() {
+    let r=zehnder_decode(4,8,2,129,2,true,false);
+    assert!(r.code==4 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_8_short() {
+    let r=zehnder_decode(4,8,1,129,2,true,false);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_8_long() {
+    let r=zehnder_decode(4,8,3,129,2,true,true);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_8_profile_unknown() {
+    let r=zehnder_decode(4,8,0,255,255,false,false);
+    assert!(r.code==3 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_9_value() {
+    let r=zehnder_decode(4,9,2,129,2,true,true);
+    assert!(r.code==0 && r.kind==1 && r.negative==true && r.magnitude==32510);
+}
+
+#[test]
+fn wire_address_9_stale() {
+    let r=zehnder_decode(4,9,2,129,2,true,false);
+    assert!(r.code==4 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_9_short() {
+    let r=zehnder_decode(4,9,1,129,2,true,false);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_9_long() {
+    let r=zehnder_decode(4,9,3,129,2,true,true);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_9_profile_unknown() {
+    let r=zehnder_decode(4,9,0,255,255,false,false);
+    assert!(r.code==3 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_10_value() {
+    let r=zehnder_decode(4,10,2,129,2,true,true);
+    assert!(r.code==0 && r.kind==1 && r.negative==true && r.magnitude==32510);
+}
+
+#[test]
+fn wire_address_10_stale() {
+    let r=zehnder_decode(4,10,2,129,2,true,false);
+    assert!(r.code==4 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_10_short() {
+    let r=zehnder_decode(4,10,1,129,2,true,false);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_10_long() {
+    let r=zehnder_decode(4,10,3,129,2,true,true);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_10_profile_unknown() {
+    let r=zehnder_decode(4,10,0,255,255,false,false);
+    assert!(r.code==3 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_11_value() {
+    let r=zehnder_decode(4,11,2,129,2,true,true);
+    assert!(r.code==0 && r.kind==1 && r.negative==true && r.magnitude==32510);
+}
+
+#[test]
+fn wire_address_11_stale() {
+    let r=zehnder_decode(4,11,2,129,2,true,false);
+    assert!(r.code==4 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_11_short() {
+    let r=zehnder_decode(4,11,1,129,2,true,false);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_11_long() {
+    let r=zehnder_decode(4,11,3,129,2,true,true);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_11_profile_unknown() {
+    let r=zehnder_decode(4,11,0,255,255,false,false);
+    assert!(r.code==3 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_12_value() {
+    let r=zehnder_decode(4,12,2,129,2,true,true);
+    assert!(r.code==0 && r.kind==1 && r.negative==true && r.magnitude==32510);
+}
+
+#[test]
+fn wire_address_12_stale() {
+    let r=zehnder_decode(4,12,2,129,2,true,false);
+    assert!(r.code==4 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_12_short() {
+    let r=zehnder_decode(4,12,1,129,2,true,false);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_12_long() {
+    let r=zehnder_decode(4,12,3,129,2,true,true);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_12_profile_unknown() {
+    let r=zehnder_decode(4,12,0,255,255,false,false);
+    assert!(r.code==3 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_13_value() {
+    let r=zehnder_decode(4,13,2,0,100,true,true);
+    assert!(r.code==0 && r.kind==0 && r.negative==false && r.magnitude==100);
+}
+
+#[test]
+fn wire_address_13_stale() {
+    let r=zehnder_decode(4,13,2,0,100,true,false);
+    assert!(r.code==4 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_13_short() {
+    let r=zehnder_decode(4,13,1,0,100,true,false);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_13_long() {
+    let r=zehnder_decode(4,13,3,0,100,true,true);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_13_profile_unknown() {
+    let r=zehnder_decode(4,13,0,255,255,false,false);
+    assert!(r.code==3 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_14_value() {
+    let r=zehnder_decode(4,14,2,0,100,true,true);
+    assert!(r.code==0 && r.kind==0 && r.negative==false && r.magnitude==100);
+}
+
+#[test]
+fn wire_address_14_stale() {
+    let r=zehnder_decode(4,14,2,0,100,true,false);
+    assert!(r.code==4 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_14_short() {
+    let r=zehnder_decode(4,14,1,0,100,true,false);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_14_long() {
+    let r=zehnder_decode(4,14,3,0,100,true,true);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_14_profile_unknown() {
+    let r=zehnder_decode(4,14,0,255,255,false,false);
+    assert!(r.code==3 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_15_value() {
+    let r=zehnder_decode(4,15,2,0,100,true,true);
+    assert!(r.code==0 && r.kind==0 && r.negative==false && r.magnitude==100);
+}
+
+#[test]
+fn wire_address_15_stale() {
+    let r=zehnder_decode(4,15,2,0,100,true,false);
+    assert!(r.code==4 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_15_short() {
+    let r=zehnder_decode(4,15,1,0,100,true,false);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_15_long() {
+    let r=zehnder_decode(4,15,3,0,100,true,true);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_15_profile_unknown() {
+    let r=zehnder_decode(4,15,0,255,255,false,false);
+    assert!(r.code==3 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_16_value() {
+    let r=zehnder_decode(4,16,2,0,100,true,true);
+    assert!(r.code==0 && r.kind==0 && r.negative==false && r.magnitude==100);
+}
+
+#[test]
+fn wire_address_16_stale() {
+    let r=zehnder_decode(4,16,2,0,100,true,false);
+    assert!(r.code==4 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_16_short() {
+    let r=zehnder_decode(4,16,1,0,100,true,false);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_16_long() {
+    let r=zehnder_decode(4,16,3,0,100,true,true);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_16_profile_unknown() {
+    let r=zehnder_decode(4,16,0,255,255,false,false);
+    assert!(r.code==3 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_17_value() {
+    let r=zehnder_decode(4,17,2,0,100,true,true);
+    assert!(r.code==0 && r.kind==0 && r.negative==false && r.magnitude==100);
+}
+
+#[test]
+fn wire_address_17_stale() {
+    let r=zehnder_decode(4,17,2,0,100,true,false);
+    assert!(r.code==4 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_17_short() {
+    let r=zehnder_decode(4,17,1,0,100,true,false);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_17_long() {
+    let r=zehnder_decode(4,17,3,0,100,true,true);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_17_profile_unknown() {
+    let r=zehnder_decode(4,17,0,255,255,false,false);
+    assert!(r.code==3 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_18_value() {
+    let r=zehnder_decode(4,18,2,129,2,true,true);
+    assert!(r.code==0 && r.kind==0 && r.negative==false && r.magnitude==33026);
+}
+
+#[test]
+fn wire_address_18_stale() {
+    let r=zehnder_decode(4,18,2,129,2,true,false);
+    assert!(r.code==4 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_18_short() {
+    let r=zehnder_decode(4,18,1,129,2,true,false);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_18_long() {
+    let r=zehnder_decode(4,18,3,129,2,true,true);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_18_profile_unknown() {
+    let r=zehnder_decode(4,18,0,255,255,false,false);
+    assert!(r.code==3 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_19_value() {
+    let r=zehnder_decode(4,19,2,129,2,true,true);
+    assert!(r.code==0 && r.kind==0 && r.negative==false && r.magnitude==33026);
+}
+
+#[test]
+fn wire_address_19_stale() {
+    let r=zehnder_decode(4,19,2,129,2,true,false);
+    assert!(r.code==4 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_19_short() {
+    let r=zehnder_decode(4,19,1,129,2,true,false);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_19_long() {
+    let r=zehnder_decode(4,19,3,129,2,true,true);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_19_profile_unknown() {
+    let r=zehnder_decode(4,19,0,255,255,false,false);
+    assert!(r.code==3 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_20_value() {
+    let r=zehnder_decode(4,20,2,129,2,true,true);
+    assert!(r.code==0 && r.kind==0 && r.negative==false && r.magnitude==33026);
+}
+
+#[test]
+fn wire_address_20_stale() {
+    let r=zehnder_decode(4,20,2,129,2,true,false);
+    assert!(r.code==4 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_20_short() {
+    let r=zehnder_decode(4,20,1,129,2,true,false);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_20_long() {
+    let r=zehnder_decode(4,20,3,129,2,true,true);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_20_profile_unknown() {
+    let r=zehnder_decode(4,20,0,255,255,false,false);
+    assert!(r.code==3 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_21_value() {
+    let r=zehnder_decode(4,21,2,129,2,true,true);
+    assert!(r.code==0 && r.kind==0 && r.negative==false && r.magnitude==33026);
+}
+
+#[test]
+fn wire_address_21_stale() {
+    let r=zehnder_decode(4,21,2,129,2,true,false);
+    assert!(r.code==4 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_21_short() {
+    let r=zehnder_decode(4,21,1,129,2,true,false);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_21_long() {
+    let r=zehnder_decode(4,21,3,129,2,true,true);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_21_profile_unknown() {
+    let r=zehnder_decode(4,21,0,255,255,false,false);
+    assert!(r.code==3 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_22_value() {
+    let r=zehnder_decode(4,22,2,129,2,true,true);
+    assert!(r.code==0 && r.kind==0 && r.negative==false && r.magnitude==33026);
+}
+
+#[test]
+fn wire_address_22_stale() {
+    let r=zehnder_decode(4,22,2,129,2,true,false);
+    assert!(r.code==4 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_22_short() {
+    let r=zehnder_decode(4,22,1,129,2,true,false);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_22_long() {
+    let r=zehnder_decode(4,22,3,129,2,true,true);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_22_profile_unknown() {
+    let r=zehnder_decode(4,22,0,255,255,false,false);
+    assert!(r.code==3 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_23_value() {
+    let r=zehnder_decode(4,23,2,129,2,true,true);
+    assert!(r.code==0 && r.kind==0 && r.negative==false && r.magnitude==33026);
+}
+
+#[test]
+fn wire_address_23_stale() {
+    let r=zehnder_decode(4,23,2,129,2,true,false);
+    assert!(r.code==4 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_23_short() {
+    let r=zehnder_decode(4,23,1,129,2,true,false);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_23_long() {
+    let r=zehnder_decode(4,23,3,129,2,true,true);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_23_profile_unknown() {
+    let r=zehnder_decode(4,23,0,255,255,false,false);
+    assert!(r.code==3 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_24_value() {
+    let r=zehnder_decode(4,24,2,129,2,true,true);
+    assert!(r.code==0 && r.kind==0 && r.negative==false && r.magnitude==33026);
+}
+
+#[test]
+fn wire_address_24_stale() {
+    let r=zehnder_decode(4,24,2,129,2,true,false);
+    assert!(r.code==4 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_24_short() {
+    let r=zehnder_decode(4,24,1,129,2,true,false);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_24_long() {
+    let r=zehnder_decode(4,24,3,129,2,true,true);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_24_profile_unknown() {
+    let r=zehnder_decode(4,24,0,255,255,false,false);
+    assert!(r.code==3 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_25_value() {
+    let r=zehnder_decode(4,25,2,129,2,true,true);
+    assert!(r.code==0 && r.kind==0 && r.negative==false && r.magnitude==33026);
+}
+
+#[test]
+fn wire_address_25_stale() {
+    let r=zehnder_decode(4,25,2,129,2,true,false);
+    assert!(r.code==4 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_25_short() {
+    let r=zehnder_decode(4,25,1,129,2,true,false);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_25_long() {
+    let r=zehnder_decode(4,25,3,129,2,true,true);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_25_profile_unknown() {
+    let r=zehnder_decode(4,25,0,255,255,false,false);
+    assert!(r.code==3 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_26_value() {
+    let r=zehnder_decode(4,26,2,129,2,true,true);
+    assert!(r.code==0 && r.kind==0 && r.negative==false && r.magnitude==33026);
+}
+
+#[test]
+fn wire_address_26_stale() {
+    let r=zehnder_decode(4,26,2,129,2,true,false);
+    assert!(r.code==4 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_26_short() {
+    let r=zehnder_decode(4,26,1,129,2,true,false);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_26_long() {
+    let r=zehnder_decode(4,26,3,129,2,true,true);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_address_26_profile_unknown() {
+    let r=zehnder_decode(4,26,0,255,255,false,false);
+    assert!(r.code==3 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_temp_0() {
+    let r=zehnder_decode(4,8,2,0,0,true,true);
+    assert!(r.code==0 && r.kind==1 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_temp_1() {
+    let r=zehnder_decode(4,8,2,0,1,true,true);
+    assert!(r.code==0 && r.kind==1 && r.negative==false && r.magnitude==1);
+}
+
+#[test]
+fn wire_temp_32767() {
+    let r=zehnder_decode(4,8,2,127,255,true,true);
+    assert!(r.code==0 && r.kind==1 && r.negative==false && r.magnitude==32767);
+}
+
+#[test]
+fn wire_temp_32768() {
+    let r=zehnder_decode(4,8,2,128,0,true,true);
+    assert!(r.code==0 && r.kind==1 && r.negative==true && r.magnitude==32768);
+}
+
+#[test]
+fn wire_temp_65535() {
+    let r=zehnder_decode(4,8,2,255,255,true,true);
+    assert!(r.code==0 && r.kind==1 && r.negative==true && r.magnitude==1);
+}
+
+#[test]
+fn wire_temp_65526() {
+    let r=zehnder_decode(4,8,2,255,246,true,true);
+    assert!(r.code==0 && r.kind==1 && r.negative==true && r.magnitude==10);
+}
+
+#[test]
+fn wire_humidity_0() {
+    let r=zehnder_decode(4,13,2,0,0,true,true);
+    assert!(r.code==0 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_humidity_1() {
+    let r=zehnder_decode(4,13,2,0,1,true,true);
+    assert!(r.code==0 && r.kind==0 && r.negative==false && r.magnitude==1);
+}
+
+#[test]
+fn wire_humidity_99() {
+    let r=zehnder_decode(4,13,2,0,99,true,true);
+    assert!(r.code==0 && r.kind==0 && r.negative==false && r.magnitude==99);
+}
+
+#[test]
+fn wire_humidity_100() {
+    let r=zehnder_decode(4,13,2,0,100,true,true);
+    assert!(r.code==0 && r.kind==0 && r.negative==false && r.magnitude==100);
+}
+
+#[test]
+fn wire_humidity_101() {
+    let r=zehnder_decode(4,13,2,0,101,true,true);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_humidity_255() {
+    let r=zehnder_decode(4,13,2,0,255,true,true);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_humidity_256() {
+    let r=zehnder_decode(4,13,2,1,0,true,true);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_humidity_65535() {
+    let r=zehnder_decode(4,13,2,255,255,true,true);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_unsigned_0() {
+    let r=zehnder_decode(4,26,2,0,0,true,true);
+    assert!(r.code==0 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_unsigned_1() {
+    let r=zehnder_decode(4,26,2,0,1,true,true);
+    assert!(r.code==0 && r.kind==0 && r.negative==false && r.magnitude==1);
+}
+
+#[test]
+fn wire_unsigned_32767() {
+    let r=zehnder_decode(4,26,2,127,255,true,true);
+    assert!(r.code==0 && r.kind==0 && r.negative==false && r.magnitude==32767);
+}
+
+#[test]
+fn wire_unsigned_32768() {
+    let r=zehnder_decode(4,26,2,128,0,true,true);
+    assert!(r.code==0 && r.kind==0 && r.negative==false && r.magnitude==32768);
+}
+
+#[test]
+fn wire_unsigned_65535() {
+    let r=zehnder_decode(4,26,2,255,255,true,true);
+    assert!(r.code==0 && r.kind==0 && r.negative==false && r.magnitude==65535);
+}
+
+#[test]
+fn wire_filter_0() {
+    let r=zehnder_decode(2,4,1,0,0,true,true);
+    assert!(r.code==0 && r.kind==2 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_filter_1() {
+    let r=zehnder_decode(2,4,1,1,0,true,true);
+    assert!(r.code==0 && r.kind==2 && r.negative==false && r.magnitude==1);
+}
+
+#[test]
+fn wire_filter_2() {
+    let r=zehnder_decode(2,4,1,2,0,true,true);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_filter_128() {
+    let r=zehnder_decode(2,4,1,128,0,true,true);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_filter_255() {
+    let r=zehnder_decode(2,4,1,255,0,true,true);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_filter_stale() {
+    let r=zehnder_decode(2,4,1,1,0,true,false);
+    assert!(r.code==4 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_filter_extra() {
+    let r=zehnder_decode(2,4,1,1,1,true,false);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_filter_short() {
+    let r=zehnder_decode(2,4,0,0,0,true,true);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_filter_long() {
+    let r=zehnder_decode(2,4,2,0,0,true,true);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_filter_unverified() {
+    let r=zehnder_decode(2,4,1,1,0,false,true);
+    assert!(r.code==3 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_unsupported_4_0() {
+    let r=zehnder_decode(4,0,0,255,255,true,false);
+    assert!(r.code==3 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_unsupported_4_6() {
+    let r=zehnder_decode(4,6,0,255,255,true,false);
+    assert!(r.code==3 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_unsupported_4_27() {
+    let r=zehnder_decode(4,27,0,255,255,true,false);
+    assert!(r.code==3 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_unsupported_4_65535() {
+    let r=zehnder_decode(4,65535,0,255,255,true,false);
+    assert!(r.code==3 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_unsupported_2_3() {
+    let r=zehnder_decode(2,3,0,255,255,true,false);
+    assert!(r.code==3 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_unsupported_2_5() {
+    let r=zehnder_decode(2,5,0,255,255,true,false);
+    assert!(r.code==3 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_unsupported_2_18() {
+    let r=zehnder_decode(2,18,0,255,255,true,false);
+    assert!(r.code==3 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_unsupported_3_18() {
+    let r=zehnder_decode(3,18,0,255,255,true,false);
+    assert!(r.code==3 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_unsupported_1_4() {
+    let r=zehnder_decode(1,4,0,255,255,true,false);
+    assert!(r.code==3 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_unsupported_5_4() {
+    let r=zehnder_decode(5,4,0,255,255,true,false);
+    assert!(r.code==3 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_unsupported_6_7() {
+    let r=zehnder_decode(6,7,0,255,255,true,false);
+    assert!(r.code==3 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_unsupported_15_4() {
+    let r=zehnder_decode(15,4,0,255,255,true,false);
+    assert!(r.code==3 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_unsupported_16_8() {
+    let r=zehnder_decode(16,8,0,255,255,true,false);
+    assert!(r.code==3 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_unsupported_132_18() {
+    let r=zehnder_decode(132,18,0,255,255,true,false);
+    assert!(r.code==3 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_unsupported_255_0() {
+    let r=zehnder_decode(255,0,0,255,255,true,false);
+    assert!(r.code==3 && r.kind==0 && r.negative==false && r.magnitude==0);
+}
+
+#[test]
+fn wire_humidity_invalid_before_stale() {
+    let r=zehnder_decode(4,15,2,0,101,true,false);
+    assert!(r.code==2 && r.kind==0 && r.negative==false && r.magnitude==0);
+}

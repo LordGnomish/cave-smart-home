@@ -35,6 +35,29 @@ class SmaDecoder(unittest.TestCase):
         with self.assertRaises(ValueError):
             decode_snapshot(snapshot)
 
+    def test_clock_boundary_matrix(self):
+        maximum = 2**63 - 1
+        values = (False, True, None, "1", 1.0, -1, 0, 1, 2, maximum - 1, maximum, maximum + 1)
+        for captured in values:
+            for as_of in values:
+                for ttl in values:
+                    with self.subTest(captured=captured, as_of=as_of, ttl=ttl):
+                        raw = copy.deepcopy(self.raw)
+                        raw.update(captured_s=captured, as_of_s=as_of, ttl_s=ttl)
+                        valid = (all(type(v) is int and 0 <= v <= maximum
+                                     for v in (captured, as_of, ttl))
+                                 and ttl > 0 and captured <= as_of)
+                        if not valid:
+                            with self.assertRaisesRegex(ValueError, "^invalid SMA SunSpec snapshot$"):
+                                decode_snapshot(raw)
+                            continue
+                        decoded = decode_snapshot(raw)
+                        fresh = as_of - captured < ttl
+                        self.assertIs(decoded["fresh"], fresh)
+                        if not fresh:
+                            self.assertTrue(all(o["quality"] == "stale" and o["value"] is None
+                                                for o in decoded["observations"].values()))
+
     def test_exact_offsets_scales_signed_units_and_normalization(self):
         decoded = decode_snapshot(self.raw)
         self.assertEqual(decoded["source"], "sma-sunspec-701-generic-simulation")

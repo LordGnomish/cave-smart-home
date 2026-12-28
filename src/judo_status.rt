@@ -1,0 +1,179 @@
+#![targets("x86_64-linux")]
+
+/// ZEWA i-SAFE device type and four-byte status word from the official OEM
+/// sheet, normalized little-endian by an independently validated host.
+/// GET is not an implicit read-only guarantee; this module has no I/O.
+/// Class 0 means no documented alert bits, NOT safe or physically open.
+/// A fresh documented alert is retained even with unknown additional bits.
+#[total]
+fn valid_frame(device_type: u8, status_length: u8, fresh_poll: bool, validated_response: bool, busy: bool) -> bool
+    ensures exact { result ≡ (eqb device_type 68 && eqb status_length 4 && fresh_poll && validated_response && not busy) }
+{
+    return device_type == 68 && status_length == 4 && fresh_poll && validated_response && !busy;
+}
+
+#[total]
+pub fn status_class(device_type: u8, status_length: u8, raw: u32, fresh_poll: bool, validated_response: bool, busy: bool) -> u8 {
+    if !valid_frame(device_type, status_length, fresh_poll, validated_response, busy) {
+        return 2;
+    }
+    if (raw & 376) != 0 {
+        return 1;
+    }
+    if (raw & 4294950400) != 0 {
+        return 2;
+    }
+    return 0;
+}
+
+#[total]
+pub fn literal_leakage(device_type: u8, status_length: u8, raw: u32, fresh_poll: bool, validated_response: bool, busy: bool) -> bool {
+    return valid_frame(device_type, status_length, fresh_poll, validated_response, busy) && (raw & 64) != 0;
+}
+
+/// OEM-reported open flag only, never independent physical valve position.
+/// Reject it when unknown bits are present.
+#[total]
+pub fn reported_open_valid(device_type: u8, status_length: u8, raw: u32, fresh_poll: bool, validated_response: bool, busy: bool) -> bool {
+    return valid_frame(device_type, status_length, fresh_poll, validated_response, busy) && (raw & 4294950400) == 0 && (raw & 16384) != 0;
+}
+
+#[test]
+fn judo_nominal_zero() {
+    assert!(status_class(68, 4, 0, true, true, false) == 0);
+    assert!(!literal_leakage(68, 4, 0, true, true, false));
+    assert!(!reported_open_valid(68, 4, 0, true, true, false));
+}
+
+#[test]
+fn judo_oem_holiday_open() {
+    assert!(status_class(68, 4, 16388, true, true, false) == 0);
+    assert!(!literal_leakage(68, 4, 16388, true, true, false));
+    assert!(reported_open_valid(68, 4, 16388, true, true, false));
+}
+
+#[test]
+fn judo_duration_close() {
+    assert!(status_class(68, 4, 32, true, true, false) == 1);
+    assert!(!literal_leakage(68, 4, 32, true, true, false));
+    assert!(!reported_open_valid(68, 4, 32, true, true, false));
+}
+
+#[test]
+fn judo_literal_leak() {
+    assert!(status_class(68, 4, 64, true, true, false) == 1);
+    assert!(literal_leakage(68, 4, 64, true, true, false));
+    assert!(!reported_open_valid(68, 4, 64, true, true, false));
+}
+
+#[test]
+fn judo_volume_limit() {
+    assert!(status_class(68, 4, 8, true, true, false) == 1);
+    assert!(!literal_leakage(68, 4, 8, true, true, false));
+    assert!(!reported_open_valid(68, 4, 8, true, true, false));
+}
+
+#[test]
+fn judo_flow_limit() {
+    assert!(status_class(68, 4, 16, true, true, false) == 1);
+    assert!(!literal_leakage(68, 4, 16, true, true, false));
+    assert!(!reported_open_valid(68, 4, 16, true, true, false));
+}
+
+#[test]
+fn judo_microleak_alert() {
+    assert!(status_class(68, 4, 256, true, true, false) == 1);
+    assert!(!literal_leakage(68, 4, 256, true, true, false));
+    assert!(!reported_open_valid(68, 4, 256, true, true, false));
+}
+
+#[test]
+fn judo_concurrent_duration_leak() {
+    assert!(status_class(68, 4, 96, true, true, false) == 1);
+    assert!(literal_leakage(68, 4, 96, true, true, false));
+    assert!(!reported_open_valid(68, 4, 96, true, true, false));
+}
+
+#[test]
+fn judo_manual_closure() {
+    assert!(status_class(68, 4, 2, true, true, false) == 0);
+    assert!(!literal_leakage(68, 4, 2, true, true, false));
+    assert!(!reported_open_valid(68, 4, 2, true, true, false));
+}
+
+#[test]
+fn judo_busy() {
+    assert!(status_class(68, 4, 64, true, true, true) == 2);
+    assert!(!literal_leakage(68, 4, 64, true, true, true));
+    assert!(!reported_open_valid(68, 4, 64, true, true, true));
+}
+
+#[test]
+fn judo_stale() {
+    assert!(status_class(68, 4, 64, false, true, false) == 2);
+    assert!(!literal_leakage(68, 4, 64, false, true, false));
+    assert!(!reported_open_valid(68, 4, 64, false, true, false));
+}
+
+#[test]
+fn judo_bad_upstream() {
+    assert!(status_class(68, 4, 64, true, false, false) == 2);
+    assert!(!literal_leakage(68, 4, 64, true, false, false));
+    assert!(!reported_open_valid(68, 4, 64, true, false, false));
+}
+
+#[test]
+fn judo_wrong_type() {
+    assert!(status_class(67, 4, 64, true, true, false) == 2);
+    assert!(!literal_leakage(67, 4, 64, true, true, false));
+    assert!(!reported_open_valid(67, 4, 64, true, true, false));
+}
+
+#[test]
+fn judo_short() {
+    assert!(status_class(68, 3, 64, true, true, false) == 2);
+    assert!(!literal_leakage(68, 3, 64, true, true, false));
+    assert!(!reported_open_valid(68, 3, 64, true, true, false));
+}
+
+#[test]
+fn judo_long() {
+    assert!(status_class(68, 5, 64, true, true, false) == 2);
+    assert!(!literal_leakage(68, 5, 64, true, true, false));
+    assert!(!reported_open_valid(68, 5, 64, true, true, false));
+}
+
+#[test]
+fn judo_unknown_bit() {
+    assert!(status_class(68, 4, 512, true, true, false) == 2);
+    assert!(!literal_leakage(68, 4, 512, true, true, false));
+    assert!(!reported_open_valid(68, 4, 512, true, true, false));
+}
+
+#[test]
+fn judo_unknown_with_leak() {
+    assert!(status_class(68, 4, 576, true, true, false) == 1);
+    assert!(literal_leakage(68, 4, 576, true, true, false));
+    assert!(!reported_open_valid(68, 4, 576, true, true, false));
+}
+
+#[test]
+fn judo_unknown_with_reported_open() {
+    assert!(status_class(68, 4, 16896, true, true, false) == 2);
+    assert!(!literal_leakage(68, 4, 16896, true, true, false));
+    assert!(!reported_open_valid(68, 4, 16896, true, true, false));
+}
+
+#[test]
+fn judo_reported_open_with_alert() {
+    assert!(status_class(68, 4, 16416, true, true, false) == 1);
+    assert!(!literal_leakage(68, 4, 16416, true, true, false));
+    assert!(reported_open_valid(68, 4, 16416, true, true, false));
+}
+
+#[test]
+fn judo_all_bits() {
+    assert!(status_class(68, 4, 4294967295, true, true, false) == 1);
+    assert!(literal_leakage(68, 4, 4294967295, true, true, false));
+    assert!(!reported_open_valid(68, 4, 4294967295, true, true, false));
+}

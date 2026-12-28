@@ -1,0 +1,517 @@
+// gradient_readback.rt
+// Pure gradient readback classifier. Fixed-point coordinates in 1/10000 units,
+// compared as exact integers. No rounding, no writes, no I/O, no external
+// mode mapping: mode is the internal 1..=4 value only.
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct Point {
+    pub x: u32,
+    pub y: u32,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct Plan {
+    pub controller: u64,
+    pub resource: u64,
+    pub binding: u64,
+    pub profile: u64,
+    pub profile_revision: u64,
+    pub lease: u64,
+    pub lease_fence: u64,
+    pub epoch: u64,
+    pub receipt: u64,
+    pub baseline: u64,
+    pub count: u32,
+    pub mode: u32,
+    pub p1: Point,
+    pub p2: Point,
+    pub p3: Point,
+    pub p4: Point,
+    pub p5: Point,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct Obs {
+    pub controller: u64,
+    pub resource: u64,
+    pub binding: u64,
+    pub profile: u64,
+    pub profile_revision: u64,
+    pub lease: u64,
+    pub lease_fence: u64,
+    pub epoch: u64,
+    pub receipt: u64,
+    pub verified: bool,
+    pub authenticated: bool,
+    pub fresh: bool,
+    pub observed_seq: u64,
+    pub count: u32,
+    pub mode: u32,
+    pub p1: Point,
+    pub p2: Point,
+    pub p3: Point,
+    pub p4: Point,
+    pub p5: Point,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum DenyReason {
+    Malformed,
+    Identity,
+    Receipt,
+    Stale,
+    Unknown,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum Mismatch {
+    Count,
+    Mode,
+    // 1-based index of the first differing point; order is significant.
+    Point(u8),
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum Verdict {
+    Exact,
+    Mismatch(Mismatch),
+    Denied(DenyReason),
+}
+
+pub const COORD_LIMIT: u32 = 10000;
+pub const COORD_SUM_LIMIT: u64 = 10000;
+pub const MIN_COUNT: u32 = 2;
+pub const MAX_COUNT: u32 = 5;
+pub const MIN_MODE: u32 = 1;
+pub const MAX_MODE: u32 = 4;
+
+impl Point {
+    pub const ZERO: Point = Point { x: 0, y: 0 };
+
+    pub fn is_valid(self) -> bool {
+        self.x <= COORD_LIMIT
+            && self.y <= COORD_LIMIT
+            && (self.x as u64) + (self.y as u64) <= COORD_SUM_LIMIT
+    }
+
+    pub fn is_zero(self) -> bool {
+        self.x == 0 && self.y == 0
+    }
+}
+
+impl Plan {
+    pub fn points(&self) -> [Point; 5] {
+        [self.p1, self.p2, self.p3, self.p4, self.p5]
+    }
+}
+
+impl Obs {
+    pub fn points(&self) -> [Point; 5] {
+        [self.p1, self.p2, self.p3, self.p4, self.p5]
+    }
+}
+
+// count in 2..=5, mode in 1..=4, every coordinate within limits with
+// x + y <= 10000, and every point at index >= count exactly zero.
+fn shape_valid(count: u32, mode: u32, pts: &[Point; 5]) -> bool {
+    if count < MIN_COUNT || count > MAX_COUNT {
+        return false;
+    }
+    if mode < MIN_MODE || mode > MAX_MODE {
+        return false;
+    }
+    let mut i = 0usize;
+    while i < 5 {
+        let p = pts[i];
+        if !p.is_valid() {
+            return false;
+        }
+        if i as u32 >= count && !p.is_zero() {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+fn same_identity(plan: &Plan, obs: &Obs) -> bool {
+    obs.controller == plan.controller
+        && obs.resource == plan.resource
+        && obs.binding == plan.binding
+        && obs.profile == plan.profile
+        && obs.profile_revision == plan.profile_revision
+        && obs.lease == plan.lease
+        && obs.lease_fence == plan.lease_fence
+        && obs.epoch == plan.epoch
+}
+
+// Precedence: Malformed > Identity > Receipt > Stale > Unknown > comparison.
+// Comparison distinguishes Exact from Mismatch (count, mode, first differing
+// point index). All checks are exact integer/bool comparisons.
+pub fn classify(plan: &Plan, obs: &Obs) -> Verdict {
+    if !shape_valid(plan.count, plan.mode, &plan.points())
+        || !shape_valid(obs.count, obs.mode, &obs.points())
+    {
+        return Verdict::Denied(DenyReason::Malformed);
+    }
+    if plan.controller == 0 || plan.resource == 0 || plan.binding == 0 || plan.profile == 0 || plan.profile_revision == 0 || plan.lease == 0 || plan.lease_fence == 0 || plan.epoch == 0 || !same_identity(plan, obs) {
+        return Verdict::Denied(DenyReason::Identity);
+    }
+    if plan.receipt == 0 || obs.receipt != plan.receipt {
+        return Verdict::Denied(DenyReason::Receipt);
+    }
+    if plan.baseline == 0 || !obs.fresh || obs.observed_seq <= plan.baseline {
+        return Verdict::Denied(DenyReason::Stale);
+    }
+    if !obs.verified || !obs.authenticated {
+        return Verdict::Denied(DenyReason::Unknown);
+    }
+    if obs.count != plan.count {
+        return Verdict::Mismatch(Mismatch::Count);
+    }
+    if obs.mode != plan.mode {
+        return Verdict::Mismatch(Mismatch::Mode);
+    }
+    if plan.p1 != obs.p1 { return Verdict::Mismatch(Mismatch::Point(1)); }
+    if plan.p2 != obs.p2 { return Verdict::Mismatch(Mismatch::Point(2)); }
+    if plan.count >= 3 && plan.p3 != obs.p3 { return Verdict::Mismatch(Mismatch::Point(3)); }
+    if plan.count >= 4 && plan.p4 != obs.p4 { return Verdict::Mismatch(Mismatch::Point(4)); }
+    if plan.count >= 5 && plan.p5 != obs.p5 { return Verdict::Mismatch(Mismatch::Point(5)); }
+    Verdict::Exact
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pt(x: u32, y: u32) -> Point {
+        Point { x, y }
+    }
+
+    fn base_plan() -> Plan {
+        Plan {
+            controller: 11,
+            resource: 22,
+            binding: 3,
+            profile: 33,
+            profile_revision: 4,
+            lease: 44,
+            lease_fence: 5,
+            epoch: 55,
+            receipt: 66,
+            baseline: 100,
+            count: 3,
+            mode: 2,
+            p1: pt(1000, 2000),
+            p2: pt(3000, 4000),
+            p3: pt(500, 500),
+            p4: Point::ZERO,
+            p5: Point::ZERO,
+        }
+    }
+
+    fn matching_obs(plan: &Plan) -> Obs {
+        Obs {
+            controller: plan.controller,
+            resource: plan.resource,
+            binding: plan.binding,
+            profile: plan.profile,
+            profile_revision: plan.profile_revision,
+            lease: plan.lease,
+            lease_fence: plan.lease_fence,
+            epoch: plan.epoch,
+            receipt: plan.receipt,
+            verified: true,
+            authenticated: true,
+            fresh: true,
+            observed_seq: 101,
+            count: plan.count,
+            mode: plan.mode,
+            p1: plan.p1,
+            p2: plan.p2,
+            p3: plan.p3,
+            p4: plan.p4,
+            p5: plan.p5,
+        }
+    }
+
+    #[test]
+    fn exact_readback_classifies_exact() {
+        let plan = base_plan();
+        let obs = matching_obs(&plan);
+        assert_eq!(classify(&plan, &obs), Verdict::Exact);
+    }
+
+    #[test]
+    fn count_mismatch_is_distinguished() {
+        let plan = base_plan();
+        let mut obs = matching_obs(&plan);
+        obs.count = 2;
+        obs.p3 = Point::ZERO;
+        assert_eq!(
+            classify(&plan, &obs),
+            Verdict::Mismatch(Mismatch::Count)
+        );
+    }
+
+    #[test]
+    fn mode_mismatch_is_distinguished() {
+        let plan = base_plan();
+        let mut obs = matching_obs(&plan);
+        obs.mode = 3;
+        assert_eq!(
+            classify(&plan, &obs),
+            Verdict::Mismatch(Mismatch::Mode)
+        );
+    }
+
+    #[test]
+    fn point_mismatch_reports_first_differing_index() {
+        let plan = base_plan();
+        let mut obs = matching_obs(&plan);
+        obs.p3 = pt(501, 500);
+        assert_eq!(
+            classify(&plan, &obs),
+            Verdict::Mismatch(Mismatch::Point(3))
+        );
+    }
+
+    #[test]
+    fn point_order_is_significant() {
+        let plan = base_plan();
+        let mut obs = matching_obs(&plan);
+        obs.p1 = plan.p2;
+        obs.p2 = plan.p1;
+        assert_eq!(
+            classify(&plan, &obs),
+            Verdict::Mismatch(Mismatch::Point(1))
+        );
+    }
+
+    #[test]
+    fn coordinate_above_limit_is_malformed() {
+        let plan = base_plan();
+        let mut obs = matching_obs(&plan);
+        obs.p1 = pt(10001, 0);
+        assert_eq!(
+            classify(&plan, &obs),
+            Verdict::Denied(DenyReason::Malformed)
+        );
+    }
+
+    #[test]
+    fn coordinate_sum_above_limit_is_malformed() {
+        let plan = base_plan();
+        let mut obs = matching_obs(&plan);
+        obs.p2 = pt(6000, 5000);
+        assert_eq!(
+            classify(&plan, &obs),
+            Verdict::Denied(DenyReason::Malformed)
+        );
+    }
+
+    #[test]
+    fn count_below_min_is_malformed() {
+        let plan = base_plan();
+        let mut obs = matching_obs(&plan);
+        obs.count = 1;
+        assert_eq!(
+            classify(&plan, &obs),
+            Verdict::Denied(DenyReason::Malformed)
+        );
+    }
+
+    #[test]
+    fn count_above_max_is_malformed() {
+        let plan = base_plan();
+        let mut obs = matching_obs(&plan);
+        obs.count = 6;
+        assert_eq!(
+            classify(&plan, &obs),
+            Verdict::Denied(DenyReason::Malformed)
+        );
+    }
+
+    #[test]
+    fn mode_out_of_range_is_malformed() {
+        let plan = base_plan();
+        let mut obs = matching_obs(&plan);
+        obs.mode = 0;
+        assert_eq!(
+            classify(&plan, &obs),
+            Verdict::Denied(DenyReason::Malformed)
+        );
+        let mut obs = matching_obs(&plan);
+        obs.mode = 5;
+        assert_eq!(
+            classify(&plan, &obs),
+            Verdict::Denied(DenyReason::Malformed)
+        );
+    }
+
+    #[test]
+    fn nonzero_unused_point_is_malformed() {
+        let plan = base_plan();
+        let mut obs = matching_obs(&plan);
+        obs.p4 = pt(1, 1);
+        assert_eq!(
+            classify(&plan, &obs),
+            Verdict::Denied(DenyReason::Malformed)
+        );
+    }
+
+    #[test]
+    fn malformed_plan_is_denied() {
+        let mut plan = base_plan();
+        plan.p5 = pt(7, 7);
+        let obs = matching_obs(&plan);
+        assert_eq!(
+            classify(&plan, &obs),
+            Verdict::Denied(DenyReason::Malformed)
+        );
+    }
+
+    #[test]
+    fn identity_mismatch_is_denied() {
+        let plan = base_plan();
+        let mut obs = matching_obs(&plan);
+        obs.controller = 12;
+        assert_eq!(
+            classify(&plan, &obs),
+            Verdict::Denied(DenyReason::Identity)
+        );
+        let mut obs = matching_obs(&plan);
+        obs.resource = 23;
+        assert_eq!(
+            classify(&plan, &obs),
+            Verdict::Denied(DenyReason::Identity)
+        );
+        let mut obs = matching_obs(&plan);
+        obs.profile = 34;
+        assert_eq!(
+            classify(&plan, &obs),
+            Verdict::Denied(DenyReason::Identity)
+        );
+        let mut obs = matching_obs(&plan);
+        obs.lease = 45;
+        assert_eq!(
+            classify(&plan, &obs),
+            Verdict::Denied(DenyReason::Identity)
+        );
+        let mut obs = matching_obs(&plan);
+        obs.epoch = 56;
+        assert_eq!(
+            classify(&plan, &obs),
+            Verdict::Denied(DenyReason::Identity)
+        );
+    }
+
+    #[test]
+    fn receipt_mismatch_is_denied() {
+        let plan = base_plan();
+        let mut obs = matching_obs(&plan);
+        obs.receipt = 67;
+        assert_eq!(
+            classify(&plan, &obs),
+            Verdict::Denied(DenyReason::Receipt)
+        );
+    }
+
+    #[test]
+    fn stale_sequence_is_denied() {
+        let plan = base_plan();
+        let mut obs = matching_obs(&plan);
+        obs.observed_seq = plan.baseline;
+        assert_eq!(
+            classify(&plan, &obs),
+            Verdict::Denied(DenyReason::Stale)
+        );
+        let mut obs = matching_obs(&plan);
+        obs.observed_seq = 99;
+        assert_eq!(
+            classify(&plan, &obs),
+            Verdict::Denied(DenyReason::Stale)
+        );
+    }
+
+    #[test]
+    fn not_fresh_is_denied() {
+        let plan = base_plan();
+        let mut obs = matching_obs(&plan);
+        obs.fresh = false;
+        assert_eq!(
+            classify(&plan, &obs),
+            Verdict::Denied(DenyReason::Stale)
+        );
+    }
+
+    #[test]
+    fn unverified_is_denied_unknown() {
+        let plan = base_plan();
+        let mut obs = matching_obs(&plan);
+        obs.verified = false;
+        assert_eq!(
+            classify(&plan, &obs),
+            Verdict::Denied(DenyReason::Unknown)
+        );
+    }
+
+    #[test]
+    fn unauthenticated_is_denied_unknown() {
+        let plan = base_plan();
+        let mut obs = matching_obs(&plan);
+        obs.authenticated = false;
+        assert_eq!(
+            classify(&plan, &obs),
+            Verdict::Denied(DenyReason::Unknown)
+        );
+    }
+
+    #[test]
+    fn malformed_takes_precedence_over_identity() {
+        let plan = base_plan();
+        let mut obs = matching_obs(&plan);
+        obs.controller = 12;
+        obs.p1 = pt(10001, 0);
+        assert_eq!(
+            classify(&plan, &obs),
+            Verdict::Denied(DenyReason::Malformed)
+        );
+    }
+
+    #[test]
+    fn zero_matched_identity_is_denied() {
+        let mut plan=base_plan(); plan.binding=0; let obs=matching_obs(&plan);
+        assert_eq!(classify(&plan,&obs),Verdict::Denied(DenyReason::Identity));
+    }
+    #[test]
+    fn wrong_fence_is_denied() {
+        let plan=base_plan(); let mut obs=matching_obs(&plan); obs.lease_fence=6;
+        assert_eq!(classify(&plan,&obs),Verdict::Denied(DenyReason::Identity));
+    }
+    #[test]
+    fn wrong_profile_revision_is_denied() {
+        let plan=base_plan(); let mut obs=matching_obs(&plan); obs.profile_revision=5;
+        assert_eq!(classify(&plan,&obs),Verdict::Denied(DenyReason::Identity));
+    }
+    #[test]
+    fn zero_receipt_is_denied() {
+        let mut plan=base_plan(); plan.receipt=0; let obs=matching_obs(&plan);
+        assert_eq!(classify(&plan,&obs),Verdict::Denied(DenyReason::Receipt));
+    }
+    #[test]
+    fn boundary_coordinates_are_valid_and_exact() {
+        let mut plan = base_plan();
+        plan.count = 2;
+        plan.p1 = pt(10000, 0);
+        plan.p2 = pt(0, 10000);
+        plan.p3 = Point::ZERO;
+        let obs = matching_obs(&plan);
+        assert_eq!(classify(&plan, &obs), Verdict::Exact);
+
+        let mut plan = base_plan();
+        plan.p1 = pt(5000, 5000);
+        let obs = matching_obs(&plan);
+        assert_eq!(classify(&plan, &obs), Verdict::Exact);
+    }
+}

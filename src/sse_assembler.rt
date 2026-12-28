@@ -1,0 +1,420 @@
+//! Bounded incremental SSE frame assembler (pure source, no allocation, no I/O,
+//! no clock, no network). The caller loops over chunks and feeds one byte at a
+//! time via `feed`. The assembler emits only exactly complete blank-line-
+//! terminated frames (LF or CRLF, mixed endings allowed), terminator included.
+//! Frame payload is opaque: event/id/data fields are parsed by a separate layer.
+//! A frame is never partially applied: it becomes visible only through
+//! `frame()`/`take()` once complete, and no byte is consumed while Ready until
+//! an explicit `take`. Overflow or a stray CR (CR not followed by LF) poisons
+//! the assembler until an explicit `reset_epoch`.
+
+pub const CAP: usize = 4096;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum State {
+    Collecting,
+    Ready,
+    Poisoned,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Feed {
+    /// Byte accepted into the frame buffer.
+    Consumed,
+    /// Byte accepted and it terminated a complete frame. State is now Ready.
+    FrameComplete,
+    /// State is Ready: byte NOT consumed. Call `take` first.
+    Busy,
+    /// State is Poisoned (overflow or stray CR): byte NOT consumed.
+    /// Only `reset_epoch` recovers.
+    Poisoned,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Take {
+    /// The complete frame of this length has been consumed; read frame() before take().
+    Ready(usize),
+    /// No complete frame pending.
+    Empty,
+    /// Assembler is poisoned; only `reset_epoch` recovers.
+    Poisoned,
+}
+
+#[derive(Drop)]
+pub struct Assembler {
+    buf: [u8; CAP],
+    len: usize,
+    state: State,
+    prev_cr: bool,
+    prev_lf: bool,
+}
+
+impl Assembler {
+    pub const fn new() -> Self {
+        Assembler {
+            buf: [0u8; CAP],
+            len: 0,
+            state: State::Collecting,
+            prev_cr: false,
+            prev_lf: true,
+        }
+    }
+
+    pub fn state(&self) -> State {
+        self.state
+    }
+
+    pub fn len(&self) -> usize {
+        self.len
+    }
+
+    /// Bytes of the pending complete frame, terminator included.
+    /// Returns `None` unless the state is Ready: partial data is never exposed.
+    pub fn frame(&self) -> Option<&[u8]> {
+        if self.state == State::Ready && self.len <= CAP {
+            Some(&self.buf[..self.len])
+        } else {
+            None
+        }
+    }
+
+    fn poison(&mut self) -> Feed {
+        self.state = State::Poisoned;
+        Feed::Poisoned
+    }
+
+    /// Append one byte with checked arithmetic and a bounded index.
+    /// On overflow nothing is written (no partial apply) and the caller poisons.
+    fn push(&mut self, b: u8) -> bool {
+        if self.len >= CAP { return false; }
+        let next = match self.len.checked_add(1) {
+            Some(n) if n <= CAP => n,
+            _ => return false,
+        };
+        // Here self.len < CAP, so the index is always in bounds.
+        self.buf[self.len] = b;
+        self.len = next;
+        true
+    }
+
+    /// Feed exactly one byte. The caller loops over chunk bytes.
+    pub fn feed(&mut self, b: u8) -> Feed {
+        match self.state {
+            State::Ready => return Feed::Busy,
+            State::Poisoned => return Feed::Poisoned,
+            State::Collecting => {}
+        }
+
+        if self.prev_cr {
+            // A CR is only valid as the first half of a CRLF pair.
+            if b != b'\n' {
+                // Stray CR: the pending CR is not followed by LF.
+                // The offending byte is not consumed.
+                return self.poison();
+            }
+            // Complete the CRLF line ending (handles CRLF split across chunks).
+            if !self.push(b) {
+                return self.poison();
+            }
+            self.prev_cr = false;
+            if self.prev_lf {
+                // Second consecutive line ending: blank line terminates frame.
+                self.state = State::Ready;
+                return Feed::FrameComplete;
+            }
+            self.prev_lf = true;
+            return Feed::Consumed;
+        }
+
+        match b {
+            b'\r' => {
+                if !self.push(b) {
+                    return self.poison();
+                }
+                // Hold prev_lf: this CR may begin the terminating line ending.
+                self.prev_cr = true;
+                Feed::Consumed
+            }
+            b'\n' => {
+                if !self.push(b) {
+                    return self.poison();
+                }
+                if self.prev_lf {
+                    self.state = State::Ready;
+                    return Feed::FrameComplete;
+                }
+                self.prev_lf = true;
+                Feed::Consumed
+            }
+            _ => {
+                if !self.push(b) {
+                    return self.poison();
+                }
+                self.prev_lf = false;
+                Feed::Consumed
+            }
+        }
+    }
+
+    /// Explicit consume/reset of a Ready frame; returns its length.
+    /// After `take` the assembler is a fresh Collecting state for the next
+    /// frame. In Collecting or Poisoned it changes nothing.
+    pub fn take(&mut self) -> Take {
+        match self.state {
+            State::Ready => {
+                let n = self.len;
+                self.len = 0;
+                self.prev_cr = false;
+                self.prev_lf = true;
+                self.state = State::Collecting;
+                Take::Ready(n)
+            }
+            State::Collecting => Take::Empty,
+            State::Poisoned => Take::Poisoned,
+        }
+    }
+
+    /// Explicit new epoch: full reset from any state, including Poisoned
+    /// and Ready (a Ready frame is discarded, not emitted).
+    pub fn reset_epoch(&mut self) {
+        self.len = 0;
+        self.state = State::Collecting;
+        self.prev_cr = false;
+        self.prev_lf = true;
+    }
+}
+
+impl Default for Assembler {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn feed_all(a: &mut Assembler, bytes: &[u8]) -> Feed {
+        let mut last = Feed::Consumed;
+        for &b in bytes {
+            last = a.feed(b);
+        }
+        last
+    }
+
+    #[test]
+    fn lf_terminated_frame_completes() {
+        let mut a = Assembler::new();
+        assert_eq!(feed_all(&mut a, b"data\n"), Feed::Consumed);
+        assert_eq!(a.state(), State::Collecting);
+        assert_eq!(a.frame(), None);
+        assert_eq!(a.feed(b'\n'), Feed::FrameComplete);
+        assert_eq!(a.state(), State::Ready);
+        assert_eq!(a.frame(), Some(&b"data\n\n"[..]));
+        assert_eq!(a.len(), 6);
+    }
+
+    #[test]
+    fn crlf_terminated_frame_completes() {
+        let mut a = Assembler::new();
+        assert_eq!(feed_all(&mut a, b"data\r\n\r\n"), Feed::FrameComplete);
+        assert_eq!(a.frame(), Some(&b"data\r\n\r\n"[..]));
+        assert_eq!(a.len(), 8);
+    }
+
+    #[test]
+    fn mixed_line_endings_frame() {
+        let mut a = Assembler::new();
+        assert_eq!(feed_all(&mut a, b"a\nb\r\nc\n\n"), Feed::FrameComplete);
+        assert_eq!(a.frame(), Some(&b"a\nb\r\nc\n\n"[..]));
+    }
+
+    #[test]
+    fn lf_then_crlf_blank_line_completes() {
+        let mut a = Assembler::new();
+        assert_eq!(feed_all(&mut a, b"a\n\r\n"), Feed::FrameComplete);
+        assert_eq!(a.frame(), Some(&b"a\n\r\n"[..]));
+    }
+
+    #[test]
+    fn crlf_then_lf_blank_line_completes() {
+        let mut a = Assembler::new();
+        assert_eq!(feed_all(&mut a, b"a\r\n\n"), Feed::FrameComplete);
+        assert_eq!(a.frame(), Some(&b"a\r\n\n"[..]));
+    }
+
+    #[test]
+    fn split_crlf_across_chunk_boundaries() {
+        let mut a = Assembler::new();
+        // Caller loops chunks: CR ends chunk 1, LF starts chunk 2.
+        assert_eq!(feed_all(&mut a, b"xy\r"), Feed::Consumed);
+        assert_eq!(a.state(), State::Collecting);
+        assert_eq!(feed_all(&mut a, b"\n"), Feed::Consumed);
+        assert_eq!(feed_all(&mut a, b"\r"), Feed::Consumed);
+        assert_eq!(feed_all(&mut a, b"\n"), Feed::FrameComplete);
+        assert_eq!(a.frame(), Some(&b"xy\r\n\r\n"[..]));
+    }
+
+    #[test]
+    fn cr_at_end_of_input_stays_pending() {
+        let mut a = Assembler::new();
+        assert_eq!(feed_all(&mut a, b"a\r"), Feed::Consumed);
+        assert_eq!(a.take(), Take::Empty);
+        assert_eq!(a.state(), State::Collecting);
+        // The pending CR pairs with an LF arriving in a later chunk.
+        assert_eq!(feed_all(&mut a, b"\n\n"), Feed::FrameComplete);
+        assert_eq!(a.frame(), Some(&b"a\r\n\n"[..]));
+    }
+
+    #[test]
+    fn comment_only_frame_completes() {
+        let mut a = Assembler::new();
+        assert_eq!(
+            feed_all(&mut a, b": ping\n: keepalive\n\n"),
+            Feed::FrameComplete
+        );
+        assert_eq!(a.frame(), Some(&b": ping\n: keepalive\n\n"[..]));
+    }
+
+    #[test]
+    fn empty_frame_completes() {
+        let mut a = Assembler::new();
+        assert_eq!(a.feed(b'\n'), Feed::FrameComplete);
+        assert_eq!(a.frame(), Some(&b"\n"[..]));
+        assert_eq!(a.feed(b'\n'), Feed::Busy);
+        assert_eq!(a.take(), Take::Ready(1));
+        assert_eq!(feed_all(&mut a,b"\r\n"),Feed::FrameComplete);
+        assert_eq!(a.frame(),Some(&b"\r\n"[..]));
+    }
+
+    #[test]
+    fn no_frame_emitted_before_terminator() {
+        let mut a = Assembler::new();
+        for &b in b"event: x\ndata: y\n" {
+            assert_eq!(a.feed(b), Feed::Consumed);
+            assert_eq!(a.frame(), None);
+            assert_eq!(a.state(), State::Collecting);
+        }
+        assert_eq!(a.feed(b'\n'), Feed::FrameComplete);
+        assert_eq!(a.frame(), Some(&b"event: x\ndata: y\n\n"[..]));
+    }
+
+    #[test]
+    fn ready_rejects_further_bytes_until_take() {
+        let mut a = Assembler::new();
+        assert_eq!(feed_all(&mut a, b"one\n\n"), Feed::FrameComplete);
+        let before = a.len();
+        assert_eq!(a.feed(b'x'), Feed::Busy);
+        assert_eq!(a.feed(b'\n'), Feed::Busy);
+        assert_eq!(a.feed(b'\r'), Feed::Busy);
+        assert_eq!(a.len(), before);
+        assert_eq!(a.frame(), Some(&b"one\n\n"[..]));
+        assert_eq!(a.state(), State::Ready);
+    }
+
+    #[test]
+    fn two_successive_frames_with_explicit_take() {
+        let mut a = Assembler::new();
+        assert_eq!(feed_all(&mut a, b"first\n\n"), Feed::FrameComplete);
+        assert_eq!(a.frame(), Some(&b"first\n\n"[..]));
+        assert_eq!(a.feed(b'f'), Feed::Busy); // not consumed
+        assert_eq!(a.take(), Take::Ready(7));
+        assert_eq!(a.state(), State::Collecting);
+        assert_eq!(a.len(), 0);
+        assert_eq!(a.frame(), None);
+        assert_eq!(feed_all(&mut a, b"second\r\n\r\n"), Feed::FrameComplete);
+        assert_eq!(a.frame(), Some(&b"second\r\n\r\n"[..]));
+        assert_eq!(a.take(), Take::Ready(10));
+        assert_eq!(a.take(), Take::Empty);
+    }
+
+    #[test]
+    fn take_mid_frame_is_empty_and_non_destructive() {
+        let mut a = Assembler::new();
+        assert_eq!(feed_all(&mut a, b"partial\n"), Feed::Consumed);
+        assert_eq!(a.take(), Take::Empty);
+        assert_eq!(a.state(), State::Collecting);
+        assert_eq!(a.len(), 8);
+        // No partial apply happened: the frame still completes afterwards.
+        assert_eq!(a.feed(b'\n'), Feed::FrameComplete);
+        assert_eq!(a.frame(), Some(&b"partial\n\n"[..]));
+    }
+
+    #[test]
+    fn stray_cr_poisons_until_epoch_reset() {
+        let mut a = Assembler::new();
+        assert_eq!(feed_all(&mut a, b"ab\r"), Feed::Consumed);
+        assert_eq!(a.feed(b'c'), Feed::Poisoned); // CR not followed by LF
+        assert_eq!(a.state(), State::Poisoned);
+        assert_eq!(a.frame(), None);
+        assert_eq!(a.feed(b'\n'), Feed::Poisoned);
+        assert_eq!(a.take(), Take::Poisoned);
+        // Still poisoned; only an explicit epoch reset recovers.
+        a.reset_epoch();
+        assert_eq!(a.state(), State::Collecting);
+        assert_eq!(a.len(), 0);
+        assert_eq!(feed_all(&mut a, b"ok\n\n"), Feed::FrameComplete);
+        assert_eq!(a.frame(), Some(&b"ok\n\n"[..]));
+    }
+
+    #[test]
+    fn double_cr_poisons() {
+        let mut a = Assembler::new();
+        assert_eq!(a.feed(b'\r'), Feed::Consumed);
+        assert_eq!(a.feed(b'\r'), Feed::Poisoned);
+        assert_eq!(a.state(), State::Poisoned);
+        assert_eq!(a.take(), Take::Poisoned);
+    }
+
+    #[test]
+    fn overflow_poisons_without_writing() {
+        let mut a = Assembler::new();
+        for _ in 0..CAP {
+            assert_eq!(a.feed(b'a'), Feed::Consumed);
+        }
+        assert_eq!(a.len(), CAP);
+        assert_eq!(a.state(), State::Collecting);
+        // Next byte cannot fit: poison, no write, no panic, no wrap.
+        assert_eq!(a.feed(b'a'), Feed::Poisoned);
+        assert_eq!(a.state(), State::Poisoned);
+        assert_eq!(a.len(), CAP);
+        assert_eq!(a.frame(), None);
+        a.reset_epoch();
+        assert_eq!(a.len(), 0);
+        assert_eq!(feed_all(&mut a, b"x\n\n"), Feed::FrameComplete);
+        assert_eq!(a.frame(), Some(&b"x\n\n"[..]));
+    }
+
+    #[test]
+    fn frame_exactly_at_capacity_completes() {
+        let mut a = Assembler::new();
+        for _ in 0..(CAP - 2) {
+            assert_eq!(a.feed(b'a'), Feed::Consumed);
+        }
+        assert_eq!(a.feed(b'\n'), Feed::Consumed);
+        assert_eq!(a.feed(b'\n'), Feed::FrameComplete);
+        assert_eq!(a.len(), CAP);
+        match a.frame() {
+            Some(f) => {
+                assert_eq!(f.len(), CAP);
+                assert_eq!(f[CAP - 2], b'\n');
+                assert_eq!(f[CAP - 1], b'\n');
+            }
+            None => panic!("frame must be ready"),
+        }
+        assert_eq!(a.take(), Take::Ready(CAP));
+    }
+
+    #[test]
+    fn reset_epoch_discards_ready_frame() {
+        let mut a = Assembler::new();
+        assert_eq!(feed_all(&mut a, b"old\n\n"), Feed::FrameComplete);
+        a.reset_epoch();
+        assert_eq!(a.state(), State::Collecting);
+        assert_eq!(a.len(), 0);
+        assert_eq!(a.frame(), None);
+        assert_eq!(a.take(), Take::Empty);
+        assert_eq!(feed_all(&mut a, b"new\n\n"), Feed::FrameComplete);
+        assert_eq!(a.frame(), Some(&b"new\n\n"[..]));
+    }
+}

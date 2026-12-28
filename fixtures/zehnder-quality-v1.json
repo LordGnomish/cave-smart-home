@@ -1,0 +1,389 @@
+{
+  "version": 1,
+  "scope": "Normalized synthetic Zehnder decoded quality, no transport, control or real sensor claim. Field kinds unsigned16=0, signed16=1, boolean=2. Canonical nonnegative zero only.",
+  "source": "https://zehnderamerica.com/wp-content/uploads/2026/02/ComfoConnectPro-Installer-Manual.pdf",
+  "source_sha256": "35f013494c545e124006069752caa877a9717d6026748b050db020a086955bf9",
+  "fields": [
+    "field_kind",
+    "field_present",
+    "metadata_verified",
+    "value_present",
+    "exact_type",
+    "negative",
+    "magnitude",
+    "fresh"
+  ],
+  "quality_codes": {
+    "0": "available",
+    "1": "missing",
+    "2": "invalid",
+    "3": "unsupported",
+    "4": "stale"
+  },
+  "cases": [
+    {
+      "name": "unsigned_zero",
+      "input": [
+        0,
+        true,
+        true,
+        true,
+        true,
+        false,
+        0,
+        true
+      ],
+      "expected": 0
+    },
+    {
+      "name": "unsigned_max",
+      "input": [
+        0,
+        true,
+        true,
+        true,
+        true,
+        false,
+        65535,
+        true
+      ],
+      "expected": 0
+    },
+    {
+      "name": "unsigned_over",
+      "input": [
+        0,
+        true,
+        true,
+        true,
+        true,
+        false,
+        65536,
+        true
+      ],
+      "expected": 2
+    },
+    {
+      "name": "unsigned_negative",
+      "input": [
+        0,
+        true,
+        true,
+        true,
+        true,
+        true,
+        1,
+        true
+      ],
+      "expected": 2
+    },
+    {
+      "name": "signed_zero",
+      "input": [
+        1,
+        true,
+        true,
+        true,
+        true,
+        false,
+        0,
+        true
+      ],
+      "expected": 0
+    },
+    {
+      "name": "signed_max",
+      "input": [
+        1,
+        true,
+        true,
+        true,
+        true,
+        false,
+        32767,
+        true
+      ],
+      "expected": 0
+    },
+    {
+      "name": "signed_min",
+      "input": [
+        1,
+        true,
+        true,
+        true,
+        true,
+        true,
+        32768,
+        true
+      ],
+      "expected": 0
+    },
+    {
+      "name": "signed_positive_over",
+      "input": [
+        1,
+        true,
+        true,
+        true,
+        true,
+        false,
+        32768,
+        true
+      ],
+      "expected": 2
+    },
+    {
+      "name": "signed_negative_over",
+      "input": [
+        1,
+        true,
+        true,
+        true,
+        true,
+        true,
+        32769,
+        true
+      ],
+      "expected": 2
+    },
+    {
+      "name": "negative_zero",
+      "input": [
+        1,
+        true,
+        true,
+        true,
+        true,
+        true,
+        0,
+        true
+      ],
+      "expected": 2
+    },
+    {
+      "name": "bool_false",
+      "input": [
+        2,
+        true,
+        true,
+        true,
+        true,
+        false,
+        0,
+        true
+      ],
+      "expected": 0
+    },
+    {
+      "name": "bool_true",
+      "input": [
+        2,
+        true,
+        true,
+        true,
+        true,
+        false,
+        1,
+        true
+      ],
+      "expected": 0
+    },
+    {
+      "name": "bool_outside",
+      "input": [
+        2,
+        true,
+        true,
+        true,
+        true,
+        false,
+        2,
+        true
+      ],
+      "expected": 2
+    },
+    {
+      "name": "bool_negative",
+      "input": [
+        2,
+        true,
+        true,
+        true,
+        true,
+        true,
+        1,
+        true
+      ],
+      "expected": 2
+    },
+    {
+      "name": "bool_wrong_type",
+      "input": [
+        2,
+        true,
+        true,
+        true,
+        false,
+        false,
+        1,
+        true
+      ],
+      "expected": 3
+    },
+    {
+      "name": "metadata_wrong",
+      "input": [
+        0,
+        true,
+        false,
+        true,
+        true,
+        false,
+        5,
+        true
+      ],
+      "expected": 3
+    },
+    {
+      "name": "missing_field",
+      "input": [
+        0,
+        false,
+        false,
+        false,
+        false,
+        true,
+        4294967295,
+        false
+      ],
+      "expected": 1
+    },
+    {
+      "name": "missing_value",
+      "input": [
+        1,
+        true,
+        true,
+        false,
+        false,
+        true,
+        4294967295,
+        false
+      ],
+      "expected": 1
+    },
+    {
+      "name": "unknown_kind",
+      "input": [
+        3,
+        true,
+        true,
+        true,
+        true,
+        false,
+        0,
+        true
+      ],
+      "expected": 3
+    },
+    {
+      "name": "missing_over_unknown",
+      "input": [
+        255,
+        false,
+        true,
+        false,
+        false,
+        false,
+        0,
+        false
+      ],
+      "expected": 1
+    },
+    {
+      "name": "metadata_before_missing",
+      "input": [
+        0,
+        true,
+        false,
+        false,
+        true,
+        false,
+        0,
+        false
+      ],
+      "expected": 3
+    },
+    {
+      "name": "type_before_range",
+      "input": [
+        0,
+        true,
+        true,
+        true,
+        false,
+        false,
+        4294967295,
+        false
+      ],
+      "expected": 3
+    },
+    {
+      "name": "stale_valid",
+      "input": [
+        1,
+        true,
+        true,
+        true,
+        true,
+        true,
+        155,
+        false
+      ],
+      "expected": 4
+    },
+    {
+      "name": "invalid_before_stale",
+      "input": [
+        0,
+        true,
+        true,
+        true,
+        true,
+        false,
+        65536,
+        false
+      ],
+      "expected": 2
+    },
+    {
+      "name": "u32_max",
+      "input": [
+        0,
+        true,
+        true,
+        true,
+        true,
+        false,
+        4294967295,
+        true
+      ],
+      "expected": 2
+    },
+    {
+      "name": "stale_zero",
+      "input": [
+        0,
+        true,
+        true,
+        true,
+        true,
+        false,
+        0,
+        false
+      ],
+      "expected": 4
+    }
+  ]
+}

@@ -1,0 +1,30 @@
+#![targets("x86_64-linux")]
+use hue_observation::{hue_power_class,hue_brightness_usable};
+unsafe extern "C" { safe fn cave_hue_runtime_read_packed(dirfd:u32)->u64; }
+/// Local read-only process. Descriptor 3 is inherited from the trusted owner
+/// launcher; the ABI performs authenticated pinned acquisition, not client trust.
+#[unconfined]
+fn main()->u8 {
+    let mut args=std::env::args(); let _=args.next();
+    if args.next().is_some(){return 2;}
+    let raw=cave_hue_runtime_read_packed(3u32);
+    let low=raw%256u64; let bp=raw/256u64;
+    let valid=low%2u64==1u64;
+    let connected=low/2u64%2u64==1u64;
+    let present=low/4u64%2u64==1u64;
+    let on=low/8u64%2u64==1u64;
+    let dimmable=low/16u64%2u64==1u64;
+    let bright=low/32u64%2u64==1u64;
+    if low>=64u64 || bp>10000u64 || (!present && on) || (!bright && bp!=0u64) || (!dimmable && bright) || !valid || !connected {
+        println!("{{\"reported_power_class\":0,\"brightness_usable\":false,\"mode\":\"read_only\"}}");
+        return 0;
+    }
+    let power=hue_power_class(valid,connected,valid,valid,present,on);
+    let usable=hue_brightness_usable(valid,connected,valid,valid,present,on,dimmable,bright,bp as u16);
+    if usable {
+        println!("{{\"reported_power_class\":{power},\"brightness_usable\":true,\"brightness_bp\":{bp},\"mode\":\"read_only\"}}");
+    } else {
+        println!("{{\"reported_power_class\":{power},\"brightness_usable\":false,\"mode\":\"read_only\"}}");
+    }
+    return 0;
+}

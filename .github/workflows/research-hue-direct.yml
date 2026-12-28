@@ -1,0 +1,84 @@
+name: Direct Hue transport research
+on:
+  pull_request:
+    branches: [main]
+    paths: ['research/hue_direct/**', '.github/workflows/research-hue-direct.yml']
+  push:
+    branches: ['research/native-reconciliation-contracts', 'prototype-blood-*']
+    paths: ['research/hue_direct/**', '.github/workflows/research-hue-direct.yml']
+permissions:
+  contents: read
+jobs:
+  transport:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Distribution-signed development dependency
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends libcurl4-openssl-dev libssl-dev openssl libjansson-dev
+          dpkg-query -W libcurl4-openssl-dev libssl-dev openssl libjansson-dev
+      - name: Compile strict production and test-only fixtures
+        run: |
+          set -euo pipefail
+          cd research/hue_direct
+          pkg-config --modversion libcurl
+          cc -std=c11 -O2 -Wall -Wextra -Werror $(pkg-config --cflags libcurl) -c hue_direct.c -o "$RUNNER_TEMP/hue-direct.o"
+          if nm "$RUNNER_TEMP/hue-direct.o" | grep -Eq 'cave_hue_http_(fixture|set_light_fixture)'; then exit 1; fi
+          cc -std=c11 -O2 -Wall -Wextra -Werror $(pkg-config --cflags libcurl) test_hue_client.c $(pkg-config --libs libcurl openssl jansson) -o "$RUNNER_TEMP/hue-direct-test"
+          cc -std=c11 -O2 -Wall -Wextra -Wpedantic -Werror hue_no_key_fixture.c -lssl -lcrypto -o "$RUNNER_TEMP/hue-no-key-test"
+          timeout 90 python3 test_hue_tls.py "$RUNNER_TEMP/hue-direct-test" "$RUNNER_TEMP/hue-no-key-test"
+      - name: Strict raw three-resource projection
+        run: |
+          set -euo pipefail
+          cd research/hue_direct
+          pkg-config --modversion jansson
+          cc -std=c11 -O2 -Wall -Wextra -Werror hue_wire.c test_hue_wire.c $(pkg-config --cflags --libs jansson) -lm -o "$RUNNER_TEMP/hue-wire-test"
+          "$RUNNER_TEMP/hue-wire-test"
+
+      - name: Synthetic protected-key HTTPS to normalized wire acquisition
+        run: |
+          set -euo pipefail
+          cd research/hue_direct
+          cc -std=c11 -O2 -Wall -Wextra -Werror $(pkg-config --cflags libcurl jansson) -DCAVE_HUE_FIXTURE_TEST test_hue_chain.c hue_direct.c hue_acquire.c hue_app_key.c hue_wire.c $(pkg-config --libs libcurl openssl jansson) -lm -o "$RUNNER_TEMP/hue-chain-test"
+          cc -std=c11 -O2 -Wall -Wextra -Werror -c hue_acquire.c -o "$RUNNER_TEMP/hue-acquire.o"
+          if nm "$RUNNER_TEMP/hue-acquire.o" | grep -q cave_hue_acquire_fixture; then exit 1; fi
+          timeout 90 python3 test_hue_chain.py "$RUNNER_TEMP/hue-chain-test"
+
+      - name: Synthetic protected app-key file admission
+        run: |
+          set -euo pipefail
+          cd research/hue_direct
+          cc -std=c11 -O2 -Wall -Wextra -Werror -c hue_app_key.c -o "$RUNNER_TEMP/hue-key.o"
+          if nm "$RUNNER_TEMP/hue-key.o" | grep -q cave_hue_key_test_hook; then exit 1; fi
+          cc -std=c11 -O2 -Wall -Wextra -Werror -DCAVE_HUE_KEY_TEST hue_app_key.c test_hue_app_key.c -o "$RUNNER_TEMP/hue-key-test"
+          timeout 10 "$RUNNER_TEMP/hue-key-test"
+
+      - name: Synthetic exact client intent admission
+        run: |
+          set -euo pipefail
+          cd research/hue_direct
+          cc -std=c11 -O2 -Wall -Wextra -Werror hue_intent.c test_hue_intent.c $(pkg-config --cflags --libs jansson) -o "$RUNNER_TEMP/hue-intent-test"
+          timeout 10 "$RUNNER_TEMP/hue-intent-test"
+
+      - name: Protected synthetic binding configuration
+        run: |
+          set -euo pipefail
+          cd research/hue_direct
+          cc -std=c11 -O2 -Wall -Wextra -Werror -c hue_binding.c $(pkg-config --cflags jansson) -o "$RUNNER_TEMP/hue-binding.o"
+          if nm "$RUNNER_TEMP/hue-binding.o" | grep -q cave_hue_binding_test_hook; then exit 1; fi
+          cc -std=c11 -O2 -Wall -Wextra -Werror -DCAVE_HUE_BINDING_TEST hue_binding.c test_hue_binding.c $(pkg-config --cflags --libs jansson) -o "$RUNNER_TEMP/hue-binding-test"
+          timeout 10 "$RUNNER_TEMP/hue-binding-test"
+
+      - name: Pinned protected runtime read ABI
+        run: |
+          set -euo pipefail
+          cd research/hue_direct
+          cc -std=c11 -O2 -Wall -Wextra -Werror $(pkg-config --cflags openssl) -c hue_runtime_read.c -o "$RUNNER_TEMP/hue-runtime-read.o"
+          if nm "$RUNNER_TEMP/hue-runtime-read.o" | grep -q cave_hue_runtime_fixture_packed; then exit 1; fi
+          cc -std=c11 -O2 -Wall -Wextra -Werror -DCAVE_HUE_FIXTURE_TEST test_hue_runtime_read.c hue_runtime_read.c hue_binding.c hue_acquire.c hue_app_key.c hue_direct.c hue_wire.c $(pkg-config --cflags --libs libcurl openssl jansson) -lm -o "$RUNNER_TEMP/hue-runtime-read-test"
+          timeout 90 python3 test_hue_chain.py "$RUNNER_TEMP/hue-runtime-read-test" --runtime

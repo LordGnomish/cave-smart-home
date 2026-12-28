@@ -1,0 +1,2631 @@
+{
+  "schema": "zehnder-wire-v1",
+  "scope": "synthetic single-value payloads; qualified profile only; no real device, physical validity or transport",
+  "fields": [
+    "function",
+    "address",
+    "payload_len",
+    "hi",
+    "lo",
+    "profile_verified",
+    "fresh"
+  ],
+  "result": [
+    "code",
+    "kind",
+    "negative",
+    "magnitude"
+  ],
+  "cases": [
+    {
+      "name": "address_7_value",
+      "input": [
+        4,
+        7,
+        2,
+        129,
+        2,
+        true,
+        true
+      ],
+      "expected": [
+        0,
+        0,
+        false,
+        33026
+      ]
+    },
+    {
+      "name": "address_7_stale",
+      "input": [
+        4,
+        7,
+        2,
+        129,
+        2,
+        true,
+        false
+      ],
+      "expected": [
+        4,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_7_short",
+      "input": [
+        4,
+        7,
+        1,
+        129,
+        2,
+        true,
+        false
+      ],
+      "expected": [
+        2,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_7_long",
+      "input": [
+        4,
+        7,
+        3,
+        129,
+        2,
+        true,
+        true
+      ],
+      "expected": [
+        2,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_7_profile_unknown",
+      "input": [
+        4,
+        7,
+        0,
+        255,
+        255,
+        false,
+        false
+      ],
+      "expected": [
+        3,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_8_value",
+      "input": [
+        4,
+        8,
+        2,
+        129,
+        2,
+        true,
+        true
+      ],
+      "expected": [
+        0,
+        1,
+        true,
+        32510
+      ]
+    },
+    {
+      "name": "address_8_stale",
+      "input": [
+        4,
+        8,
+        2,
+        129,
+        2,
+        true,
+        false
+      ],
+      "expected": [
+        4,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_8_short",
+      "input": [
+        4,
+        8,
+        1,
+        129,
+        2,
+        true,
+        false
+      ],
+      "expected": [
+        2,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_8_long",
+      "input": [
+        4,
+        8,
+        3,
+        129,
+        2,
+        true,
+        true
+      ],
+      "expected": [
+        2,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_8_profile_unknown",
+      "input": [
+        4,
+        8,
+        0,
+        255,
+        255,
+        false,
+        false
+      ],
+      "expected": [
+        3,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_9_value",
+      "input": [
+        4,
+        9,
+        2,
+        129,
+        2,
+        true,
+        true
+      ],
+      "expected": [
+        0,
+        1,
+        true,
+        32510
+      ]
+    },
+    {
+      "name": "address_9_stale",
+      "input": [
+        4,
+        9,
+        2,
+        129,
+        2,
+        true,
+        false
+      ],
+      "expected": [
+        4,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_9_short",
+      "input": [
+        4,
+        9,
+        1,
+        129,
+        2,
+        true,
+        false
+      ],
+      "expected": [
+        2,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_9_long",
+      "input": [
+        4,
+        9,
+        3,
+        129,
+        2,
+        true,
+        true
+      ],
+      "expected": [
+        2,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_9_profile_unknown",
+      "input": [
+        4,
+        9,
+        0,
+        255,
+        255,
+        false,
+        false
+      ],
+      "expected": [
+        3,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_10_value",
+      "input": [
+        4,
+        10,
+        2,
+        129,
+        2,
+        true,
+        true
+      ],
+      "expected": [
+        0,
+        1,
+        true,
+        32510
+      ]
+    },
+    {
+      "name": "address_10_stale",
+      "input": [
+        4,
+        10,
+        2,
+        129,
+        2,
+        true,
+        false
+      ],
+      "expected": [
+        4,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_10_short",
+      "input": [
+        4,
+        10,
+        1,
+        129,
+        2,
+        true,
+        false
+      ],
+      "expected": [
+        2,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_10_long",
+      "input": [
+        4,
+        10,
+        3,
+        129,
+        2,
+        true,
+        true
+      ],
+      "expected": [
+        2,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_10_profile_unknown",
+      "input": [
+        4,
+        10,
+        0,
+        255,
+        255,
+        false,
+        false
+      ],
+      "expected": [
+        3,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_11_value",
+      "input": [
+        4,
+        11,
+        2,
+        129,
+        2,
+        true,
+        true
+      ],
+      "expected": [
+        0,
+        1,
+        true,
+        32510
+      ]
+    },
+    {
+      "name": "address_11_stale",
+      "input": [
+        4,
+        11,
+        2,
+        129,
+        2,
+        true,
+        false
+      ],
+      "expected": [
+        4,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_11_short",
+      "input": [
+        4,
+        11,
+        1,
+        129,
+        2,
+        true,
+        false
+      ],
+      "expected": [
+        2,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_11_long",
+      "input": [
+        4,
+        11,
+        3,
+        129,
+        2,
+        true,
+        true
+      ],
+      "expected": [
+        2,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_11_profile_unknown",
+      "input": [
+        4,
+        11,
+        0,
+        255,
+        255,
+        false,
+        false
+      ],
+      "expected": [
+        3,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_12_value",
+      "input": [
+        4,
+        12,
+        2,
+        129,
+        2,
+        true,
+        true
+      ],
+      "expected": [
+        0,
+        1,
+        true,
+        32510
+      ]
+    },
+    {
+      "name": "address_12_stale",
+      "input": [
+        4,
+        12,
+        2,
+        129,
+        2,
+        true,
+        false
+      ],
+      "expected": [
+        4,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_12_short",
+      "input": [
+        4,
+        12,
+        1,
+        129,
+        2,
+        true,
+        false
+      ],
+      "expected": [
+        2,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_12_long",
+      "input": [
+        4,
+        12,
+        3,
+        129,
+        2,
+        true,
+        true
+      ],
+      "expected": [
+        2,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_12_profile_unknown",
+      "input": [
+        4,
+        12,
+        0,
+        255,
+        255,
+        false,
+        false
+      ],
+      "expected": [
+        3,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_13_value",
+      "input": [
+        4,
+        13,
+        2,
+        0,
+        100,
+        true,
+        true
+      ],
+      "expected": [
+        0,
+        0,
+        false,
+        100
+      ]
+    },
+    {
+      "name": "address_13_stale",
+      "input": [
+        4,
+        13,
+        2,
+        0,
+        100,
+        true,
+        false
+      ],
+      "expected": [
+        4,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_13_short",
+      "input": [
+        4,
+        13,
+        1,
+        0,
+        100,
+        true,
+        false
+      ],
+      "expected": [
+        2,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_13_long",
+      "input": [
+        4,
+        13,
+        3,
+        0,
+        100,
+        true,
+        true
+      ],
+      "expected": [
+        2,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_13_profile_unknown",
+      "input": [
+        4,
+        13,
+        0,
+        255,
+        255,
+        false,
+        false
+      ],
+      "expected": [
+        3,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_14_value",
+      "input": [
+        4,
+        14,
+        2,
+        0,
+        100,
+        true,
+        true
+      ],
+      "expected": [
+        0,
+        0,
+        false,
+        100
+      ]
+    },
+    {
+      "name": "address_14_stale",
+      "input": [
+        4,
+        14,
+        2,
+        0,
+        100,
+        true,
+        false
+      ],
+      "expected": [
+        4,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_14_short",
+      "input": [
+        4,
+        14,
+        1,
+        0,
+        100,
+        true,
+        false
+      ],
+      "expected": [
+        2,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_14_long",
+      "input": [
+        4,
+        14,
+        3,
+        0,
+        100,
+        true,
+        true
+      ],
+      "expected": [
+        2,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_14_profile_unknown",
+      "input": [
+        4,
+        14,
+        0,
+        255,
+        255,
+        false,
+        false
+      ],
+      "expected": [
+        3,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_15_value",
+      "input": [
+        4,
+        15,
+        2,
+        0,
+        100,
+        true,
+        true
+      ],
+      "expected": [
+        0,
+        0,
+        false,
+        100
+      ]
+    },
+    {
+      "name": "address_15_stale",
+      "input": [
+        4,
+        15,
+        2,
+        0,
+        100,
+        true,
+        false
+      ],
+      "expected": [
+        4,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_15_short",
+      "input": [
+        4,
+        15,
+        1,
+        0,
+        100,
+        true,
+        false
+      ],
+      "expected": [
+        2,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_15_long",
+      "input": [
+        4,
+        15,
+        3,
+        0,
+        100,
+        true,
+        true
+      ],
+      "expected": [
+        2,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_15_profile_unknown",
+      "input": [
+        4,
+        15,
+        0,
+        255,
+        255,
+        false,
+        false
+      ],
+      "expected": [
+        3,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_16_value",
+      "input": [
+        4,
+        16,
+        2,
+        0,
+        100,
+        true,
+        true
+      ],
+      "expected": [
+        0,
+        0,
+        false,
+        100
+      ]
+    },
+    {
+      "name": "address_16_stale",
+      "input": [
+        4,
+        16,
+        2,
+        0,
+        100,
+        true,
+        false
+      ],
+      "expected": [
+        4,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_16_short",
+      "input": [
+        4,
+        16,
+        1,
+        0,
+        100,
+        true,
+        false
+      ],
+      "expected": [
+        2,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_16_long",
+      "input": [
+        4,
+        16,
+        3,
+        0,
+        100,
+        true,
+        true
+      ],
+      "expected": [
+        2,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_16_profile_unknown",
+      "input": [
+        4,
+        16,
+        0,
+        255,
+        255,
+        false,
+        false
+      ],
+      "expected": [
+        3,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_17_value",
+      "input": [
+        4,
+        17,
+        2,
+        0,
+        100,
+        true,
+        true
+      ],
+      "expected": [
+        0,
+        0,
+        false,
+        100
+      ]
+    },
+    {
+      "name": "address_17_stale",
+      "input": [
+        4,
+        17,
+        2,
+        0,
+        100,
+        true,
+        false
+      ],
+      "expected": [
+        4,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_17_short",
+      "input": [
+        4,
+        17,
+        1,
+        0,
+        100,
+        true,
+        false
+      ],
+      "expected": [
+        2,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_17_long",
+      "input": [
+        4,
+        17,
+        3,
+        0,
+        100,
+        true,
+        true
+      ],
+      "expected": [
+        2,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_17_profile_unknown",
+      "input": [
+        4,
+        17,
+        0,
+        255,
+        255,
+        false,
+        false
+      ],
+      "expected": [
+        3,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_18_value",
+      "input": [
+        4,
+        18,
+        2,
+        129,
+        2,
+        true,
+        true
+      ],
+      "expected": [
+        0,
+        0,
+        false,
+        33026
+      ]
+    },
+    {
+      "name": "address_18_stale",
+      "input": [
+        4,
+        18,
+        2,
+        129,
+        2,
+        true,
+        false
+      ],
+      "expected": [
+        4,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_18_short",
+      "input": [
+        4,
+        18,
+        1,
+        129,
+        2,
+        true,
+        false
+      ],
+      "expected": [
+        2,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_18_long",
+      "input": [
+        4,
+        18,
+        3,
+        129,
+        2,
+        true,
+        true
+      ],
+      "expected": [
+        2,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_18_profile_unknown",
+      "input": [
+        4,
+        18,
+        0,
+        255,
+        255,
+        false,
+        false
+      ],
+      "expected": [
+        3,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_19_value",
+      "input": [
+        4,
+        19,
+        2,
+        129,
+        2,
+        true,
+        true
+      ],
+      "expected": [
+        0,
+        0,
+        false,
+        33026
+      ]
+    },
+    {
+      "name": "address_19_stale",
+      "input": [
+        4,
+        19,
+        2,
+        129,
+        2,
+        true,
+        false
+      ],
+      "expected": [
+        4,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_19_short",
+      "input": [
+        4,
+        19,
+        1,
+        129,
+        2,
+        true,
+        false
+      ],
+      "expected": [
+        2,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_19_long",
+      "input": [
+        4,
+        19,
+        3,
+        129,
+        2,
+        true,
+        true
+      ],
+      "expected": [
+        2,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_19_profile_unknown",
+      "input": [
+        4,
+        19,
+        0,
+        255,
+        255,
+        false,
+        false
+      ],
+      "expected": [
+        3,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_20_value",
+      "input": [
+        4,
+        20,
+        2,
+        129,
+        2,
+        true,
+        true
+      ],
+      "expected": [
+        0,
+        0,
+        false,
+        33026
+      ]
+    },
+    {
+      "name": "address_20_stale",
+      "input": [
+        4,
+        20,
+        2,
+        129,
+        2,
+        true,
+        false
+      ],
+      "expected": [
+        4,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_20_short",
+      "input": [
+        4,
+        20,
+        1,
+        129,
+        2,
+        true,
+        false
+      ],
+      "expected": [
+        2,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_20_long",
+      "input": [
+        4,
+        20,
+        3,
+        129,
+        2,
+        true,
+        true
+      ],
+      "expected": [
+        2,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_20_profile_unknown",
+      "input": [
+        4,
+        20,
+        0,
+        255,
+        255,
+        false,
+        false
+      ],
+      "expected": [
+        3,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_21_value",
+      "input": [
+        4,
+        21,
+        2,
+        129,
+        2,
+        true,
+        true
+      ],
+      "expected": [
+        0,
+        0,
+        false,
+        33026
+      ]
+    },
+    {
+      "name": "address_21_stale",
+      "input": [
+        4,
+        21,
+        2,
+        129,
+        2,
+        true,
+        false
+      ],
+      "expected": [
+        4,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_21_short",
+      "input": [
+        4,
+        21,
+        1,
+        129,
+        2,
+        true,
+        false
+      ],
+      "expected": [
+        2,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_21_long",
+      "input": [
+        4,
+        21,
+        3,
+        129,
+        2,
+        true,
+        true
+      ],
+      "expected": [
+        2,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_21_profile_unknown",
+      "input": [
+        4,
+        21,
+        0,
+        255,
+        255,
+        false,
+        false
+      ],
+      "expected": [
+        3,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_22_value",
+      "input": [
+        4,
+        22,
+        2,
+        129,
+        2,
+        true,
+        true
+      ],
+      "expected": [
+        0,
+        0,
+        false,
+        33026
+      ]
+    },
+    {
+      "name": "address_22_stale",
+      "input": [
+        4,
+        22,
+        2,
+        129,
+        2,
+        true,
+        false
+      ],
+      "expected": [
+        4,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_22_short",
+      "input": [
+        4,
+        22,
+        1,
+        129,
+        2,
+        true,
+        false
+      ],
+      "expected": [
+        2,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_22_long",
+      "input": [
+        4,
+        22,
+        3,
+        129,
+        2,
+        true,
+        true
+      ],
+      "expected": [
+        2,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_22_profile_unknown",
+      "input": [
+        4,
+        22,
+        0,
+        255,
+        255,
+        false,
+        false
+      ],
+      "expected": [
+        3,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_23_value",
+      "input": [
+        4,
+        23,
+        2,
+        129,
+        2,
+        true,
+        true
+      ],
+      "expected": [
+        0,
+        0,
+        false,
+        33026
+      ]
+    },
+    {
+      "name": "address_23_stale",
+      "input": [
+        4,
+        23,
+        2,
+        129,
+        2,
+        true,
+        false
+      ],
+      "expected": [
+        4,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_23_short",
+      "input": [
+        4,
+        23,
+        1,
+        129,
+        2,
+        true,
+        false
+      ],
+      "expected": [
+        2,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_23_long",
+      "input": [
+        4,
+        23,
+        3,
+        129,
+        2,
+        true,
+        true
+      ],
+      "expected": [
+        2,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_23_profile_unknown",
+      "input": [
+        4,
+        23,
+        0,
+        255,
+        255,
+        false,
+        false
+      ],
+      "expected": [
+        3,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_24_value",
+      "input": [
+        4,
+        24,
+        2,
+        129,
+        2,
+        true,
+        true
+      ],
+      "expected": [
+        0,
+        0,
+        false,
+        33026
+      ]
+    },
+    {
+      "name": "address_24_stale",
+      "input": [
+        4,
+        24,
+        2,
+        129,
+        2,
+        true,
+        false
+      ],
+      "expected": [
+        4,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_24_short",
+      "input": [
+        4,
+        24,
+        1,
+        129,
+        2,
+        true,
+        false
+      ],
+      "expected": [
+        2,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_24_long",
+      "input": [
+        4,
+        24,
+        3,
+        129,
+        2,
+        true,
+        true
+      ],
+      "expected": [
+        2,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_24_profile_unknown",
+      "input": [
+        4,
+        24,
+        0,
+        255,
+        255,
+        false,
+        false
+      ],
+      "expected": [
+        3,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_25_value",
+      "input": [
+        4,
+        25,
+        2,
+        129,
+        2,
+        true,
+        true
+      ],
+      "expected": [
+        0,
+        0,
+        false,
+        33026
+      ]
+    },
+    {
+      "name": "address_25_stale",
+      "input": [
+        4,
+        25,
+        2,
+        129,
+        2,
+        true,
+        false
+      ],
+      "expected": [
+        4,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_25_short",
+      "input": [
+        4,
+        25,
+        1,
+        129,
+        2,
+        true,
+        false
+      ],
+      "expected": [
+        2,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_25_long",
+      "input": [
+        4,
+        25,
+        3,
+        129,
+        2,
+        true,
+        true
+      ],
+      "expected": [
+        2,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_25_profile_unknown",
+      "input": [
+        4,
+        25,
+        0,
+        255,
+        255,
+        false,
+        false
+      ],
+      "expected": [
+        3,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_26_value",
+      "input": [
+        4,
+        26,
+        2,
+        129,
+        2,
+        true,
+        true
+      ],
+      "expected": [
+        0,
+        0,
+        false,
+        33026
+      ]
+    },
+    {
+      "name": "address_26_stale",
+      "input": [
+        4,
+        26,
+        2,
+        129,
+        2,
+        true,
+        false
+      ],
+      "expected": [
+        4,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_26_short",
+      "input": [
+        4,
+        26,
+        1,
+        129,
+        2,
+        true,
+        false
+      ],
+      "expected": [
+        2,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_26_long",
+      "input": [
+        4,
+        26,
+        3,
+        129,
+        2,
+        true,
+        true
+      ],
+      "expected": [
+        2,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "address_26_profile_unknown",
+      "input": [
+        4,
+        26,
+        0,
+        255,
+        255,
+        false,
+        false
+      ],
+      "expected": [
+        3,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "temp_0",
+      "input": [
+        4,
+        8,
+        2,
+        0,
+        0,
+        true,
+        true
+      ],
+      "expected": [
+        0,
+        1,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "temp_1",
+      "input": [
+        4,
+        8,
+        2,
+        0,
+        1,
+        true,
+        true
+      ],
+      "expected": [
+        0,
+        1,
+        false,
+        1
+      ]
+    },
+    {
+      "name": "temp_32767",
+      "input": [
+        4,
+        8,
+        2,
+        127,
+        255,
+        true,
+        true
+      ],
+      "expected": [
+        0,
+        1,
+        false,
+        32767
+      ]
+    },
+    {
+      "name": "temp_32768",
+      "input": [
+        4,
+        8,
+        2,
+        128,
+        0,
+        true,
+        true
+      ],
+      "expected": [
+        0,
+        1,
+        true,
+        32768
+      ]
+    },
+    {
+      "name": "temp_65535",
+      "input": [
+        4,
+        8,
+        2,
+        255,
+        255,
+        true,
+        true
+      ],
+      "expected": [
+        0,
+        1,
+        true,
+        1
+      ]
+    },
+    {
+      "name": "temp_65526",
+      "input": [
+        4,
+        8,
+        2,
+        255,
+        246,
+        true,
+        true
+      ],
+      "expected": [
+        0,
+        1,
+        true,
+        10
+      ]
+    },
+    {
+      "name": "humidity_0",
+      "input": [
+        4,
+        13,
+        2,
+        0,
+        0,
+        true,
+        true
+      ],
+      "expected": [
+        0,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "humidity_1",
+      "input": [
+        4,
+        13,
+        2,
+        0,
+        1,
+        true,
+        true
+      ],
+      "expected": [
+        0,
+        0,
+        false,
+        1
+      ]
+    },
+    {
+      "name": "humidity_99",
+      "input": [
+        4,
+        13,
+        2,
+        0,
+        99,
+        true,
+        true
+      ],
+      "expected": [
+        0,
+        0,
+        false,
+        99
+      ]
+    },
+    {
+      "name": "humidity_100",
+      "input": [
+        4,
+        13,
+        2,
+        0,
+        100,
+        true,
+        true
+      ],
+      "expected": [
+        0,
+        0,
+        false,
+        100
+      ]
+    },
+    {
+      "name": "humidity_101",
+      "input": [
+        4,
+        13,
+        2,
+        0,
+        101,
+        true,
+        true
+      ],
+      "expected": [
+        2,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "humidity_255",
+      "input": [
+        4,
+        13,
+        2,
+        0,
+        255,
+        true,
+        true
+      ],
+      "expected": [
+        2,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "humidity_256",
+      "input": [
+        4,
+        13,
+        2,
+        1,
+        0,
+        true,
+        true
+      ],
+      "expected": [
+        2,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "humidity_65535",
+      "input": [
+        4,
+        13,
+        2,
+        255,
+        255,
+        true,
+        true
+      ],
+      "expected": [
+        2,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "unsigned_0",
+      "input": [
+        4,
+        26,
+        2,
+        0,
+        0,
+        true,
+        true
+      ],
+      "expected": [
+        0,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "unsigned_1",
+      "input": [
+        4,
+        26,
+        2,
+        0,
+        1,
+        true,
+        true
+      ],
+      "expected": [
+        0,
+        0,
+        false,
+        1
+      ]
+    },
+    {
+      "name": "unsigned_32767",
+      "input": [
+        4,
+        26,
+        2,
+        127,
+        255,
+        true,
+        true
+      ],
+      "expected": [
+        0,
+        0,
+        false,
+        32767
+      ]
+    },
+    {
+      "name": "unsigned_32768",
+      "input": [
+        4,
+        26,
+        2,
+        128,
+        0,
+        true,
+        true
+      ],
+      "expected": [
+        0,
+        0,
+        false,
+        32768
+      ]
+    },
+    {
+      "name": "unsigned_65535",
+      "input": [
+        4,
+        26,
+        2,
+        255,
+        255,
+        true,
+        true
+      ],
+      "expected": [
+        0,
+        0,
+        false,
+        65535
+      ]
+    },
+    {
+      "name": "filter_0",
+      "input": [
+        2,
+        4,
+        1,
+        0,
+        0,
+        true,
+        true
+      ],
+      "expected": [
+        0,
+        2,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "filter_1",
+      "input": [
+        2,
+        4,
+        1,
+        1,
+        0,
+        true,
+        true
+      ],
+      "expected": [
+        0,
+        2,
+        false,
+        1
+      ]
+    },
+    {
+      "name": "filter_2",
+      "input": [
+        2,
+        4,
+        1,
+        2,
+        0,
+        true,
+        true
+      ],
+      "expected": [
+        2,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "filter_128",
+      "input": [
+        2,
+        4,
+        1,
+        128,
+        0,
+        true,
+        true
+      ],
+      "expected": [
+        2,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "filter_255",
+      "input": [
+        2,
+        4,
+        1,
+        255,
+        0,
+        true,
+        true
+      ],
+      "expected": [
+        2,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "filter_stale",
+      "input": [
+        2,
+        4,
+        1,
+        1,
+        0,
+        true,
+        false
+      ],
+      "expected": [
+        4,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "filter_extra",
+      "input": [
+        2,
+        4,
+        1,
+        1,
+        1,
+        true,
+        false
+      ],
+      "expected": [
+        2,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "filter_short",
+      "input": [
+        2,
+        4,
+        0,
+        0,
+        0,
+        true,
+        true
+      ],
+      "expected": [
+        2,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "filter_long",
+      "input": [
+        2,
+        4,
+        2,
+        0,
+        0,
+        true,
+        true
+      ],
+      "expected": [
+        2,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "filter_unverified",
+      "input": [
+        2,
+        4,
+        1,
+        1,
+        0,
+        false,
+        true
+      ],
+      "expected": [
+        3,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "unsupported_4_0",
+      "input": [
+        4,
+        0,
+        0,
+        255,
+        255,
+        true,
+        false
+      ],
+      "expected": [
+        3,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "unsupported_4_6",
+      "input": [
+        4,
+        6,
+        0,
+        255,
+        255,
+        true,
+        false
+      ],
+      "expected": [
+        3,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "unsupported_4_27",
+      "input": [
+        4,
+        27,
+        0,
+        255,
+        255,
+        true,
+        false
+      ],
+      "expected": [
+        3,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "unsupported_4_65535",
+      "input": [
+        4,
+        65535,
+        0,
+        255,
+        255,
+        true,
+        false
+      ],
+      "expected": [
+        3,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "unsupported_2_3",
+      "input": [
+        2,
+        3,
+        0,
+        255,
+        255,
+        true,
+        false
+      ],
+      "expected": [
+        3,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "unsupported_2_5",
+      "input": [
+        2,
+        5,
+        0,
+        255,
+        255,
+        true,
+        false
+      ],
+      "expected": [
+        3,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "unsupported_2_18",
+      "input": [
+        2,
+        18,
+        0,
+        255,
+        255,
+        true,
+        false
+      ],
+      "expected": [
+        3,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "unsupported_3_18",
+      "input": [
+        3,
+        18,
+        0,
+        255,
+        255,
+        true,
+        false
+      ],
+      "expected": [
+        3,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "unsupported_1_4",
+      "input": [
+        1,
+        4,
+        0,
+        255,
+        255,
+        true,
+        false
+      ],
+      "expected": [
+        3,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "unsupported_5_4",
+      "input": [
+        5,
+        4,
+        0,
+        255,
+        255,
+        true,
+        false
+      ],
+      "expected": [
+        3,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "unsupported_6_7",
+      "input": [
+        6,
+        7,
+        0,
+        255,
+        255,
+        true,
+        false
+      ],
+      "expected": [
+        3,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "unsupported_15_4",
+      "input": [
+        15,
+        4,
+        0,
+        255,
+        255,
+        true,
+        false
+      ],
+      "expected": [
+        3,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "unsupported_16_8",
+      "input": [
+        16,
+        8,
+        0,
+        255,
+        255,
+        true,
+        false
+      ],
+      "expected": [
+        3,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "unsupported_132_18",
+      "input": [
+        132,
+        18,
+        0,
+        255,
+        255,
+        true,
+        false
+      ],
+      "expected": [
+        3,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "unsupported_255_0",
+      "input": [
+        255,
+        0,
+        0,
+        255,
+        255,
+        true,
+        false
+      ],
+      "expected": [
+        3,
+        0,
+        false,
+        0
+      ]
+    },
+    {
+      "name": "humidity_invalid_before_stale",
+      "input": [
+        4,
+        15,
+        2,
+        0,
+        101,
+        true,
+        false
+      ],
+      "expected": [
+        2,
+        0,
+        false,
+        0
+      ]
+    }
+  ]
+}

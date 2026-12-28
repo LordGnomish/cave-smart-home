@@ -1,0 +1,28 @@
+#![targets("x86_64-linux")]
+
+use judo_status::{status_class, literal_leakage, reported_open_valid};
+
+/// One-shot normalized status only; no transport, valve operation, or physical confirmation.
+#[unconfined]
+fn main() -> u8 {
+    let mut args = std::env::args();
+    let _ = args.next();
+    let Some(a0) = args.next() else { return 2; };
+    let Ok(device_type) = a0.parse::<u8>() else { return 2; };
+    let Some(a1) = args.next() else { return 2; };
+    let Ok(status_length) = a1.parse::<u8>() else { return 2; };
+    let Some(a2) = args.next() else { return 2; };
+    let Ok(raw) = a2.parse::<u32>() else { return 2; };
+    let Some(a3) = args.next() else { return 2; };
+    let Ok(fresh) = a3.parse::<u32>() else { return 2; };
+    let Some(a4) = args.next() else { return 2; };
+    let Ok(valid) = a4.parse::<u32>() else { return 2; };
+    let Some(a5) = args.next() else { return 2; };
+    let Ok(busy) = a5.parse::<u32>() else { return 2; };
+    if args.next().is_some() || fresh > 1 || valid > 1 || busy > 1 { return 2; }
+    let sc = status_class(device_type, status_length, raw, fresh == 1, valid == 1, busy == 1);
+    let ll = literal_leakage(device_type, status_length, raw, fresh == 1, valid == 1, busy == 1);
+    let rov = reported_open_valid(device_type, status_length, raw, fresh == 1, valid == 1, busy == 1);
+    println!("{{\"status_class\":{sc},\"literal_leakage\":{ll},\"reported_open_valid\":{rov},\"mode\":\"shadow_only\"}}");
+    return 0;
+}

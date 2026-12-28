@@ -3,8 +3,8 @@
 ## Scope and authoritative current evidence
 
 This is a **read-only, structured-value reference** for synthetic Zehnder
-ComfoAirQ/Flex CO2, optional filter-maintenance and optional temperature
-observations through ComfoConnect PRO. It is not a Modbus
+ComfoAirQ/Flex CO2, optional filter-maintenance, optional temperature and
+opt-in room-humidity observations through ComfoConnect PRO. It is not a Modbus
 transport, raw-frame decoder, device profile, firmware compatibility claim,
 control interface or live telemetry connection. No household configuration,
 credentials or device was accessed.
@@ -29,13 +29,15 @@ Primary current source retrieved 2026-12-26:
    | ComfoAirQ/Flex | input registers | 0x0012 | CO2 sensor zone 1 | ppm | R | ushort | — |
    | ComfoAirQ/Flex | input registers | 0x000B | Outdoor temperature | °C*10 | R | short | — |
    | ComfoAirQ/Flex | input registers | 0x000C | Supply temperature | °C*10 | R | short | — |
+   | ComfoAirQ/Flex | input registers | 0x000D | Room humidity | % | R | byte | — |
    | ComfoAirQ/Flex | input registers | 0x001A | Filter days remaining | days | R | ushort | warning |
    | ComfoAirQ/Flex | discrete inputs | 0x0004 | Filter dirty | — | R | bool | alarm |
 
    The following page states that input registers are **16 bits, read-only**,
    discrete inputs are **1 bit, read-only**, function code 4 is
    `ReadInputRegister`, and function code 2 is `ReadDiscreteInputs`. Register
-   values are decoded according to their exact `ushort` or `short` types, and
+   values are decoded according to their documented `ushort`, `short` or
+   `byte` types, and
    the discrete value is decoded as a boolean. Temperature `°C*10` is retained
    as signed integer tenths with explicit scale `0.1°C`, never a float. No wire
    decoding is implemented by this reference.
@@ -58,6 +60,8 @@ trustworthy freshness or support for individual ComfoAir Q model numbers from
 the family-level table. Filter values do not establish sensor presence,
 measured dirt, a replacement interval or a reset/expiry policy. Temperature
 values do not establish sensor presence, airflow or heat-recovery efficiency.
+Room humidity does not establish sensor presence, room identity, condensation,
+dewpoint, comfort or ventilation demand.
 Those capabilities remain on HOLD pending separate authoritative evidence, review
 and explicit authorization.
 
@@ -81,6 +85,10 @@ The accepted object has exactly these keys:
   `supply_temperature`: each may be absent or `None`, or an object containing
   its exact metadata below and optionally `value`. Absence and `None` produce
   an explicit missing observation.
+- Optional opt-in `room_humidity`: if absent, it is omitted from both
+  decoded and projected output (legacy v1 shape is unchanged). If explicitly
+  `None` or given exact metadata without `value`, it is a missing
+  observation; otherwise it is decoded as specified below.
 
 Required CO2 field metadata is `gateway="ComfoConnect PRO"`,
 `device_family="ComfoAirQ/Flex"`, `table="input registers"`, integer
@@ -104,6 +112,11 @@ and `scale="0.1°C"`. `supply_temperature` requires the same except integer
 `address=0x000C` and `name="Supply temperature"`. Both retain
 `access="R"` and the common gateway/family. Address, type, unit or scale
 mismatches are `unsupported`, never silently remapped.
+
+`room_humidity` requires the common gateway/family/access plus
+`table="input registers"`, integer `address=0x000D`,
+`name="Room humidity"`, `type="byte"` and `unit="%"`. No scale field
+or alternate register is accepted.
 
 Freshness is the synthetic rule `as_of_s - captured_s < ttl_s`; it is not a
 Zehnder protocol and does not prove that a real observation is current.
@@ -159,6 +172,15 @@ sensor presence, airflow, heat-recovery efficiency or control decision is
 inferred. Both temperature observations use the same optional absence, quality
 and stale/null rules as the other fields.
 
+Room humidity accepts exact integers from **0 through 100**, inclusive, in
+percent, matching the existing native synthetic representation guard. This
+is not a manufacturer-defined physical sensor range or sentinel policy.
+Zero and 100 remain valid representable fixture values; integers outside
+this interval are `invalid`; floats, booleans, strings, null values and
+containers are `unsupported`. A valid expired value is `stale`, with
+`value: null`; no unavailable value becomes zero. It is not a room identity
+claim, a measured dewpoint or a ventilation decision.
+
 ## Bounded admission and read-only MCP projection
 
 `load_zehnder_snapshot` reuses the config loader's bounded JSON admission with
@@ -173,15 +195,18 @@ The optional `--zehnder-snapshot` stdio flag adds only the no-argument,
 read-only `zehnder_observations` tool. Without the flag it is unavailable. The
 projection contains schema/source/revisions, synthetic timestamps, the CO2
 observation, filter observations, and the `outdoor_temperature` and
-`supply_temperature` observations. Each has fixed
+`supply_temperature` observations. When the input explicitly contains
+`room_humidity`, the projection also contains that observation; otherwise
+it preserves the exact legacy v1 shape. Each has fixed
 gateway/family/table/address/name/access/type/unit plus `quality` and `value`;
 filter observations retain their documented `note`, and temperature
 observations retain explicit `scale`. Quality
 is `fresh` for a fresh available value, `stale` for expired input,
 `unavailable` for missing/invalid input, and `unsupported` for unsupported
 metadata or representations. Every non-fresh quality has `value: null` and
-fixed supported metadata rather than raw input. Optional field absence is
-therefore explicit and never becomes zero or false.
+fixed supported metadata rather than raw input. Legacy optional field absence is
+therefore explicit and never becomes zero or false. The opt-in humidity field
+alone is omitted when absent; explicit null remains unavailable.
 
 Malformed envelopes reject startup. No air-quality, occupancy, health,
 ventilation-demand, filter expiry, dirt measurement, airflow, heat-recovery

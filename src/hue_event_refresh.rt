@@ -1,0 +1,557 @@
+// hue_event_refresh.rt - public synthetic fixture.
+//
+// Strict, bounded classification of an already-decoded Hue V2 SSE `data`
+// array. Pure function: no network, no process, no time, no files, no
+// floats, no arbitrary code. Event payloads are never applied as state,
+// authorization, or ACK, and no provider event-ID continuity is inferred.
+// A valid matching light update yields only an authenticated-GET refresh
+// decision for the exact synthetic target UUID below.
+
+#[derive(Drop)]
+pub enum Value {
+    Null,
+    Boolean(bool),
+    Number(Vec<u8>), // opaque literal bytes; never parsed, never a float
+    Text(Vec<u8>),
+    Array(Vec<Value>),
+    Object(Vec<(Vec<u8>, Value)>),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Decision {
+    Ignore,
+    RefreshTarget, // authenticated GET of the target light only
+    RequireFullResnapshot,
+    Reject,
+}
+
+// ---- hard bounds; any overflow rejects the input ----
+pub const MAX_EVENTS: usize = 32;
+pub const MAX_DATA_ITEMS: usize = 32;
+pub const MAX_KEYS_PER_OBJECT: usize = 16;
+pub const MAX_KEY_LEN: usize = 64;
+pub const MAX_TEXT_LEN: usize = 128;
+pub const MAX_ID_LEN: usize = 64;
+
+/// Exact synthetic target light UUID (fictional fixture, not a real
+/// host or device identifier).
+pub const TARGET_LIGHT_ID: &[u8] = b"00112233-4455-6677-8899-aabbccddeeff";
+
+/// Known Hue V2 resource types for this fixture. Anything else is unknown.
+pub const KNOWN_RESOURCE_TYPES: &[&[u8]] = &[
+    b"light",
+    b"device",
+    b"bridge",
+    b"bridge_home",
+    b"room",
+    b"zone",
+    b"scene",
+    b"grouped_light",
+    b"smart_scene",
+    b"entertainment",
+    b"entertainment_configuration",
+    b"geofence",
+    b"behavior_instance",
+    b"behavior_script",
+];
+
+fn severity(d: Decision) -> u8 {
+    match d {
+        Decision::Ignore => 0,
+        Decision::RefreshTarget => 1,
+        Decision::RequireFullResnapshot => 2,
+        Decision::Reject => 3,
+    }
+}
+
+/// Conservative combination: the most severe decision wins, so a batch
+/// containing both a matching update and anything requiring resnapshot or
+/// rejection never degrades to a plain refresh.
+fn worse(a: Decision, b: Decision) -> Decision {
+    if severity(b) > severity(a) {
+        b
+    } else {
+        a
+    }
+}
+
+/// Validates an object's key multiset: bounded count, bounded key length,
+/// no duplicate keys.
+fn check_object(obj: &[(Vec<u8>, Value)]) -> Result<(), ()> {
+    if obj.len() > MAX_KEYS_PER_OBJECT {
+        return Err(());
+    }
+    for (i, (k, _)) in obj.iter().enumerate() {
+        if k.len() > MAX_KEY_LEN {
+            return Err(());
+        }
+        let Some(next)=i.checked_add(1) else { return Err(()); };
+        if obj.iter().skip(next).any(|(k2, _)| k2 == k) {
+            return Err(()); // duplicate key
+        }
+    }
+    Ok(())
+}
+
+fn get<'a>(obj: &'a [(Vec<u8>, Value)], key: &[u8]) -> Option<&'a Value> {
+    obj.iter()
+        .find(|(k, _)| k.as_slice() == key)
+        .map(|(_, v)| v)
+}
+
+fn is_known_resource(t: &[u8]) -> bool {
+    KNOWN_RESOURCE_TYPES.iter().any(|k| *k == t)
+}
+
+/// Classifies one bounded SSE `data` array of event objects.
+fn uuid_valid(id:&[u8])->bool {
+    if id.len()!=36 { return false; }
+    let mut i=0usize;
+    while i<36 { let b=id[i]; if i==8||i==13||i==18||i==23 {if b!=b'-' {return false;}} else if !((b>=b'0'&&b<=b'9')||(b>=b'a'&&b<=b'f')){return false;} i+=1; }
+    true
+}
+pub fn hue_event_refresh_for(input: &Value, target:&[u8]) -> Decision {
+    if !uuid_valid(target) {return Decision::Reject;}
+    let events = match input {
+        Value::Array(a) => a,
+        _ => return Decision::Reject, // top level must be the data array
+    };
+    if events.len() > MAX_EVENTS {
+        return Decision::Reject;
+    }
+
+    let mut acc = Decision::Ignore;
+    for ev in events.iter() {
+        acc = worse(acc, classify_event(ev,target));
+        if acc == Decision::Reject {
+            return acc; // terminal severity
+        }
+    }
+    acc
+}
+
+fn classify_event(ev: &Value,target:&[u8]) -> Decision {
+    let obj = match ev {
+        Value::Object(o) => o,
+        _ => return Decision::Reject, // malformed event
+    };
+    if check_object(obj).is_err() {
+        return Decision::Reject; // duplicate or over-long key
+    }
+
+    let ty: &[u8] = match get(obj, b"type") {
+        None => return Decision::RequireFullResnapshot, // missing type
+        Some(Value::Text(t)) => {
+            if t.len() > MAX_TEXT_LEN {
+                return Decision::Reject;
+            }
+            &t[..]
+        }
+        Some(_) => return Decision::Reject, // type not text
+    };
+
+    match ty {
+        // Never applied as state/authorization/ACK; conservatively resnapshot.
+        b"add" | b"delete" | b"error" => Decision::RequireFullResnapshot,
+        b"update" => classify_update(obj,target),
+        _ => Decision::RequireFullResnapshot, // unknown event type
+    }
+}
+
+fn classify_update(obj: &[(Vec<u8>, Value)],target:&[u8]) -> Decision {
+    let data = match get(obj, b"data") {
+        None => return Decision::RequireFullResnapshot, // missing data
+        Some(Value::Array(a)) => a,
+        Some(_) => return Decision::Reject, // data not an array
+    };
+    if data.len() > MAX_DATA_ITEMS {
+        return Decision::Reject;
+    }
+
+    let mut acc = Decision::Ignore;
+    for item in data.iter() {
+        acc = worse(acc, classify_item(item,target));
+    }
+    acc
+}
+
+fn classify_item(item: &Value,target:&[u8]) -> Decision {
+    let obj = match item {
+        Value::Object(o) => o,
+        _ => return Decision::Reject,
+    };
+    if check_object(obj).is_err() {
+        return Decision::Reject;
+    }
+
+    let rty: &[u8] = match get(obj, b"type") {
+        None => return Decision::RequireFullResnapshot, // missing resource type
+        Some(Value::Text(t)) => {
+            if t.len() > MAX_TEXT_LEN {
+                return Decision::Reject;
+            }
+            &t[..]
+        }
+        Some(_) => return Decision::Reject,
+    };
+    if !is_known_resource(rty) {
+        return Decision::RequireFullResnapshot; // unknown resource type
+    }
+
+    let id: &[u8] = match get(obj, b"id") {
+        None => return Decision::RequireFullResnapshot, // missing id
+        Some(Value::Text(t)) => {
+            if t.is_empty() || t.len() > MAX_ID_LEN {
+                return Decision::Reject;
+            }
+            &t[..]
+        }
+        Some(_) => return Decision::Reject, // id not text
+    };
+
+    match rty {
+        b"light" => {
+            if !uuid_valid(id) { return Decision::Reject; }
+            if id == target {
+                // Valid matching light update: authenticated GET only.
+                // The patch itself is never applied as state, authorization,
+                // or ACK, and no provider event-ID continuity is inferred.
+                Decision::RefreshTarget
+            } else {
+                Decision::Ignore // irrelevant known light update
+            }
+        }
+        // Known but non-light resource: cannot prove irrelevance to target.
+        _ => Decision::RequireFullResnapshot,
+    }
+}
+
+#[cfg(test)]
+fn hue_event_refresh(input:&Value)->Decision {hue_event_refresh_for(input,TARGET_LIGHT_ID)}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const TARGET: &str = "00112233-4455-6677-8899-aabbccddeeff";
+    const OTHER: &str = "99887766-5544-3322-1100-ffeeddccbbaa";
+
+    fn text(s: &str) -> Value {
+        Value::Text(s.as_bytes().to_vec())
+    }
+
+    fn num(b: &[u8]) -> Value {
+        Value::Number(b.to_vec())
+    }
+
+    fn obj(pairs: Vec<(&str, Value)>) -> Value {
+        Value::Object(
+            pairs
+                .into_iter()
+                .map(|(k, v)| (k.as_bytes().to_vec(), v))
+                .collect(),
+        )
+    }
+
+    fn arr(items: Vec<Value>) -> Value {
+        Value::Array(items)
+    }
+
+    fn event(ty: &str, data: Value) -> Value {
+        obj(vec![("type", text(ty)), ("data", data)])
+    }
+
+    fn item(rty: &str, id: &str) -> Value {
+        obj(vec![("type", text(rty)), ("id", text(id))])
+    }
+
+    fn update_batch(items: Vec<Value>) -> Value {
+        arr(vec![event("update", arr(items))])
+    }
+
+    fn light_update(id: &str) -> Value {
+        update_batch(vec![item("light", id)])
+    }
+
+    #[test]
+    fn empty_data_array_ignores() {
+        assert_eq!(hue_event_refresh(&arr(vec![])), Decision::Ignore);
+    }
+
+    #[test]
+    fn null_input_rejects() {
+        assert_eq!(hue_event_refresh(&Value::Null), Decision::Reject);
+    }
+
+    #[test]
+    fn boolean_input_rejects() {
+        assert_eq!(hue_event_refresh(&Value::Boolean(true)), Decision::Reject);
+    }
+
+    #[test]
+    fn object_input_rejects() {
+        assert_eq!(hue_event_refresh(&obj(vec![])), Decision::Reject);
+    }
+
+    #[test]
+    fn text_input_rejects() {
+        assert_eq!(hue_event_refresh(&text("update")), Decision::Reject);
+    }
+
+    #[test]
+    fn number_input_rejects() {
+        // Numbers are opaque bytes; never parsed, never floats.
+        assert_eq!(hue_event_refresh(&num(b"1.5")), Decision::Reject);
+    }
+
+    #[test]
+    fn too_many_events_rejects() {
+        let events: Vec<Value> = (0..MAX_EVENTS + 1)
+            .map(|_| event("update", arr(vec![])))
+            .collect();
+        assert_eq!(hue_event_refresh(&arr(events)), Decision::Reject);
+    }
+
+    #[test]
+    fn event_not_object_rejects() {
+        assert_eq!(
+            hue_event_refresh(&arr(vec![text("update")])),
+            Decision::Reject
+        );
+    }
+
+    #[test]
+    fn duplicate_event_key_rejects() {
+        let ev = obj(vec![
+            ("type", text("update")),
+            ("type", text("update")),
+            ("data", arr(vec![])),
+        ]);
+        assert_eq!(hue_event_refresh(&arr(vec![ev])), Decision::Reject);
+    }
+
+    #[test]
+    fn missing_event_type_requires_resnapshot() {
+        let ev = obj(vec![("data", arr(vec![]))]);
+        assert_eq!(
+            hue_event_refresh(&arr(vec![ev])),
+            Decision::RequireFullResnapshot
+        );
+    }
+
+    #[test]
+    fn event_type_not_text_rejects() {
+        let ev = obj(vec![("type", num(b"1")), ("data", arr(vec![]))]);
+        assert_eq!(hue_event_refresh(&arr(vec![ev])), Decision::Reject);
+    }
+
+    #[test]
+    fn unknown_event_type_requires_resnapshot() {
+        let ev = event("merge", arr(vec![]));
+        assert_eq!(
+            hue_event_refresh(&arr(vec![ev])),
+            Decision::RequireFullResnapshot
+        );
+    }
+
+    #[test]
+    fn add_event_requires_resnapshot() {
+        let ev = event("add", arr(vec![item("light", TARGET)]));
+        assert_eq!(
+            hue_event_refresh(&arr(vec![ev])),
+            Decision::RequireFullResnapshot
+        );
+    }
+
+    #[test]
+    fn delete_event_requires_resnapshot() {
+        let ev = event("delete", arr(vec![item("light", TARGET)]));
+        assert_eq!(
+            hue_event_refresh(&arr(vec![ev])),
+            Decision::RequireFullResnapshot
+        );
+    }
+
+    #[test]
+    fn error_event_requires_resnapshot() {
+        let ev = event("error", arr(vec![item("light", TARGET)]));
+        assert_eq!(
+            hue_event_refresh(&arr(vec![ev])),
+            Decision::RequireFullResnapshot
+        );
+    }
+
+    #[test]
+    fn update_missing_data_requires_resnapshot() {
+        let ev = obj(vec![("type", text("update"))]);
+        assert_eq!(
+            hue_event_refresh(&arr(vec![ev])),
+            Decision::RequireFullResnapshot
+        );
+    }
+
+    #[test]
+    fn update_data_not_array_rejects() {
+        let ev = event("update", text("not-an-array"));
+        assert_eq!(hue_event_refresh(&arr(vec![ev])), Decision::Reject);
+    }
+
+    #[test]
+    fn update_too_many_items_rejects() {
+        let items: Vec<Value> = (0..MAX_DATA_ITEMS + 1)
+            .map(|_| item("light", OTHER))
+            .collect();
+        assert_eq!(hue_event_refresh(&update_batch(items)), Decision::Reject);
+    }
+
+    #[test]
+    fn update_empty_data_ignores() {
+        assert_eq!(hue_event_refresh(&update_batch(vec![])), Decision::Ignore);
+    }
+
+    #[test]
+    fn item_not_object_rejects() {
+        assert_eq!(
+            hue_event_refresh(&update_batch(vec![text("light")])),
+            Decision::Reject
+        );
+    }
+
+    #[test]
+    fn duplicate_item_key_rejects() {
+        let it = obj(vec![
+            ("type", text("light")),
+            ("id", text(TARGET)),
+            ("id", text(TARGET)),
+        ]);
+        assert_eq!(hue_event_refresh(&update_batch(vec![it])), Decision::Reject);
+    }
+
+    #[test]
+    fn item_missing_type_requires_resnapshot() {
+        let it = obj(vec![("id", text(TARGET))]);
+        assert_eq!(
+            hue_event_refresh(&update_batch(vec![it])),
+            Decision::RequireFullResnapshot
+        );
+    }
+
+    #[test]
+    fn item_type_not_text_rejects() {
+        let it = obj(vec![("type", num(b"7")), ("id", text(TARGET))]);
+        assert_eq!(hue_event_refresh(&update_batch(vec![it])), Decision::Reject);
+    }
+
+    #[test]
+    fn item_unknown_resource_type_requires_resnapshot() {
+        let it = item("wall_switch", TARGET);
+        assert_eq!(
+            hue_event_refresh(&update_batch(vec![it])),
+            Decision::RequireFullResnapshot
+        );
+    }
+
+    #[test]
+    fn item_missing_id_requires_resnapshot() {
+        let it = obj(vec![("type", text("light"))]);
+        assert_eq!(
+            hue_event_refresh(&update_batch(vec![it])),
+            Decision::RequireFullResnapshot
+        );
+    }
+
+    #[test]
+    fn item_id_not_text_rejects() {
+        let it = obj(vec![("type", text("light")), ("id", num(b"42"))]);
+        assert_eq!(hue_event_refresh(&update_batch(vec![it])), Decision::Reject);
+    }
+
+    #[test]
+    fn item_empty_id_rejects() {
+        let it = item("light", "");
+        assert_eq!(hue_event_refresh(&update_batch(vec![it])), Decision::Reject);
+    }
+
+    #[test]
+    fn known_non_light_update_requires_resnapshot() {
+        let it = item("device", OTHER);
+        assert_eq!(
+            hue_event_refresh(&update_batch(vec![it])),
+            Decision::RequireFullResnapshot
+        );
+    }
+
+    #[test]
+    fn matching_light_update_refreshes_target_only() {
+        assert_eq!(
+            hue_event_refresh(&light_update(TARGET)),
+            Decision::RefreshTarget
+        );
+    }
+
+    #[test]
+    fn irrelevant_known_light_update_ignores() {
+        assert_eq!(hue_event_refresh(&light_update(OTHER)), Decision::Ignore);
+    }
+
+    #[test]
+    fn patch_content_never_applied_as_state() {
+        // Extra patch keys are ignored; the decision depends only on
+        // type/id, never on patch payload (no state/authorization/ACK).
+        let it = obj(vec![
+            ("type", text("light")),
+            ("id", text(TARGET)),
+            ("on", obj(vec![("on", Value::Boolean(true))])),
+        ]);
+        assert_eq!(
+            hue_event_refresh(&update_batch(vec![it])),
+            Decision::RefreshTarget
+        );
+    }
+
+    #[test]
+    fn matching_plus_irrelevant_light_still_refreshes() {
+        let batch = update_batch(vec![item("light", TARGET), item("light", OTHER)]);
+        assert_eq!(hue_event_refresh(&batch), Decision::RefreshTarget);
+    }
+
+    #[test]
+    fn matching_plus_add_requires_resnapshot() {
+        let batch = arr(vec![
+            event("update", arr(vec![item("light", TARGET)])),
+            event("add", arr(vec![item("light", OTHER)])),
+        ]);
+        assert_eq!(
+            hue_event_refresh(&batch),
+            Decision::RequireFullResnapshot
+        );
+    }
+
+    #[test]
+    fn reject_dominates_matching_update() {
+        let batch = arr(vec![
+            event("update", arr(vec![item("light", TARGET)])),
+            text("malformed"),
+        ]);
+        assert_eq!(hue_event_refresh(&batch), Decision::Reject);
+    }
+
+    #[test]
+    fn malformed_unrelated_id_rejects(){assert_eq!(hue_event_refresh(&light_update("bad-id")),Decision::Reject);}
+    #[test]
+    fn invalid_configured_target_rejects(){assert_eq!(hue_event_refresh_for(&light_update(TARGET),b"bad"),Decision::Reject);}
+    #[test]
+    fn exact_configured_target_is_used(){assert_eq!(hue_event_refresh_for(&light_update(OTHER),OTHER.as_bytes()),Decision::RefreshTarget);}
+    #[test]
+    fn unknown_extra_event_keys_ignored() {
+        let ev = obj(vec![
+            ("type", text("update")),
+            ("data", arr(vec![item("light", TARGET)])),
+            ("creator", text("fixture")),
+        ]);
+        assert_eq!(
+            hue_event_refresh(&arr(vec![ev])),
+            Decision::RefreshTarget
+        );
+    }
+}

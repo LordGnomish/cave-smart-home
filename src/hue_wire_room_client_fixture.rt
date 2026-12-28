@@ -1,0 +1,33 @@
+#![targets("x86_64-linux")]
+use hue_observation::{hue_power_class};
+unsafe extern "C" {
+    safe fn cave_hue_wire_fixture(which:u8,out:&mut [u16;6])->u8;
+}
+/// Synthetic parser -> native gate -> room contract only; identity is never real.
+#[unconfined]
+fn main()->u8 {
+    let mut args=std::env::args(); let _=args.next();
+    let Some(raw)=args.next() else { return 2; };
+    let Ok(which)=raw.parse::<u32>() else { return 2; };
+    let Some(trust)=args.next() else { return 2; };
+    let Ok(identity)=trust.parse::<u32>() else { return 2; };
+    if which>7 || identity>1 || args.next().is_some() { return 2; }
+    let mut fields=[0u16;6];
+    let rc=cave_hue_wire_fixture(which as u8,&mut fields);
+    let valid=rc==1 && fields[0]<=1 && fields[1]<=1 && fields[2]<=1 && fields[3]<=1 && fields[4]<=1 && fields[5]<=10000;
+    let connected=valid&&fields[0]==1;
+    let on_present=valid&&fields[1]==1;
+    let on=valid&&fields[2]==1;
+    let power=hue_power_class(valid,connected,valid,valid&&identity==1,on_present,on);
+    if power == 2 {
+        println!("{{\"api_version\":\"cave-client-contract-v1\",\"snapshot_id\":\"room-projection-7\",\"site_id\":\"site-1\",\"mode\":\"room\",\"room_id\":\"room-1\",\"observed_at\":\"2026-01-01T00:05:00Z\",\"captured_at\":\"2026-01-01T00:05:02Z\",\"ttl_seconds\":600,\"source\":\"live\",\"cache_state\":\"fresh\",\"read_only\":true,\"write_policy\":\"deny_all\",\"authorization\":{{\"server_asserted\":true}},\"capabilities\":[{{\"id\":\"cap-light\",\"capability\":\"light\",\"availability\":\"measured\",\"value_type\":\"boolean\",\"unit\":\"1\",\"reason\":null,\"value\":true}}]}}");
+        return 0;
+    }
+    if power == 1 {
+        println!("{{\"api_version\":\"cave-client-contract-v1\",\"snapshot_id\":\"room-projection-8\",\"site_id\":\"site-1\",\"mode\":\"room\",\"room_id\":\"room-1\",\"observed_at\":\"2026-01-01T00:05:00Z\",\"captured_at\":\"2026-01-01T00:05:02Z\",\"ttl_seconds\":600,\"source\":\"live\",\"cache_state\":\"fresh\",\"read_only\":true,\"write_policy\":\"deny_all\",\"authorization\":{{\"server_asserted\":true}},\"capabilities\":[{{\"id\":\"cap-light\",\"capability\":\"light\",\"availability\":\"measured\",\"value_type\":\"boolean\",\"unit\":\"1\",\"reason\":null,\"value\":false}}]}}");
+        return 0;
+    }
+    if power != 0 { return 3; }
+    println!("{{\"api_version\":\"cave-client-contract-v1\",\"snapshot_id\":\"room-projection-9\",\"site_id\":\"site-1\",\"mode\":\"room\",\"room_id\":\"room-1\",\"observed_at\":\"2026-01-01T00:05:00Z\",\"captured_at\":\"2026-01-01T00:05:02Z\",\"ttl_seconds\":600,\"source\":\"live\",\"cache_state\":\"fresh\",\"read_only\":true,\"write_policy\":\"deny_all\",\"authorization\":{{\"server_asserted\":true}},\"capabilities\":[{{\"id\":\"cap-light\",\"capability\":\"light\",\"availability\":\"missing\",\"value_type\":\"boolean\",\"unit\":\"1\",\"reason\":\"not reported\"}}]}}");
+    return 0;
+}

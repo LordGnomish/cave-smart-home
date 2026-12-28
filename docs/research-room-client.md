@@ -1,0 +1,3 @@
+# Native room-client fixture envelope
+
+This fixed synthetic one-shot CLI projects typed fictional temperature observations into the same proposed Cave client API shape used by web and iOS. It does not serve a network connection, authenticate or control devices. Seven exact JSON output cases (measured 21°C, measured zero, estimated 21°C, missing, unsupported, contradictory, expired/no prior) and seven malformed/invalid CLI cases. Expired maps to value-free missing with reason expired; original observed/captured timestamps preserved. No stale value is invented. Value comes from the actual typed native projection result; fixtures intentionally use whole-degree test values. Client and transport integration are still separate. No real household data or device communication.

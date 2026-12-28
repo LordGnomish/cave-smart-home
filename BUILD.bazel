@@ -1,0 +1,399 @@
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rattle//bazel:rules.bzl", "rattle_binary", "rattle_library", "rattle_test")
+
+rattle_library(
+    name = "reconciliation_policy",
+    root = "src/reconciler.rt",
+    srcs = ["src/reconciler.rt"],
+    deps = ["@rattle//library/std"],
+)
+
+rattle_test(
+    name = "reconciliation_policy_test",
+    size = "small",
+    crate = ":reconciliation_policy",
+)
+
+# Standalone read-only reconciliation proposal executable; no device transport.
+rattle_binary(
+    name = "home_shadow",
+    root = "src/shadow_main.rt",
+    srcs = ["src/shadow_main.rt"],
+    deps = [":reconciliation_policy", "@rattle//library/std"],
+)
+
+rattle_library(
+    name = "judo_status",
+    root = "src/judo_status.rt",
+    srcs = ["src/judo_status.rt"],
+    deps = ["@rattle//library/std"],
+)
+
+rattle_test(
+    name = "judo_status_test",
+    size = "small",
+    crate = ":judo_status",
+)
+
+rattle_library(
+    name = "hue_observation",
+    root = "src/hue_observation.rt",
+    srcs = ["src/hue_observation.rt"],
+    deps = ["@rattle//library/std"],
+)
+
+rattle_test(
+    name = "hue_observation_test",
+    size = "small",
+    crate = ":hue_observation",
+)
+
+rattle_binary(
+    name = "hue_shadow",
+    root = "src/hue_main.rt",
+    srcs = ["src/hue_main.rt"],
+    deps = [":hue_observation", "@rattle//library/std"],
+)
+
+rattle_binary(
+    name = "judo_shadow",
+    root = "src/judo_main.rt",
+    srcs = ["src/judo_main.rt"],
+    deps = [":judo_status", "@rattle//library/std"],
+)
+
+rattle_library(
+    name = "zehnder_quality",
+    root = "src/zehnder_quality.rt",
+    srcs = ["src/zehnder_quality.rt"],
+    deps = ["@rattle//library/std"],
+)
+
+rattle_test(
+    name = "zehnder_quality_test",
+    size = "small",
+    crate = ":zehnder_quality",
+)
+
+rattle_binary(
+    name = "zehnder_shadow",
+    root = "src/zehnder_main.rt",
+    srcs = ["src/zehnder_main.rt"],
+    deps = [":zehnder_quality", "@rattle//library/std"],
+)
+
+rattle_library(
+    name = "zehnder_wire",
+    root = "src/zehnder_wire.rt",
+    srcs = ["src/zehnder_wire.rt"],
+    deps = ["@rattle//library/std"],
+)
+
+rattle_test(
+    name = "zehnder_wire_test",
+    size = "small",
+    crate = ":zehnder_wire",
+)
+
+rattle_binary(
+    name = "zehnder_wire_shadow",
+    root = "src/zehnder_wire_main.rt",
+    srcs = ["src/zehnder_wire_main.rt"],
+    deps = [":zehnder_wire", "@rattle//library/std"],
+)
+
+rattle_library(
+    name = "zehnder_envelope",
+    root = "src/zehnder_envelope.rt",
+    srcs = ["src/zehnder_envelope.rt"],
+    deps = [":zehnder_wire", "@rattle//library/std"],
+)
+rattle_test(
+    name = "zehnder_envelope_test",
+    size = "small",
+    crate = ":zehnder_envelope",
+)
+
+rattle_binary(
+    name = "zehnder_loopback",
+    root = "src/zehnder_loopback.rt",
+    srcs = ["src/zehnder_loopback.rt"],
+    deps = [":zehnder_envelope", "@rattle//library/std"],
+)
+
+rattle_library(
+    name = "snapshot_gate",
+    root = "src/snapshot_gate.rt",
+    srcs = ["src/snapshot_gate.rt"],
+    deps = ["@rattle//library/std"],
+)
+rattle_test(
+    name = "snapshot_gate_test",
+    size = "small",
+    crate = ":snapshot_gate",
+)
+
+rattle_library(
+    name = "snapshot_receipt",
+    root = "src/snapshot_receipt.rt",
+    srcs = ["src/snapshot_receipt.rt"],
+    deps = ["@rattle//library/std"],
+)
+rattle_test(
+    name = "snapshot_receipt_test",
+    size = "small",
+    crate = ":snapshot_receipt",
+)
+
+rattle_library(
+    name = "lighting_intent",
+    root = "src/lighting_intent.rt",
+    srcs = ["src/lighting_intent.rt"],
+    deps = ["@rattle//library/std"],
+)
+rattle_test(
+    name = "lighting_intent_test",
+    size = "small",
+    crate = ":lighting_intent",
+)
+
+rattle_library(
+    name = "ventilation_intent",
+    root = "src/ventilation_intent.rt",
+    srcs = ["src/ventilation_intent.rt"],
+    deps = ["@rattle//library/std"],
+)
+rattle_test(
+    name = "ventilation_intent_test",
+    size = "small",
+    crate = ":ventilation_intent",
+)
+
+rattle_library(
+    name = "config_admission",
+    root = "src/config_admission.rt",
+    srcs = ["src/config_admission.rt"],
+    deps = ["@rattle//library/std"],
+)
+
+rattle_test(
+    name = "config_admission_test",
+    size = "small",
+    crate = ":config_admission",
+)
+
+# Inert typed-plan composition; no hardware transport or write authority.
+rattle_library(
+    name = "hue_write_admission",
+    root = "src/hue_write_admission.rt",
+    srcs = ["src/hue_write_admission.rt"],
+    deps = ["@rattle//library/std"],
+)
+
+rattle_library(
+    name = "hue_gradient_admission",
+    root = "src/hue_gradient_admission.rt",
+    srcs = ["src/hue_gradient_admission.rt"],
+    deps = ["@rattle//library/std"],
+)
+rattle_test(
+    name = "hue_gradient_admission_test",
+    size = "small",
+    crate = ":hue_gradient_admission",
+)
+
+rattle_library(
+    name = "hue_gradient_readback",
+    root = "src/hue_gradient_readback.rt",
+    srcs = ["src/hue_gradient_readback.rt"],
+    deps = ["@rattle//library/std"],
+)
+rattle_test(
+    name = "hue_gradient_readback_test",
+    size = "small",
+    crate = ":hue_gradient_readback",
+)
+
+rattle_library(
+    name = "runtime_binding",
+    root = "src/runtime_binding.rt",
+    srcs = ["src/runtime_binding.rt"],
+    deps = [":config_admission", ":snapshot_receipt", ":lighting_intent", ":ventilation_intent", ":hue_observation", ":zehnder_envelope", ":hue_write_admission", ":hue_gradient_admission", "@rattle//library/std"],
+)
+rattle_test(
+    name = "runtime_binding_test",
+    size = "small",
+    crate = ":runtime_binding",
+)
+
+# Separate conditional foreign-function research executable; never part of production.
+cc_library(
+    name = "config_digest_boundary",
+    srcs = ["research/config_digest/digest_boundary.c"],
+    hdrs = ["research/config_digest/digest_boundary.h"],
+    linkopts = ["-lcrypto"],
+    tags = ["manual"],
+)
+rattle_binary(
+    name = "config_digest_native",
+    root = "src/config_digest_native.rt",
+    srcs = ["src/config_digest_native.rt"],
+    cc_deps = [":config_digest_boundary"],
+    axioms = ["config_digest_native::cave_cfg_digest_match"],
+    fallback = False,
+    tags = ["manual"],
+    deps = [":config_admission", "@rattle//library/std"],
+)
+
+rattle_binary(
+    name = "config_digest_cli",
+    root = "src/config_digest_cli.rt",
+    srcs = ["src/config_digest_cli.rt"],
+    cc_deps = [":config_digest_boundary"],
+    axioms = ["config_digest_cli::cave_cfg_digest_match"],
+    fallback = False,
+    tags = ["manual"],
+    deps = [":config_admission", "@rattle//library/std"],
+)
+
+# Conditional transport experiment, headers supplied by the research builder from verified system package.
+cc_library(
+    name = "config_mcp_transport",
+    srcs = ["research/config_mcp/transport.c"],
+    hdrs = glob(["research/config_mcp/jansson-headers/*.h"], allow_empty = True),
+    includes = ["research/config_mcp/jansson-headers"],
+    linkopts = ["-l:libjansson.so.4"],
+    tags = ["manual"],
+)
+rattle_binary(
+    name = "config_mcp_native",
+    root = "src/config_mcp_native.rt",
+    srcs = ["src/config_mcp_native.rt"],
+    cc_deps = [":config_digest_boundary", ":config_mcp_transport"],
+    axioms = ["config_mcp_native::cave_cfg_digest_match", "config_mcp_native::cave_mcp_next", "config_mcp_native::cave_mcp_reply", "config_mcp_native::cave_mcp_shadow_reply"],
+    fallback = False,
+    tags = ["manual"],
+    deps = [":config_admission", ":runtime_binding", "@rattle//library/std"],
+)
+
+rattle_library(
+    name = "environment_observation",
+    root = "src/environment_observation.rt",
+    srcs = ["src/environment_observation.rt"],
+    deps = ["@rattle//library/std"],
+)
+rattle_test(
+    name = "environment_observation_test",
+    size = "small",
+    crate = ":environment_observation",
+)
+
+rattle_library(name="room_projection",root="src/room_projection.rt",srcs=["src/room_projection.rt"],deps=["@rattle//library/std"])
+rattle_test(name="room_projection_test",size="small",crate=":room_projection")
+
+rattle_binary(name="room_client_fixture",root="src/room_client_main.rt",srcs=["src/room_client_main.rt"],deps=[":room_projection",":hue_observation","@rattle//library/std"])
+
+# Conditional fixture-only foreign ABI. Headers supplied by verified isolated builder.
+cc_library(
+    name = "hue_wire_boundary",
+    srcs = ["research/hue_direct/hue_wire.c", "research/hue_direct/hue_wire_fixture.c"],
+    hdrs = ["research/hue_direct/hue_wire.h"] + glob(["research/hue_direct/jansson-headers/*.h"], allow_empty = True),
+    includes = ["research/hue_direct/jansson-headers"],
+    linkopts = ["-l:libjansson.so.4", "-lm"],
+    tags = ["manual"],
+)
+rattle_binary(
+    name = "hue_wire_fixture",
+    root = "src/hue_wire_fixture.rt",
+    srcs = ["src/hue_wire_fixture.rt"],
+    cc_deps = [":hue_wire_boundary"],
+    axioms = ["hue_wire_fixture::cave_hue_wire_fixture"],
+    fallback = False,
+    tags = ["manual"],
+    deps = [":hue_observation", "@rattle//library/std"],
+)
+
+# Separate synthetic wire-to-client fixture; normal room fixture remains pure.
+rattle_binary(
+    name = "hue_wire_room_client_fixture",
+    root = "src/hue_wire_room_client_fixture.rt",
+    srcs = ["src/hue_wire_room_client_fixture.rt"],
+    cc_deps = [":hue_wire_boundary"],
+    axioms = ["hue_wire_room_client_fixture::cave_hue_wire_fixture"],
+    fallback = False,
+    tags = ["manual"],
+    deps = [":hue_observation", "@rattle//library/std"],
+)
+
+# Isolated research build only. Distribution headers are materialized by the
+# authorized builder; no home-server public runner or package install.
+cc_library(
+    name = "hue_runtime_read_boundary",
+    srcs = ["research/hue_direct/hue_binding.c", "research/hue_direct/hue_acquire.c", "research/hue_direct/hue_app_key.c", "research/hue_direct/hue_direct.c", "research/hue_direct/hue_wire.c", "research/hue_direct/hue_runtime_read.c"],
+    hdrs = glob(["research/hue_direct/*.h","research/hue_direct/runtime-headers/**/*.h"], allow_empty = True),
+    includes = ["research/hue_direct/runtime-headers","research/hue_direct/runtime-headers/x86_64-linux-gnu"],
+    linkopts = ["-l:libcurl.so.4","-lssl","-lcrypto","-l:libjansson.so.4","-lm"],
+    tags = ["manual"],
+)
+rattle_binary(
+    name = "hue_runtime_reader",
+    root = "src/hue_runtime_main.rt",
+    srcs = ["src/hue_runtime_main.rt"],
+    cc_deps = [":hue_runtime_read_boundary"],
+    axioms = ["hue_runtime_reader::cave_hue_runtime_read_packed"],
+    fallback = False,
+    tags = ["manual"],
+    deps = [":hue_observation", "@rattle//library/std"],
+)
+cc_library(
+    name = "hue_runtime_native_fixture_boundary",
+    srcs = ["research/hue_direct/hue_binding.c","research/hue_direct/hue_app_key.c","research/hue_direct/hue_wire.c","research/hue_direct/hue_native_fixture_link.c"],
+    hdrs = glob(["research/hue_direct/*.h","research/hue_direct/runtime-headers/**/*.h"], allow_empty = True) + ["research/hue_direct/hue_direct.c","research/hue_direct/hue_acquire.c","research/hue_direct/hue_runtime_read.c"],
+    includes = ["research/hue_direct/runtime-headers","research/hue_direct/runtime-headers/x86_64-linux-gnu"],
+    linkopts = ["-l:libcurl.so.4","-lssl","-lcrypto","-l:libjansson.so.4","-lm"],
+    tags = ["manual"],
+)
+rattle_binary(
+    name = "hue_runtime_reader_fixture",
+    root = "src/hue_runtime_main.rt",
+    srcs = ["src/hue_runtime_main.rt"],
+    cc_deps = [":hue_runtime_native_fixture_boundary"],
+    axioms = ["hue_runtime_reader_fixture::cave_hue_runtime_read_packed"],
+    fallback = False,
+    tags = ["manual"],
+    deps = [":hue_observation", "@rattle//library/std"],
+)
+
+# Pure synthetic normalized event continuity; no transport or writes.
+rattle_library(
+    name = "hue_event_parity",
+    root = "src/hue_event_parity.rt",
+    srcs = ["src/hue_event_parity.rt"],
+    deps = [":hue_observation", "@rattle//library/std"],
+)
+rattle_test(
+    name = "hue_event_parity_test",
+    size = "small",
+    crate = ":hue_event_parity",
+)
+
+# Pure SSE/JSON ingress. Only refresh hints; no transport, state or authority.
+rattle_library(name="sse_frame",root="src/sse_frame.rt",srcs=["src/sse_frame.rt"],deps=["@rattle//library/std"])
+rattle_library(name="sse_assembler",root="src/sse_assembler.rt",srcs=["src/sse_assembler.rt"],deps=["@rattle//library/std"])
+rattle_library(name="sse_pipeline",root="src/sse_pipeline.rt",srcs=["src/sse_pipeline.rt"],deps=[":sse_frame",":sse_assembler","@rattle//library/std"])
+rattle_library(name="hue_event_refresh",root="src/hue_event_refresh.rt",srcs=["src/hue_event_refresh.rt"],deps=["@rattle//library/std"])
+rattle_library(name="hue_event_decode",root="src/hue_event_decode.rt",srcs=["src/hue_event_decode.rt"],deps=[":hue_event_refresh","@rattle//library/std"])
+rattle_library(name="hue_event_ingress",root="src/hue_event_ingress.rt",srcs=["src/hue_event_ingress.rt"],deps=[":sse_pipeline",":hue_event_refresh",":hue_event_decode","@rattle//library/std"])
+rattle_test(name="sse_pipeline_test",size="small",crate=":sse_pipeline")
+rattle_test(name="hue_event_decode_test",size="small",crate=":hue_event_decode")
+rattle_test(name="hue_event_ingress_test",size="small",crate=":hue_event_ingress")
+
+# Read plan scheduling only; protected receipt join is internal and fixture-tested.
+rattle_library(name="hue_event_scheduler",root="src/hue_event_scheduler.rt",srcs=["src/hue_event_scheduler.rt"],deps=[":hue_event_ingress",":hue_observation","@rattle//library/std"])
+rattle_test(name="hue_event_scheduler_test",size="small",crate=":hue_event_scheduler")
+
+# Pure synthetic JUDO evidence boundary; no wire provider or valve control.
+rattle_library(name="receipt_primitives",root="src/receipt_primitives.rt",srcs=["src/receipt_primitives.rt"],deps=["@rattle//library/std"])
+rattle_test(name="receipt_primitives_test",size="small",crate=":receipt_primitives")
+rattle_library(name="judo_bound_projection",root="src/judo_bound_projection.rt",srcs=["src/judo_bound_projection.rt"],deps=[":judo_status",":receipt_primitives","@rattle//library/std"])
+rattle_test(name="judo_bound_projection_test",size="small",crate=":judo_bound_projection")

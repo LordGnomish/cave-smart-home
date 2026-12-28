@@ -1,0 +1,67 @@
+#![targets("x86_64-linux")]
+// Local pure policy. Capability, gamut and mode facts must be supplied by the trusted service.
+#[derive(Copy, Clone)]
+pub struct Point {pub x:u32,pub y:u32,pub gamut:bool}
+#[derive(Copy, Clone)]
+pub struct Gradient {pub count:u32,pub max_points:u32,pub mode:u32,pub modes:u32,pub p1:Point,pub p2:Point,pub p3:Point,pub p4:Point,pub p5:Point}
+fn valid(p:Point)->bool {p.x<=10000 && p.y<=10000 && (p.x as u64)+(p.y as u64)<=10000 && p.gamut}
+fn empty(p:Point)->bool {p.x==0 && p.y==0 && !p.gamut}
+pub fn gradient_reason(r:Gradient)->u8 {
+ if r.count<2 || r.count>5 || r.max_points<2 || r.max_points>5 || r.count>r.max_points {return 1;}
+ if r.mode<1 || r.mode>4 || r.modes>15 {return 2;}
+ let bit=if r.mode==1 {1} else if r.mode==2 {2} else if r.mode==3 {4} else {8};
+ if r.modes & bit == 0 {return 3;}
+ if !valid(r.p1)||!valid(r.p2) {return 4;}
+ if r.count>=3 {if !valid(r.p3){return 4;}} else if !empty(r.p3){return 5;}
+ if r.count>=4 {if !valid(r.p4){return 4;}} else if !empty(r.p4){return 5;}
+ if r.count>=5 {if !valid(r.p5){return 4;}} else if !empty(r.p5){return 5;}
+ 0
+}
+#[cfg(test)]
+fn base()->Gradient{let p=Point{x:3000,y:3000,gamut:true};let e=Point{x:0,y:0,gamut:false}; Gradient{count:2,max_points:5,mode:1,modes:15,p1:p,p2:p,p3:e,p4:e,p5:e}}
+#[test]
+fn case_two(){let mut r=base();assert!(gradient_reason(r)==0);}
+#[test]
+fn case_three(){let mut r=base();r.count=3;r.p3=r.p1;assert!(gradient_reason(r)==0);}
+#[test]
+fn case_four(){let mut r=base();r.count=4;r.p3=r.p1;r.p4=r.p1;assert!(gradient_reason(r)==0);}
+#[test]
+fn case_five(){let mut r=base();r.count=5;r.p3=r.p1;r.p4=r.p1;r.p5=r.p1;assert!(gradient_reason(r)==0);}
+#[test]
+fn case_zero(){let mut r=base();r.count=0;assert!(gradient_reason(r)==1);}
+#[test]
+fn case_one(){let mut r=base();r.count=1;assert!(gradient_reason(r)==1);}
+#[test]
+fn case_six(){let mut r=base();r.count=6;assert!(gradient_reason(r)==1);}
+#[test]
+fn case_max_invalid(){let mut r=base();r.max_points=6;assert!(gradient_reason(r)==1);}
+#[test]
+fn case_device_max(){let mut r=base();r.count=3;r.max_points=2;r.p3=r.p1;assert!(gradient_reason(r)==1);}
+#[test]
+fn case_unknown_mode(){let mut r=base();r.mode=5;assert!(gradient_reason(r)==2);}
+#[test]
+fn case_unknown_bits(){let mut r=base();r.modes=31;assert!(gradient_reason(r)==2);}
+#[test]
+fn case_mode2(){let mut r=base();r.mode=2;assert!(gradient_reason(r)==0);}
+#[test]
+fn case_mode3(){let mut r=base();r.mode=3;assert!(gradient_reason(r)==0);}
+#[test]
+fn case_mode4(){let mut r=base();r.mode=4;assert!(gradient_reason(r)==0);}
+#[test]
+fn case_unsupported(){let mut r=base();r.mode=4;r.modes=7;assert!(gradient_reason(r)==3);}
+#[test]
+fn case_x_range(){let mut r=base();r.p1.x=10001;assert!(gradient_reason(r)==4);}
+#[test]
+fn case_y_range(){let mut r=base();r.p2.y=10001;assert!(gradient_reason(r)==4);}
+#[test]
+fn case_sum(){let mut r=base();r.p1.x=9000;r.p1.y=2000;assert!(gradient_reason(r)==4);}
+#[test]
+fn case_no_gamut(){let mut r=base();r.p2.gamut=false;assert!(gradient_reason(r)==4);}
+#[test]
+fn case_third_invalid(){let mut r=base();r.count=3;r.p3=r.p1;r.p3.gamut=false;assert!(gradient_reason(r)==4);}
+#[test]
+fn case_unused_nonzero(){let mut r=base();r.p5.x=1;assert!(gradient_reason(r)==5);}
+#[test]
+fn case_unused_gamut(){let mut r=base();r.p3.gamut=true;assert!(gradient_reason(r)==5);}
+#[test]
+fn case_huge(){let mut r=base();r.p1.x=4294967295;r.p1.y=4294967295;assert!(gradient_reason(r)==4);}

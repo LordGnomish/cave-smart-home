@@ -7,3 +7,6 @@ dist/
 *.egg-info/
 .venv/
 config.local.json
+
+# Verified local development headers for the optional conditional MCP research target.
+/research/config_mcp/jansson-headers/

@@ -1,0 +1,12 @@
+module(name = "cave_smart_home")
+
+bazel_dep(name = "rattle")
+# Clone the official research toolchain next to this repository.
+# Do not install it or build on a production host.
+local_path_override(
+    module_name = "rattle",
+    path = "../rattle/rattle",
+)
+
+# Match the pinned upstream toolchain C rules for the conditional research target.
+bazel_dep(name = "rules_cc", version = "0.2.18")

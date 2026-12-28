@@ -1,0 +1,108 @@
+#![targets("x86_64-linux")]
+// Pure synthetic command admission. Facts must originate from the trusted runtime, never client claims.
+#[derive(Copy, Clone)]
+pub struct WriteFacts {
+    pub authenticated: bool,
+    pub authorized: bool,
+    pub writer_lease: bool,
+    pub bridge_identity: bool,
+    pub resource_bound: bool,
+    pub fresh: bool,
+    pub reachable: bool,
+    pub schema_valid: bool,
+    pub new_intent: bool,
+    pub capability: bool,
+    pub gamut_valid: bool,
+    pub kind: u32,
+    pub a: u32,
+    pub b: u32,
+    pub min_ct: u32,
+    pub max_ct: u32,
+}
+pub fn hue_write_reason(f: WriteFacts) -> u8 {
+    if !f.authenticated || !f.authorized {return 1;}
+    if !f.writer_lease {return 2;}
+    if !f.bridge_identity || !f.resource_bound {return 3;}
+    if !f.fresh || !f.reachable {return 4;}
+    if !f.schema_valid || !f.new_intent {return 5;}
+    if !f.capability {return 6;}
+    if f.kind == 1 {if f.a > 1 || f.b != 0 {return 7;} return 0;}
+    if f.kind == 2 {if f.a == 0 || f.a > 10000 || f.b != 0 {return 7;} return 0;}
+    if f.kind == 3 {if f.a > 10000 || f.b > 10000 || (f.a as u64)+(f.b as u64)>10000 || !f.gamut_valid {return 7;} return 0;}
+    if f.kind == 4 {if f.min_ct == 0 || f.min_ct > f.max_ct || f.a < f.min_ct || f.a > f.max_ct || f.b != 0 {return 7;} return 0;}
+    8
+}
+#[cfg(test)]
+fn default_facts() -> WriteFacts { WriteFacts{authenticated: true, authorized: true, writer_lease: true, bridge_identity: true, resource_bound: true, fresh: true, reachable: true, schema_valid: true, new_intent: true, capability: true, gamut_valid: true, kind: 1, a: 1, b: 0, min_ct: 153, max_ct: 500} }
+#[test]
+fn case_power_on() { let mut f=default_facts();  assert!(hue_write_reason(f)==0); }
+#[test]
+fn case_power_off() { let mut f=default_facts(); f.a=0; assert!(hue_write_reason(f)==0); }
+#[test]
+fn case_power_invalid() { let mut f=default_facts(); f.a=2; assert!(hue_write_reason(f)==7); }
+#[test]
+fn case_power_extra() { let mut f=default_facts(); f.b=1; assert!(hue_write_reason(f)==7); }
+#[test]
+fn case_deny_authenticated() { let mut f=default_facts(); f.authenticated=false; assert!(hue_write_reason(f)==1); }
+#[test]
+fn case_deny_authorized() { let mut f=default_facts(); f.authorized=false; assert!(hue_write_reason(f)==1); }
+#[test]
+fn case_deny_writer_lease() { let mut f=default_facts(); f.writer_lease=false; assert!(hue_write_reason(f)==2); }
+#[test]
+fn case_deny_bridge_identity() { let mut f=default_facts(); f.bridge_identity=false; assert!(hue_write_reason(f)==3); }
+#[test]
+fn case_deny_resource_bound() { let mut f=default_facts(); f.resource_bound=false; assert!(hue_write_reason(f)==3); }
+#[test]
+fn case_deny_fresh() { let mut f=default_facts(); f.fresh=false; assert!(hue_write_reason(f)==4); }
+#[test]
+fn case_deny_reachable() { let mut f=default_facts(); f.reachable=false; assert!(hue_write_reason(f)==4); }
+#[test]
+fn case_deny_schema_valid() { let mut f=default_facts(); f.schema_valid=false; assert!(hue_write_reason(f)==5); }
+#[test]
+fn case_deny_new_intent() { let mut f=default_facts(); f.new_intent=false; assert!(hue_write_reason(f)==5); }
+#[test]
+fn case_deny_capability() { let mut f=default_facts(); f.capability=false; assert!(hue_write_reason(f)==6); }
+#[test]
+fn case_brightness_zero() { let mut f=default_facts(); f.kind=2; f.a=0; assert!(hue_write_reason(f)==7); }
+#[test]
+fn case_brightness_min() { let mut f=default_facts(); f.kind=2; f.a=1; assert!(hue_write_reason(f)==0); }
+#[test]
+fn case_brightness_max() { let mut f=default_facts(); f.kind=2; f.a=10000; assert!(hue_write_reason(f)==0); }
+#[test]
+fn case_brightness_over() { let mut f=default_facts(); f.kind=2; f.a=10001; assert!(hue_write_reason(f)==7); }
+#[test]
+fn case_brightness_huge() { let mut f=default_facts(); f.kind=2; f.a=4294967295; assert!(hue_write_reason(f)==7); }
+#[test]
+fn case_brightness_extra() { let mut f=default_facts(); f.kind=2; f.a=5000; f.b=1; assert!(hue_write_reason(f)==7); }
+#[test]
+fn case_xy_valid() { let mut f=default_facts(); f.kind=3; f.a=3200; f.b=3300; f.gamut_valid=true; assert!(hue_write_reason(f)==0); }
+#[test]
+fn case_xy_x_over() { let mut f=default_facts(); f.kind=3; f.a=10001; f.b=1; f.gamut_valid=true; assert!(hue_write_reason(f)==7); }
+#[test]
+fn case_xy_y_over() { let mut f=default_facts(); f.kind=3; f.a=1; f.b=10001; f.gamut_valid=true; assert!(hue_write_reason(f)==7); }
+#[test]
+fn case_xy_gamut_denied() { let mut f=default_facts(); f.kind=3; f.a=3200; f.b=3300; f.gamut_valid=false; assert!(hue_write_reason(f)==7); }
+#[test]
+fn case_ct_min() { let mut f=default_facts(); f.kind=4; f.a=153; f.min_ct=153; f.max_ct=500; assert!(hue_write_reason(f)==0); }
+#[test]
+fn case_ct_max() { let mut f=default_facts(); f.kind=4; f.a=500; f.min_ct=153; f.max_ct=500; assert!(hue_write_reason(f)==0); }
+#[test]
+fn case_ct_below() { let mut f=default_facts(); f.kind=4; f.a=152; f.min_ct=153; f.max_ct=500; assert!(hue_write_reason(f)==7); }
+#[test]
+fn case_ct_above() { let mut f=default_facts(); f.kind=4; f.a=501; f.min_ct=153; f.max_ct=500; assert!(hue_write_reason(f)==7); }
+#[test]
+fn case_ct_bad_range() { let mut f=default_facts(); f.kind=4; f.a=200; f.min_ct=500; f.max_ct=153; assert!(hue_write_reason(f)==7); }
+#[test]
+fn case_ct_unknown_range() { let mut f=default_facts(); f.kind=4; f.a=200; f.min_ct=0; f.max_ct=500; assert!(hue_write_reason(f)==7); }
+#[test]
+fn case_ct_extra() { let mut f=default_facts(); f.kind=4; f.a=250; f.b=1; assert!(hue_write_reason(f)==7); }
+#[test]
+fn case_unknown() { let mut f=default_facts(); f.kind=7; assert!(hue_write_reason(f)==8); }
+#[test]
+fn case_unknown_max() { let mut f=default_facts(); f.kind=4294967295; assert!(hue_write_reason(f)==8); }
+#[test]
+fn case_precedence_auth() { let mut f=default_facts(); f.authenticated=false; f.writer_lease=false; f.resource_bound=false; assert!(hue_write_reason(f)==1); }
+#[test]
+fn case_precedence_stale() { let mut f=default_facts(); f.fresh=false; f.new_intent=false; assert!(hue_write_reason(f)==4); }
+#[test]
+fn case_xy_sum_over() { let mut f=default_facts(); f.kind=3; f.a=9000; f.b=2000; assert!(hue_write_reason(f)==7); }

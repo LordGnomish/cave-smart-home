@@ -10,3 +10,511 @@ pub fn usable_hue_observation(
 {
     return transport_valid && connected && fresh;
 }
+
+/// Reported power state only: 0 unknown, 1 off, 2 on.
+/// Brightness is independent of reported power; neither is physical confirmation.
+/// Identity/connectivity/freshness are externally validated normalized inputs.
+#[total]
+pub fn hue_power_class(transport_valid: bool, connected: bool, fresh: bool, identity_verified: bool, on_present: bool, on: bool) -> u8 {
+    if !usable_hue_observation(transport_valid, connected, fresh) || !identity_verified || !on_present {
+        return 0;
+    }
+    if on {
+        return 2;
+    }
+    return 1;
+}
+
+#[total]
+pub fn hue_brightness_usable(transport_valid: bool, connected: bool, fresh: bool, identity_verified: bool, on_present: bool, on: bool, dimmable: bool, brightness_present: bool, brightness_basis_points: u16) -> bool {
+    return hue_power_class(transport_valid, connected, fresh, identity_verified, on_present, on) != 0 && dimmable && brightness_present && brightness_basis_points <= 10000;
+}
+
+#[test]
+fn hue_off_retained_brightness() {
+    assert!(hue_power_class(true, true, true, true, true, false) == 1);
+    assert!(hue_brightness_usable(true, true, true, true, true, false, true, true, 7500) == true);
+}
+
+#[test]
+fn hue_on_full() {
+    assert!(hue_power_class(true, true, true, true, true, true) == 2);
+    assert!(hue_brightness_usable(true, true, true, true, true, true, true, true, 10000) == true);
+}
+
+#[test]
+fn hue_on_zero_normalized() {
+    assert!(hue_power_class(true, true, true, true, true, true) == 2);
+    assert!(hue_brightness_usable(true, true, true, true, true, true, true, true, 0) == true);
+}
+
+#[test]
+fn hue_on_min_basis_point() {
+    assert!(hue_power_class(true, true, true, true, true, true) == 2);
+    assert!(hue_brightness_usable(true, true, true, true, true, true, true, true, 1) == true);
+}
+
+#[test]
+fn hue_off_zero() {
+    assert!(hue_power_class(true, true, true, true, true, false) == 1);
+    assert!(hue_brightness_usable(true, true, true, true, true, false, true, true, 0) == true);
+}
+
+#[test]
+fn hue_on_missing_brightness() {
+    assert!(hue_power_class(true, true, true, true, true, true) == 2);
+    assert!(hue_brightness_usable(true, true, true, true, true, true, true, false, 0) == false);
+}
+
+#[test]
+fn hue_off_missing_brightness() {
+    assert!(hue_power_class(true, true, true, true, true, false) == 1);
+    assert!(hue_brightness_usable(true, true, true, true, true, false, true, false, 0) == false);
+}
+
+#[test]
+fn hue_non_dimmable_on() {
+    assert!(hue_power_class(true, true, true, true, true, true) == 2);
+    assert!(hue_brightness_usable(true, true, true, true, true, true, false, false, 0) == false);
+}
+
+#[test]
+fn hue_non_dimmable_spurious_brightness() {
+    assert!(hue_power_class(true, true, true, true, true, false) == 1);
+    assert!(hue_brightness_usable(true, true, true, true, true, false, false, true, 8000) == false);
+}
+
+#[test]
+fn hue_bad_brightness_range() {
+    assert!(hue_power_class(true, true, true, true, true, true) == 2);
+    assert!(hue_brightness_usable(true, true, true, true, true, true, true, true, 10001) == false);
+}
+
+#[test]
+fn hue_max_u16_brightness() {
+    assert!(hue_power_class(true, true, true, true, true, false) == 1);
+    assert!(hue_brightness_usable(true, true, true, true, true, false, true, true, 65535) == false);
+}
+
+#[test]
+fn hue_missing_on() {
+    assert!(hue_power_class(true, true, true, true, false, true) == 0);
+    assert!(hue_brightness_usable(true, true, true, true, false, true, true, true, 10000) == false);
+}
+
+#[test]
+fn hue_stale_on() {
+    assert!(hue_power_class(true, true, false, true, true, true) == 0);
+    assert!(hue_brightness_usable(true, true, false, true, true, true, true, true, 10000) == false);
+}
+
+#[test]
+fn hue_stale_off() {
+    assert!(hue_power_class(true, true, false, true, true, false) == 0);
+    assert!(hue_brightness_usable(true, true, false, true, true, false, true, true, 0) == false);
+}
+
+#[test]
+fn hue_disconnected_on() {
+    assert!(hue_power_class(true, false, true, true, true, true) == 0);
+    assert!(hue_brightness_usable(true, false, true, true, true, true, true, true, 5000) == false);
+}
+
+#[test]
+fn hue_disconnected_off() {
+    assert!(hue_power_class(true, false, true, true, true, false) == 0);
+    assert!(hue_brightness_usable(true, false, true, true, true, false, true, true, 5000) == false);
+}
+
+#[test]
+fn hue_unknown_identity() {
+    assert!(hue_power_class(true, true, true, false, true, true) == 0);
+    assert!(hue_brightness_usable(true, true, true, false, true, true, true, true, 5000) == false);
+}
+
+#[test]
+fn hue_bad_transport() {
+    assert!(hue_power_class(false, true, true, true, true, true) == 0);
+    assert!(hue_brightness_usable(false, true, true, true, true, true, true, true, 5000) == false);
+}
+
+#[test]
+fn hue_all_invalid() {
+    assert!(hue_power_class(false, false, false, false, false, false) == 0);
+    assert!(hue_brightness_usable(false, false, false, false, false, false, false, false, 65535) == false);
+}
+
+#[test]
+fn hue_off_midpoint() {
+    assert!(hue_power_class(true, true, true, true, true, false) == 1);
+    assert!(hue_brightness_usable(true, true, true, true, true, false, true, true, 3731) == true);
+}
+
+// Normalized, synthetic read-only envelope for the existing Hue observation gate.
+// Exact bridge/light/binding/profile/scope, verified HTTPS identity and independently
+// observed reachability, clock domain and sequence required. No wire schema claim.
+// Off-state reported brightness is a retained setting, not emitted light or power.
+// No commands or authority; all denial fields are zeroed. TTL expires at equality.
+#[derive(Copy, Clone)]
+pub struct HueBoundInput {pub expected_bridge:u64,pub expected_light:u64,pub expected_binding:u64,pub expected_scope:u64,pub expected_profile:u64,pub expected_clock:u64,pub bridge:u64,pub light:u64,pub binding:u64,pub scope:u64,pub profile:u64,pub clock:u64,pub seq:u64,pub last_seq:u64,pub now:u64,pub capture:u64,pub connect_capture:u64,pub ttl:u64,pub https:bool,pub tls_verified:bool,pub identity_verified:bool,pub unique_claims:bool,pub power:u8,pub reach:u8,pub dimmable:bool,pub level_known:bool,pub level:u16}
+#[derive(Copy, Clone)]
+pub struct HueBoundResult {pub code:u8,pub bridge:u64,pub light:u64,pub binding:u64,pub profile:u64,pub seq:u64,pub expires:u64,pub power:u8,pub level_known:bool,pub level:u16}
+fn hue_bound_empty(code:u8)->HueBoundResult {return HueBoundResult {code:code,bridge:0,light:0,binding:0,profile:0,seq:0,expires:0,power:0,level_known:false,level:0};}
+pub fn hue_bound_read(x:HueBoundInput)->HueBoundResult {
+    if x.expected_bridge==0 || x.expected_light==0 || x.expected_binding==0 || x.expected_scope==0 || x.expected_profile!=1 || x.expected_clock==0 || x.ttl==0 || x.ttl>60000 {return hue_bound_empty(2);}
+    if !x.https || !x.tls_verified || !x.identity_verified || !x.unique_claims || x.bridge!=x.expected_bridge || x.light!=x.expected_light || x.binding!=x.expected_binding || x.scope!=x.expected_scope || x.profile!=x.expected_profile || x.clock!=x.expected_clock {return hue_bound_empty(3);}
+    if x.seq<=x.last_seq || x.capture>x.now || x.connect_capture>x.now {return hue_bound_empty(4);}
+    let earliest=if x.capture<x.connect_capture {x.capture} else {x.connect_capture};
+    if x.now-earliest>=x.ttl || earliest>18446744073709551615u64-x.ttl {return hue_bound_empty(4);}
+    if x.reach!=1 || x.power==0 || x.power>2 || (!x.level_known && x.level!=0) || (x.level_known && (!x.dimmable || x.level>10000)) {return hue_bound_empty(5);}
+    let report=hue_power_class(true,true,true,true,true,x.power==2);
+    if report==0 {return hue_bound_empty(5);}
+    let known=hue_brightness_usable(true,true,true,true,true,x.power==2,x.dimmable,x.level_known,x.level);
+    return HueBoundResult {code:1,bridge:x.bridge,light:x.light,binding:x.binding,profile:x.profile,seq:x.seq,expires:earliest+x.ttl,power:report,level_known:known,level:if known {x.level} else {0u16}};
+}
+fn hue_bound_fixture()->HueBoundInput {return HueBoundInput {expected_bridge:42,expected_light:7,expected_binding:3,expected_scope:8,expected_profile:1,expected_clock:10,bridge:42,light:7,binding:3,scope:8,profile:1,clock:10,seq:22,last_seq:21,now:1100,capture:1000,connect_capture:1050,ttl:1000,https:true,tls_verified:true,identity_verified:true,unique_claims:true,power:1,reach:1,dimmable:true,level_known:true,level:5000};}
+
+#[test]
+fn hue_bound_off_retains_level() {
+    let x=hue_bound_fixture();
+    let r=hue_bound_read(x);
+    assert!(r.code==1 && r.bridge==42 && r.light==7 && r.binding==3 && r.profile==1 && r.seq==22 && r.expires==2000 && r.power==1 && r.level_known==true && r.level==5000);
+}
+
+#[test]
+fn hue_bound_on_report() {
+    let mut x=hue_bound_fixture();
+    x.power=2;
+    let r=hue_bound_read(x);
+    assert!(r.code==1 && r.bridge==42 && r.light==7 && r.binding==3 && r.profile==1 && r.seq==22 && r.expires==2000 && r.power==2 && r.level_known==true && r.level==5000);
+}
+
+#[test]
+fn hue_bound_zero_level_present() {
+    let mut x=hue_bound_fixture();
+    x.level=0;
+    let r=hue_bound_read(x);
+    assert!(r.code==1 && r.bridge==42 && r.light==7 && r.binding==3 && r.profile==1 && r.seq==22 && r.expires==2000 && r.power==1 && r.level_known==true && r.level==0);
+}
+
+#[test]
+fn hue_bound_level_max() {
+    let mut x=hue_bound_fixture();
+    x.level=10000;
+    let r=hue_bound_read(x);
+    assert!(r.code==1 && r.bridge==42 && r.light==7 && r.binding==3 && r.profile==1 && r.seq==22 && r.expires==2000 && r.power==1 && r.level_known==true && r.level==10000);
+}
+
+#[test]
+fn hue_bound_missing_level() {
+    let mut x=hue_bound_fixture();
+    x.level_known=false;
+    x.level=0;
+    let r=hue_bound_read(x);
+    assert!(r.code==1 && r.bridge==42 && r.light==7 && r.binding==3 && r.profile==1 && r.seq==22 && r.expires==2000 && r.power==1 && r.level_known==false && r.level==0);
+}
+
+#[test]
+fn hue_bound_switch_only() {
+    let mut x=hue_bound_fixture();
+    x.dimmable=false;
+    x.level_known=false;
+    x.level=0;
+    let r=hue_bound_read(x);
+    assert!(r.code==1 && r.bridge==42 && r.light==7 && r.binding==3 && r.profile==1 && r.seq==22 && r.expires==2000 && r.power==1 && r.level_known==false && r.level==0);
+}
+
+#[test]
+fn hue_bound_fresh_edge() {
+    let mut x=hue_bound_fixture();
+    x.capture=101;
+    x.connect_capture=101;
+    let r=hue_bound_read(x);
+    assert!(r.code==1 && r.bridge==42 && r.light==7 && r.binding==3 && r.profile==1 && r.seq==22 && r.expires==1101 && r.power==1 && r.level_known==true && r.level==5000);
+}
+
+#[test]
+fn hue_bound_same_tick() {
+    let mut x=hue_bound_fixture();
+    x.capture=1100;
+    x.connect_capture=1100;
+    let r=hue_bound_read(x);
+    assert!(r.code==1 && r.bridge==42 && r.light==7 && r.binding==3 && r.profile==1 && r.seq==22 && r.expires==2100 && r.power==1 && r.level_known==true && r.level==5000);
+}
+
+#[test]
+fn hue_bound_conn_earlier_expiry() {
+    let mut x=hue_bound_fixture();
+    x.connect_capture=900;
+    let r=hue_bound_read(x);
+    assert!(r.code==1 && r.bridge==42 && r.light==7 && r.binding==3 && r.profile==1 && r.seq==22 && r.expires==1900 && r.power==1 && r.level_known==true && r.level==5000);
+}
+
+#[test]
+fn hue_bound_zero_expected_bridge() {
+    let mut x=hue_bound_fixture();
+    x.expected_bridge=0;
+    let r=hue_bound_read(x);
+    assert!(r.code==2 && r.bridge==0 && r.light==0 && r.binding==0 && r.profile==0 && r.seq==0 && r.expires==0 && r.power==0 && !r.level_known && r.level==0);
+}
+
+#[test]
+fn hue_bound_zero_binding() {
+    let mut x=hue_bound_fixture();
+    x.expected_binding=0;
+    x.binding=0;
+    let r=hue_bound_read(x);
+    assert!(r.code==2 && r.bridge==0 && r.light==0 && r.binding==0 && r.profile==0 && r.seq==0 && r.expires==0 && r.power==0 && !r.level_known && r.level==0);
+}
+
+#[test]
+fn hue_bound_zero_expected_scope() {
+    let mut x=hue_bound_fixture();
+    x.expected_scope=0;
+    let r=hue_bound_read(x);
+    assert!(r.code==2 && r.bridge==0 && r.light==0 && r.binding==0 && r.profile==0 && r.seq==0 && r.expires==0 && r.power==0 && !r.level_known && r.level==0);
+}
+
+#[test]
+fn hue_bound_zero_expected_clock() {
+    let mut x=hue_bound_fixture();
+    x.expected_clock=0;
+    let r=hue_bound_read(x);
+    assert!(r.code==2 && r.bridge==0 && r.light==0 && r.binding==0 && r.profile==0 && r.seq==0 && r.expires==0 && r.power==0 && !r.level_known && r.level==0);
+}
+
+#[test]
+fn hue_bound_profile_unaccepted() {
+    let mut x=hue_bound_fixture();
+    x.expected_profile=2;
+    x.profile=2;
+    let r=hue_bound_read(x);
+    assert!(r.code==2 && r.bridge==0 && r.light==0 && r.binding==0 && r.profile==0 && r.seq==0 && r.expires==0 && r.power==0 && !r.level_known && r.level==0);
+}
+
+#[test]
+fn hue_bound_ttl_zero() {
+    let mut x=hue_bound_fixture();
+    x.ttl=0;
+    let r=hue_bound_read(x);
+    assert!(r.code==2 && r.bridge==0 && r.light==0 && r.binding==0 && r.profile==0 && r.seq==0 && r.expires==0 && r.power==0 && !r.level_known && r.level==0);
+}
+
+#[test]
+fn hue_bound_ttl_too_long() {
+    let mut x=hue_bound_fixture();
+    x.ttl=60001;
+    let r=hue_bound_read(x);
+    assert!(r.code==2 && r.bridge==0 && r.light==0 && r.binding==0 && r.profile==0 && r.seq==0 && r.expires==0 && r.power==0 && !r.level_known && r.level==0);
+}
+
+#[test]
+fn hue_bound_http() {
+    let mut x=hue_bound_fixture();
+    x.https=false;
+    let r=hue_bound_read(x);
+    assert!(r.code==3 && r.bridge==0 && r.light==0 && r.binding==0 && r.profile==0 && r.seq==0 && r.expires==0 && r.power==0 && !r.level_known && r.level==0);
+}
+
+#[test]
+fn hue_bound_tls_unverified() {
+    let mut x=hue_bound_fixture();
+    x.tls_verified=false;
+    let r=hue_bound_read(x);
+    assert!(r.code==3 && r.bridge==0 && r.light==0 && r.binding==0 && r.profile==0 && r.seq==0 && r.expires==0 && r.power==0 && !r.level_known && r.level==0);
+}
+
+#[test]
+fn hue_bound_identity_unverified() {
+    let mut x=hue_bound_fixture();
+    x.identity_verified=false;
+    let r=hue_bound_read(x);
+    assert!(r.code==3 && r.bridge==0 && r.light==0 && r.binding==0 && r.profile==0 && r.seq==0 && r.expires==0 && r.power==0 && !r.level_known && r.level==0);
+}
+
+#[test]
+fn hue_bound_duplicate_claim() {
+    let mut x=hue_bound_fixture();
+    x.unique_claims=false;
+    let r=hue_bound_read(x);
+    assert!(r.code==3 && r.bridge==0 && r.light==0 && r.binding==0 && r.profile==0 && r.seq==0 && r.expires==0 && r.power==0 && !r.level_known && r.level==0);
+}
+
+#[test]
+fn hue_bound_wrong_bridge() {
+    let mut x=hue_bound_fixture();
+    x.bridge=43;
+    let r=hue_bound_read(x);
+    assert!(r.code==3 && r.bridge==0 && r.light==0 && r.binding==0 && r.profile==0 && r.seq==0 && r.expires==0 && r.power==0 && !r.level_known && r.level==0);
+}
+
+#[test]
+fn hue_bound_wrong_light() {
+    let mut x=hue_bound_fixture();
+    x.light=8;
+    let r=hue_bound_read(x);
+    assert!(r.code==3 && r.bridge==0 && r.light==0 && r.binding==0 && r.profile==0 && r.seq==0 && r.expires==0 && r.power==0 && !r.level_known && r.level==0);
+}
+
+#[test]
+fn hue_bound_wrong_binding() {
+    let mut x=hue_bound_fixture();
+    x.binding=4;
+    let r=hue_bound_read(x);
+    assert!(r.code==3 && r.bridge==0 && r.light==0 && r.binding==0 && r.profile==0 && r.seq==0 && r.expires==0 && r.power==0 && !r.level_known && r.level==0);
+}
+
+#[test]
+fn hue_bound_wrong_scope() {
+    let mut x=hue_bound_fixture();
+    x.scope=9;
+    let r=hue_bound_read(x);
+    assert!(r.code==3 && r.bridge==0 && r.light==0 && r.binding==0 && r.profile==0 && r.seq==0 && r.expires==0 && r.power==0 && !r.level_known && r.level==0);
+}
+
+#[test]
+fn hue_bound_wrong_profile() {
+    let mut x=hue_bound_fixture();
+    x.profile=2;
+    let r=hue_bound_read(x);
+    assert!(r.code==3 && r.bridge==0 && r.light==0 && r.binding==0 && r.profile==0 && r.seq==0 && r.expires==0 && r.power==0 && !r.level_known && r.level==0);
+}
+
+#[test]
+fn hue_bound_wrong_clock() {
+    let mut x=hue_bound_fixture();
+    x.clock=11;
+    let r=hue_bound_read(x);
+    assert!(r.code==3 && r.bridge==0 && r.light==0 && r.binding==0 && r.profile==0 && r.seq==0 && r.expires==0 && r.power==0 && !r.level_known && r.level==0);
+}
+
+#[test]
+fn hue_bound_replay() {
+    let mut x=hue_bound_fixture();
+    x.seq=21;
+    let r=hue_bound_read(x);
+    assert!(r.code==4 && r.bridge==0 && r.light==0 && r.binding==0 && r.profile==0 && r.seq==0 && r.expires==0 && r.power==0 && !r.level_known && r.level==0);
+}
+
+#[test]
+fn hue_bound_regression() {
+    let mut x=hue_bound_fixture();
+    x.seq=20;
+    let r=hue_bound_read(x);
+    assert!(r.code==4 && r.bridge==0 && r.light==0 && r.binding==0 && r.profile==0 && r.seq==0 && r.expires==0 && r.power==0 && !r.level_known && r.level==0);
+}
+
+#[test]
+fn hue_bound_zero_sequence() {
+    let mut x=hue_bound_fixture();
+    x.seq=0;
+    x.last_seq=0;
+    let r=hue_bound_read(x);
+    assert!(r.code==4 && r.bridge==0 && r.light==0 && r.binding==0 && r.profile==0 && r.seq==0 && r.expires==0 && r.power==0 && !r.level_known && r.level==0);
+}
+
+#[test]
+fn hue_bound_future_capture() {
+    let mut x=hue_bound_fixture();
+    x.capture=1101;
+    let r=hue_bound_read(x);
+    assert!(r.code==4 && r.bridge==0 && r.light==0 && r.binding==0 && r.profile==0 && r.seq==0 && r.expires==0 && r.power==0 && !r.level_known && r.level==0);
+}
+
+#[test]
+fn hue_bound_future_connectivity() {
+    let mut x=hue_bound_fixture();
+    x.connect_capture=1101;
+    let r=hue_bound_read(x);
+    assert!(r.code==4 && r.bridge==0 && r.light==0 && r.binding==0 && r.profile==0 && r.seq==0 && r.expires==0 && r.power==0 && !r.level_known && r.level==0);
+}
+
+#[test]
+fn hue_bound_capture_expired() {
+    let mut x=hue_bound_fixture();
+    x.capture=100;
+    let r=hue_bound_read(x);
+    assert!(r.code==4 && r.bridge==0 && r.light==0 && r.binding==0 && r.profile==0 && r.seq==0 && r.expires==0 && r.power==0 && !r.level_known && r.level==0);
+}
+
+#[test]
+fn hue_bound_connection_expired() {
+    let mut x=hue_bound_fixture();
+    x.connect_capture=100;
+    let r=hue_bound_read(x);
+    assert!(r.code==4 && r.bridge==0 && r.light==0 && r.binding==0 && r.profile==0 && r.seq==0 && r.expires==0 && r.power==0 && !r.level_known && r.level==0);
+}
+
+#[test]
+fn hue_bound_expiry_overflow() {
+    let mut x=hue_bound_fixture();
+    x.now=18446744073709551614u64;
+    x.capture=18446744073709551600u64;
+    x.connect_capture=18446744073709551600u64;
+    let r=hue_bound_read(x);
+    assert!(r.code==4 && r.bridge==0 && r.light==0 && r.binding==0 && r.profile==0 && r.seq==0 && r.expires==0 && r.power==0 && !r.level_known && r.level==0);
+}
+
+#[test]
+fn hue_bound_unreachable() {
+    let mut x=hue_bound_fixture();
+    x.reach=2;
+    let r=hue_bound_read(x);
+    assert!(r.code==5 && r.bridge==0 && r.light==0 && r.binding==0 && r.profile==0 && r.seq==0 && r.expires==0 && r.power==0 && !r.level_known && r.level==0);
+}
+
+#[test]
+fn hue_bound_unknown_reachability() {
+    let mut x=hue_bound_fixture();
+    x.reach=0;
+    let r=hue_bound_read(x);
+    assert!(r.code==5 && r.bridge==0 && r.light==0 && r.binding==0 && r.profile==0 && r.seq==0 && r.expires==0 && r.power==0 && !r.level_known && r.level==0);
+}
+
+#[test]
+fn hue_bound_malformed_reachability() {
+    let mut x=hue_bound_fixture();
+    x.reach=3;
+    let r=hue_bound_read(x);
+    assert!(r.code==5 && r.bridge==0 && r.light==0 && r.binding==0 && r.profile==0 && r.seq==0 && r.expires==0 && r.power==0 && !r.level_known && r.level==0);
+}
+
+#[test]
+fn hue_bound_missing_power() {
+    let mut x=hue_bound_fixture();
+    x.power=0;
+    let r=hue_bound_read(x);
+    assert!(r.code==5 && r.bridge==0 && r.light==0 && r.binding==0 && r.profile==0 && r.seq==0 && r.expires==0 && r.power==0 && !r.level_known && r.level==0);
+}
+
+#[test]
+fn hue_bound_malformed_power() {
+    let mut x=hue_bound_fixture();
+    x.power=3;
+    let r=hue_bound_read(x);
+    assert!(r.code==5 && r.bridge==0 && r.light==0 && r.binding==0 && r.profile==0 && r.seq==0 && r.expires==0 && r.power==0 && !r.level_known && r.level==0);
+}
+
+#[test]
+fn hue_bound_level_above_range() {
+    let mut x=hue_bound_fixture();
+    x.level=10001;
+    let r=hue_bound_read(x);
+    assert!(r.code==5 && r.bridge==0 && r.light==0 && r.binding==0 && r.profile==0 && r.seq==0 && r.expires==0 && r.power==0 && !r.level_known && r.level==0);
+}
+
+#[test]
+fn hue_bound_level_hidden() {
+    let mut x=hue_bound_fixture();
+    x.level_known=false;
+    let r=hue_bound_read(x);
+    assert!(r.code==5 && r.bridge==0 && r.light==0 && r.binding==0 && r.profile==0 && r.seq==0 && r.expires==0 && r.power==0 && !r.level_known && r.level==0);
+}
+
+#[test]
+fn hue_bound_non_dimmable_spurious() {
+    let mut x=hue_bound_fixture();
+    x.dimmable=false;
+    let r=hue_bound_read(x);
+    assert!(r.code==5 && r.bridge==0 && r.light==0 && r.binding==0 && r.profile==0 && r.seq==0 && r.expires==0 && r.power==0 && !r.level_known && r.level==0);
+}

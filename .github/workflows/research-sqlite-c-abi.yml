@@ -1,0 +1,50 @@
+name: C SQLite ABI and durable consumption reference
+on:
+  push:
+    branches: ['research/native-reconciliation-contracts']
+    paths: ['research/sqlite-c-abi/**', '.github/workflows/research-sqlite-c-abi.yml']
+  pull_request:
+    branches: [main]
+    paths: ['research/sqlite-c-abi/**', '.github/workflows/research-sqlite-c-abi.yml']
+permissions:
+  contents: read
+jobs:
+  memory:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Existing hosted SQLite C library only
+        shell: bash
+        run: |
+          set -euo pipefail
+          pkg-config --exists sqlite3
+          pkg-config --modversion sqlite3
+          clang --version
+          evidence="$RUNNER_TEMP/cave-sqlite-c"
+          mkdir -p "$evidence"
+          clang -std=c17 -Wall -Wextra -Werror -pedantic -g -fsanitize=address,undefined -fno-omit-frame-pointer $(pkg-config --cflags sqlite3) research/sqlite-c-abi/memory.c research/sqlite-c-abi/test_memory.c $(pkg-config --libs sqlite3) -o "$evidence/test-memory"
+          sha256sum "$evidence/test-memory"
+          ldd "$evidence/test-memory"
+          ASAN_OPTIONS=detect_leaks=1 "$evidence/test-memory" | tee "$evidence/test.log"
+          grep -Fx '10 C SQLite in-memory ABI fixture cases PASS; not durable, no Rattle link' "$evidence/test.log"
+      - name: Synthetic SQLite durable receipt consumption
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/cave-sqlite-c"
+          clang -std=c17 -Wall -Wextra -Werror -pedantic -g -fsanitize=address,undefined -fno-omit-frame-pointer $(pkg-config --cflags sqlite3) research/sqlite-c-abi/test_consumption.c $(pkg-config --libs sqlite3) -o "$evidence/test-consumption"
+          sha256sum "$evidence/test-consumption"
+          ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 "$evidence/test-consumption" | tee "$evidence/consumption.log"
+          grep -E '^25 named tests passed; sqlite ' "$evidence/consumption.log"
+          grep -Fx '32 synthetic Hue dispatch tests passed; fake SQLite endpoint only' "$evidence/consumption.log"
+      - name: Preserve fixture log
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: cave-sqlite-c-abi-${{ github.sha }}
+          path: ${{ runner.temp }}/cave-sqlite-c/
+          if-no-files-found: warn
+          retention-days: 7

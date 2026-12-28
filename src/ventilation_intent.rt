@@ -1,0 +1,550 @@
+#![targets("x86_64-linux")]
+// Synthetic per-zone comfort request, not fan speed, device command, safety controller or indoor-air safety claim. All thresholds and dwell are explicit policy inputs. 1 = equipment's normal/base comfort request (NOT stop), 2 = bounded boost request (device retains certified minimum and final safety control). External installer-certified stove/pressure/fire/frost/manual interlocks always win. Pending continuity and state authenticity must come from an independent verified history; no inferred persistence from two samples. Output is inert and expires; actual consumer must recheck exact lease/binding/snapshot and all safety conditions. Filter advisory only.
+ #[derive(Copy, Clone)]
+pub struct VentInput {pub now:u64,pub capture:u64,pub ttl:u64,pub proposal_ttl:u64,pub lease_expires:u64,pub expected_lease:u64,pub lease:u64,pub expected_binding:u64,pub binding:u64,pub snapshot_seq:u64,pub last_seq:u64,pub safety_verified:bool,pub safety_fresh:bool,pub installer_certified:bool,pub frost:bool,pub fire:bool,pub pressure:bool,pub stove_hold:bool,pub maintenance:bool,pub manual:bool,pub lease_verified:bool,pub snapshot_verified:bool,pub state_verified:bool,pub co2_present:bool,pub co2_quality:u8,pub co2:u16,pub co2_low:u16,pub co2_high:u16,pub rh_present:bool,pub rh_quality:u8,pub rh:u16,pub rh_low:u16,pub rh_high:u16,pub temp_required:bool,pub temp_present:bool,pub temp_quality:u8,pub current:u8,pub dwell:u64,pub interval:u64,pub last_change:u64,pub pending_continuous_verified:bool,pub pending_target:u8,pub pending_since:u64,pub filter_verified:bool,pub filter_fresh:bool,pub filter_status:u8}
+#[derive(Copy, Clone)]
+pub struct VentResult {pub status:u8,pub request:u8,pub track:u8,pub since:u64,pub advisory:u8,pub expires:u64,pub lease:u64,pub binding:u64,pub snapshot_seq:u64}
+fn vent_result(status:u8,track:u8,since:u64,advisory:u8)->VentResult {return VentResult {status:status,request:0,track:track,since:since,advisory:advisory,expires:0,lease:0,binding:0,snapshot_seq:0};}
+pub fn ventilation_intent(x:VentInput)->VentResult {
+    let advisory=if x.filter_verified && x.filter_fresh && x.filter_status<=2 {x.filter_status} else {3};
+    if !x.safety_verified || !x.safety_fresh || !x.installer_certified {return vent_result(4,0,0,advisory);}
+    if x.frost || x.fire || x.pressure || x.stove_hold || x.maintenance || x.manual {return vent_result(2,0,0,advisory);}
+    if x.expected_lease==0 || x.expected_binding==0 || x.ttl==0 || x.proposal_ttl==0 || x.dwell==0 || x.interval==0 || x.co2_low==0 || x.co2_low>=x.co2_high || x.rh_low>=x.rh_high || x.rh_high>10000 || x.pending_target>2 {return vent_result(3,0,0,advisory);}
+    if !x.lease_verified || x.lease!=x.expected_lease || x.binding!=x.expected_binding || x.lease_expires<=x.now {return vent_result(8,0,0,advisory);}
+    if !x.snapshot_verified || !x.state_verified || x.snapshot_seq<=x.last_seq || x.capture>x.now || x.last_change>x.now || x.current==0 || x.current>2 {return vent_result(4,0,0,advisory);}
+    let Some(age)=x.now.checked_sub(x.capture) else {return vent_result(4,0,0,advisory);};
+    if age>=x.ttl || !x.co2_present || !x.rh_present || x.co2_quality!=0 || x.rh_quality!=0 || x.co2==0 || x.rh>10000 || (x.temp_required && (!x.temp_present || x.temp_quality!=0)) {return vent_result(4,0,0,advisory);}
+    let target:u8=if x.co2>=x.co2_high || x.rh>=x.rh_high {2} else if x.co2<=x.co2_low && x.rh<=x.rh_low {1} else {x.current};
+    if target==x.current {return vent_result(0,0,0,advisory);}
+    if !x.pending_continuous_verified || x.pending_target!=target {return vent_result(5,target,x.now,advisory);}
+    if x.pending_since>x.now {return vent_result(4,0,0,advisory);}
+    if x.pending_since<x.last_change || x.pending_since>x.capture {return vent_result(5,target,x.now,advisory);}
+    let Some(wait)=x.now.checked_sub(x.pending_since) else {return vent_result(4,0,0,advisory);};
+    if wait<x.dwell {return vent_result(6,target,x.pending_since,advisory);}
+    let Some(interval)=x.now.checked_sub(x.last_change) else {return vent_result(4,0,0,advisory);};
+    if interval<x.interval {return vent_result(7,target,x.pending_since,advisory);}
+    let Some(end)=x.now.checked_add(x.proposal_ttl) else {return vent_result(3,0,0,advisory);};
+    let expires=if end<x.lease_expires {end} else {x.lease_expires};
+    return VentResult {status:1,request:target,track:0,since:0,advisory:advisory,expires:expires,lease:x.lease,binding:x.binding,snapshot_seq:x.snapshot_seq};
+}
+fn test_vent()->VentInput {return VentInput {now:1000,capture:990,ttl:100,proposal_ttl:60,lease_expires:1100,expected_lease:11,lease:11,expected_binding:2,binding:2,snapshot_seq:11,last_seq:10,safety_verified:true,safety_fresh:true,installer_certified:true,frost:false,fire:false,pressure:false,stove_hold:false,maintenance:false,manual:false,lease_verified:true,snapshot_verified:true,state_verified:true,co2_present:true,co2_quality:0,co2:850,co2_low:800,co2_high:1000,rh_present:true,rh_quality:0,rh:5000,rh_low:4500,rh_high:6000,temp_required:false,temp_present:false,temp_quality:1,current:1,dwell:30,interval:60,last_change:900,pending_continuous_verified:false,pending_target:0,pending_since:0,filter_verified:true,filter_fresh:true,filter_status:0};}
+#[test]
+fn vent_deadband_base() {
+    let x=test_vent();
+
+    let r=ventilation_intent(x);assert!(r.status==0 && r.request==0 && r.track==0 && r.since==0 && r.advisory==0 && r.expires==0 && r.lease==0 && r.binding==0 && r.snapshot_seq==0);
+}
+
+#[test]
+fn vent_co2_high_track() {
+    let mut x=test_vent();
+    x.co2=1000;
+    let r=ventilation_intent(x);assert!(r.status==5 && r.request==0 && r.track==2 && r.since==1000 && r.advisory==0 && r.expires==0 && r.lease==0 && r.binding==0 && r.snapshot_seq==0);
+}
+
+#[test]
+fn vent_rh_high_track() {
+    let mut x=test_vent();
+    x.rh=6000;
+    let r=ventilation_intent(x);assert!(r.status==5 && r.request==0 && r.track==2 && r.since==1000 && r.advisory==0 && r.expires==0 && r.lease==0 && r.binding==0 && r.snapshot_seq==0);
+}
+
+#[test]
+fn vent_high_dominates_low() {
+    let mut x=test_vent();
+    x.co2=1000;
+    x.rh=4000;
+    let r=ventilation_intent(x);assert!(r.status==5 && r.request==0 && r.track==2 && r.since==1000 && r.advisory==0 && r.expires==0 && r.lease==0 && r.binding==0 && r.snapshot_seq==0);
+}
+
+#[test]
+fn vent_deadband_boost_retains() {
+    let mut x=test_vent();
+    x.current=2;
+    let r=ventilation_intent(x);assert!(r.status==0 && r.request==0 && r.track==0 && r.since==0 && r.advisory==0 && r.expires==0 && r.lease==0 && r.binding==0 && r.snapshot_seq==0);
+}
+
+#[test]
+fn vent_both_low_track_base() {
+    let mut x=test_vent();
+    x.current=2;
+    x.co2=800;
+    x.rh=4500;
+    let r=ventilation_intent(x);assert!(r.status==5 && r.request==0 && r.track==1 && r.since==1000 && r.advisory==0 && r.expires==0 && r.lease==0 && r.binding==0 && r.snapshot_seq==0);
+}
+
+#[test]
+fn vent_one_low_not_enough() {
+    let mut x=test_vent();
+    x.current=2;
+    x.co2=800;
+    let r=ventilation_intent(x);assert!(r.status==0 && r.request==0 && r.track==0 && r.since==0 && r.advisory==0 && r.expires==0 && r.lease==0 && r.binding==0 && r.snapshot_seq==0);
+}
+
+#[test]
+fn vent_dwell_exact_boost() {
+    let mut x=test_vent();
+    x.co2=1000;
+    x.pending_target=2;
+    x.pending_since=970;
+    x.pending_continuous_verified=true;
+    let r=ventilation_intent(x);assert!(r.status==1 && r.request==2 && r.track==0 && r.since==0 && r.advisory==0 && r.expires==1060 && r.lease==11 && r.binding==2 && r.snapshot_seq==11);
+}
+
+#[test]
+fn vent_dwell_exact_base() {
+    let mut x=test_vent();
+    x.current=2;
+    x.co2=700;
+    x.rh=4000;
+    x.pending_target=1;
+    x.pending_since=970;
+    x.pending_continuous_verified=true;
+    let r=ventilation_intent(x);assert!(r.status==1 && r.request==1 && r.track==0 && r.since==0 && r.advisory==0 && r.expires==1060 && r.lease==11 && r.binding==2 && r.snapshot_seq==11);
+}
+
+#[test]
+fn vent_dwell_not_met() {
+    let mut x=test_vent();
+    x.co2=1000;
+    x.pending_target=2;
+    x.pending_since=971;
+    x.pending_continuous_verified=true;
+    let r=ventilation_intent(x);assert!(r.status==6 && r.request==0 && r.track==2 && r.since==971 && r.advisory==0 && r.expires==0 && r.lease==0 && r.binding==0 && r.snapshot_seq==0);
+}
+
+#[test]
+fn vent_different_pending_target() {
+    let mut x=test_vent();
+    x.co2=1000;
+    x.pending_target=1;
+    x.pending_since=900;
+    x.pending_continuous_verified=true;
+    let r=ventilation_intent(x);assert!(r.status==5 && r.request==0 && r.track==2 && r.since==1000 && r.advisory==0 && r.expires==0 && r.lease==0 && r.binding==0 && r.snapshot_seq==0);
+}
+
+#[test]
+fn vent_continuity_missing() {
+    let mut x=test_vent();
+    x.co2=1000;
+    x.pending_target=2;
+    x.pending_since=900;
+    let r=ventilation_intent(x);assert!(r.status==5 && r.request==0 && r.track==2 && r.since==1000 && r.advisory==0 && r.expires==0 && r.lease==0 && r.binding==0 && r.snapshot_seq==0);
+}
+
+#[test]
+fn vent_future_pending() {
+    let mut x=test_vent();
+    x.co2=1000;
+    x.pending_target=2;
+    x.pending_since=1001;
+    x.pending_continuous_verified=true;
+    let r=ventilation_intent(x);assert!(r.status==4 && r.request==0 && r.track==0 && r.since==0 && r.advisory==0 && r.expires==0 && r.lease==0 && r.binding==0 && r.snapshot_seq==0);
+}
+
+#[test]
+fn vent_min_interval() {
+    let mut x=test_vent();
+    x.co2=1000;
+    x.pending_target=2;
+    x.pending_since=970;
+    x.pending_continuous_verified=true;
+    x.last_change=941;
+    let r=ventilation_intent(x);assert!(r.status==7 && r.request==0 && r.track==2 && r.since==970 && r.advisory==0 && r.expires==0 && r.lease==0 && r.binding==0 && r.snapshot_seq==0);
+}
+
+#[test]
+fn vent_interval_exact() {
+    let mut x=test_vent();
+    x.co2=1000;
+    x.pending_target=2;
+    x.pending_since=970;
+    x.pending_continuous_verified=true;
+    x.last_change=940;
+    let r=ventilation_intent(x);assert!(r.status==1 && r.request==2 && r.track==0 && r.since==0 && r.advisory==0 && r.expires==1060 && r.lease==11 && r.binding==2 && r.snapshot_seq==11);
+}
+
+#[test]
+fn vent_future_last_change() {
+    let mut x=test_vent();
+    x.last_change=1001;
+    let r=ventilation_intent(x);assert!(r.status==4 && r.request==0 && r.track==0 && r.since==0 && r.advisory==0 && r.expires==0 && r.lease==0 && r.binding==0 && r.snapshot_seq==0);
+}
+
+#[test]
+fn vent_stale_safety() {
+    let mut x=test_vent();
+    x.safety_fresh=false;
+    x.co2=2000;
+    let r=ventilation_intent(x);assert!(r.status==4 && r.request==0 && r.track==0 && r.since==0 && r.advisory==0 && r.expires==0 && r.lease==0 && r.binding==0 && r.snapshot_seq==0);
+}
+
+#[test]
+fn vent_unverified_safety() {
+    let mut x=test_vent();
+    x.safety_verified=false;
+    let r=ventilation_intent(x);assert!(r.status==4 && r.request==0 && r.track==0 && r.since==0 && r.advisory==0 && r.expires==0 && r.lease==0 && r.binding==0 && r.snapshot_seq==0);
+}
+
+#[test]
+fn vent_installer_unverified() {
+    let mut x=test_vent();
+    x.installer_certified=false;
+    let r=ventilation_intent(x);assert!(r.status==4 && r.request==0 && r.track==0 && r.since==0 && r.advisory==0 && r.expires==0 && r.lease==0 && r.binding==0 && r.snapshot_seq==0);
+}
+
+#[test]
+fn vent_frost_hold() {
+    let mut x=test_vent();
+    x.frost=true;
+    x.co2=2000;
+    let r=ventilation_intent(x);assert!(r.status==2 && r.request==0 && r.track==0 && r.since==0 && r.advisory==0 && r.expires==0 && r.lease==0 && r.binding==0 && r.snapshot_seq==0);
+}
+
+#[test]
+fn vent_fire_hold() {
+    let mut x=test_vent();
+    x.fire=true;
+    x.co2=2000;
+    let r=ventilation_intent(x);assert!(r.status==2 && r.request==0 && r.track==0 && r.since==0 && r.advisory==0 && r.expires==0 && r.lease==0 && r.binding==0 && r.snapshot_seq==0);
+}
+
+#[test]
+fn vent_pressure_hold() {
+    let mut x=test_vent();
+    x.pressure=true;
+    x.co2=2000;
+    let r=ventilation_intent(x);assert!(r.status==2 && r.request==0 && r.track==0 && r.since==0 && r.advisory==0 && r.expires==0 && r.lease==0 && r.binding==0 && r.snapshot_seq==0);
+}
+
+#[test]
+fn vent_stove_hold_hold() {
+    let mut x=test_vent();
+    x.stove_hold=true;
+    x.co2=2000;
+    let r=ventilation_intent(x);assert!(r.status==2 && r.request==0 && r.track==0 && r.since==0 && r.advisory==0 && r.expires==0 && r.lease==0 && r.binding==0 && r.snapshot_seq==0);
+}
+
+#[test]
+fn vent_maintenance_hold() {
+    let mut x=test_vent();
+    x.maintenance=true;
+    x.co2=2000;
+    let r=ventilation_intent(x);assert!(r.status==2 && r.request==0 && r.track==0 && r.since==0 && r.advisory==0 && r.expires==0 && r.lease==0 && r.binding==0 && r.snapshot_seq==0);
+}
+
+#[test]
+fn vent_manual_hold() {
+    let mut x=test_vent();
+    x.manual=true;
+    x.co2=2000;
+    let r=ventilation_intent(x);assert!(r.status==2 && r.request==0 && r.track==0 && r.since==0 && r.advisory==0 && r.expires==0 && r.lease==0 && r.binding==0 && r.snapshot_seq==0);
+}
+
+#[test]
+fn vent_fire_before_lease() {
+    let mut x=test_vent();
+    x.fire=true;
+    x.lease_verified=false;
+    let r=ventilation_intent(x);assert!(r.status==2 && r.request==0 && r.track==0 && r.since==0 && r.advisory==0 && r.expires==0 && r.lease==0 && r.binding==0 && r.snapshot_seq==0);
+}
+
+#[test]
+fn vent_lease_expired() {
+    let mut x=test_vent();
+    x.lease_expires=1000;
+    let r=ventilation_intent(x);assert!(r.status==8 && r.request==0 && r.track==0 && r.since==0 && r.advisory==0 && r.expires==0 && r.lease==0 && r.binding==0 && r.snapshot_seq==0);
+}
+
+#[test]
+fn vent_lease_unverified() {
+    let mut x=test_vent();
+    x.lease_verified=false;
+    let r=ventilation_intent(x);assert!(r.status==8 && r.request==0 && r.track==0 && r.since==0 && r.advisory==0 && r.expires==0 && r.lease==0 && r.binding==0 && r.snapshot_seq==0);
+}
+
+#[test]
+fn vent_lease_mismatch() {
+    let mut x=test_vent();
+    x.lease=12;
+    let r=ventilation_intent(x);assert!(r.status==8 && r.request==0 && r.track==0 && r.since==0 && r.advisory==0 && r.expires==0 && r.lease==0 && r.binding==0 && r.snapshot_seq==0);
+}
+
+#[test]
+fn vent_binding_mismatch() {
+    let mut x=test_vent();
+    x.binding=3;
+    let r=ventilation_intent(x);assert!(r.status==8 && r.request==0 && r.track==0 && r.since==0 && r.advisory==0 && r.expires==0 && r.lease==0 && r.binding==0 && r.snapshot_seq==0);
+}
+
+#[test]
+fn vent_zero_lease() {
+    let mut x=test_vent();
+    x.lease=0;
+    x.expected_lease=0;
+    let r=ventilation_intent(x);assert!(r.status==3 && r.request==0 && r.track==0 && r.since==0 && r.advisory==0 && r.expires==0 && r.lease==0 && r.binding==0 && r.snapshot_seq==0);
+}
+
+#[test]
+fn vent_zero_binding() {
+    let mut x=test_vent();
+    x.binding=0;
+    x.expected_binding=0;
+    let r=ventilation_intent(x);assert!(r.status==3 && r.request==0 && r.track==0 && r.since==0 && r.advisory==0 && r.expires==0 && r.lease==0 && r.binding==0 && r.snapshot_seq==0);
+}
+
+#[test]
+fn vent_missing_co2() {
+    let mut x=test_vent();
+    x.co2_present=false;
+    x.co2=0;
+    let r=ventilation_intent(x);assert!(r.status==4 && r.request==0 && r.track==0 && r.since==0 && r.advisory==0 && r.expires==0 && r.lease==0 && r.binding==0 && r.snapshot_seq==0);
+}
+
+#[test]
+fn vent_missing_rh() {
+    let mut x=test_vent();
+    x.rh_present=false;
+    x.rh=0;
+    let r=ventilation_intent(x);assert!(r.status==4 && r.request==0 && r.track==0 && r.since==0 && r.advisory==0 && r.expires==0 && r.lease==0 && r.binding==0 && r.snapshot_seq==0);
+}
+
+#[test]
+fn vent_zero_co2_unavailable() {
+    let mut x=test_vent();
+    x.co2=0;
+    let r=ventilation_intent(x);assert!(r.status==4 && r.request==0 && r.track==0 && r.since==0 && r.advisory==0 && r.expires==0 && r.lease==0 && r.binding==0 && r.snapshot_seq==0);
+}
+
+#[test]
+fn vent_bad_co2_quality() {
+    let mut x=test_vent();
+    x.co2_quality=2;
+    let r=ventilation_intent(x);assert!(r.status==4 && r.request==0 && r.track==0 && r.since==0 && r.advisory==0 && r.expires==0 && r.lease==0 && r.binding==0 && r.snapshot_seq==0);
+}
+
+#[test]
+fn vent_bad_rh_quality() {
+    let mut x=test_vent();
+    x.rh_quality=1;
+    let r=ventilation_intent(x);assert!(r.status==4 && r.request==0 && r.track==0 && r.since==0 && r.advisory==0 && r.expires==0 && r.lease==0 && r.binding==0 && r.snapshot_seq==0);
+}
+
+#[test]
+fn vent_rh_outside_percent() {
+    let mut x=test_vent();
+    x.rh=10001;
+    let r=ventilation_intent(x);assert!(r.status==4 && r.request==0 && r.track==0 && r.since==0 && r.advisory==0 && r.expires==0 && r.lease==0 && r.binding==0 && r.snapshot_seq==0);
+}
+
+#[test]
+fn vent_optional_temp_missing() {
+    let x=test_vent();
+
+    let r=ventilation_intent(x);assert!(r.status==0 && r.request==0 && r.track==0 && r.since==0 && r.advisory==0 && r.expires==0 && r.lease==0 && r.binding==0 && r.snapshot_seq==0);
+}
+
+#[test]
+fn vent_required_temp_missing() {
+    let mut x=test_vent();
+    x.temp_required=true;
+    let r=ventilation_intent(x);assert!(r.status==4 && r.request==0 && r.track==0 && r.since==0 && r.advisory==0 && r.expires==0 && r.lease==0 && r.binding==0 && r.snapshot_seq==0);
+}
+
+#[test]
+fn vent_required_temp_valid() {
+    let mut x=test_vent();
+    x.temp_required=true;
+    x.temp_present=true;
+    x.temp_quality=0;
+    let r=ventilation_intent(x);assert!(r.status==0 && r.request==0 && r.track==0 && r.since==0 && r.advisory==0 && r.expires==0 && r.lease==0 && r.binding==0 && r.snapshot_seq==0);
+}
+
+#[test]
+fn vent_required_temp_invalid() {
+    let mut x=test_vent();
+    x.temp_required=true;
+    x.temp_present=true;
+    x.temp_quality=3;
+    let r=ventilation_intent(x);assert!(r.status==4 && r.request==0 && r.track==0 && r.since==0 && r.advisory==0 && r.expires==0 && r.lease==0 && r.binding==0 && r.snapshot_seq==0);
+}
+
+#[test]
+fn vent_snapshot_unverified() {
+    let mut x=test_vent();
+    x.snapshot_verified=false;
+    let r=ventilation_intent(x);assert!(r.status==4 && r.request==0 && r.track==0 && r.since==0 && r.advisory==0 && r.expires==0 && r.lease==0 && r.binding==0 && r.snapshot_seq==0);
+}
+
+#[test]
+fn vent_cursor_state_unverified() {
+    let mut x=test_vent();
+    x.state_verified=false;
+    let r=ventilation_intent(x);assert!(r.status==4 && r.request==0 && r.track==0 && r.since==0 && r.advisory==0 && r.expires==0 && r.lease==0 && r.binding==0 && r.snapshot_seq==0);
+}
+
+#[test]
+fn vent_replayed_snapshot() {
+    let mut x=test_vent();
+    x.snapshot_seq=10;
+    let r=ventilation_intent(x);assert!(r.status==4 && r.request==0 && r.track==0 && r.since==0 && r.advisory==0 && r.expires==0 && r.lease==0 && r.binding==0 && r.snapshot_seq==0);
+}
+
+#[test]
+fn vent_future_capture() {
+    let mut x=test_vent();
+    x.capture=1001;
+    let r=ventilation_intent(x);assert!(r.status==4 && r.request==0 && r.track==0 && r.since==0 && r.advisory==0 && r.expires==0 && r.lease==0 && r.binding==0 && r.snapshot_seq==0);
+}
+
+#[test]
+fn vent_ttl_boundary() {
+    let mut x=test_vent();
+    x.capture=900;
+    let r=ventilation_intent(x);assert!(r.status==4 && r.request==0 && r.track==0 && r.since==0 && r.advisory==0 && r.expires==0 && r.lease==0 && r.binding==0 && r.snapshot_seq==0);
+}
+
+#[test]
+fn vent_ttl_edge() {
+    let mut x=test_vent();
+    x.capture=901;
+    let r=ventilation_intent(x);assert!(r.status==0 && r.request==0 && r.track==0 && r.since==0 && r.advisory==0 && r.expires==0 && r.lease==0 && r.binding==0 && r.snapshot_seq==0);
+}
+
+#[test]
+fn vent_bad_co2_threshold() {
+    let mut x=test_vent();
+    x.co2_low=1000;
+    let r=ventilation_intent(x);assert!(r.status==3 && r.request==0 && r.track==0 && r.since==0 && r.advisory==0 && r.expires==0 && r.lease==0 && r.binding==0 && r.snapshot_seq==0);
+}
+
+#[test]
+fn vent_bad_rh_threshold() {
+    let mut x=test_vent();
+    x.rh_high=10001;
+    let r=ventilation_intent(x);assert!(r.status==3 && r.request==0 && r.track==0 && r.since==0 && r.advisory==0 && r.expires==0 && r.lease==0 && r.binding==0 && r.snapshot_seq==0);
+}
+
+#[test]
+fn vent_bad_rh_order() {
+    let mut x=test_vent();
+    x.rh_low=6000;
+    let r=ventilation_intent(x);assert!(r.status==3 && r.request==0 && r.track==0 && r.since==0 && r.advisory==0 && r.expires==0 && r.lease==0 && r.binding==0 && r.snapshot_seq==0);
+}
+
+#[test]
+fn vent_zero_dwell() {
+    let mut x=test_vent();
+    x.dwell=0;
+    let r=ventilation_intent(x);assert!(r.status==3 && r.request==0 && r.track==0 && r.since==0 && r.advisory==0 && r.expires==0 && r.lease==0 && r.binding==0 && r.snapshot_seq==0);
+}
+
+#[test]
+fn vent_zero_interval() {
+    let mut x=test_vent();
+    x.interval=0;
+    let r=ventilation_intent(x);assert!(r.status==3 && r.request==0 && r.track==0 && r.since==0 && r.advisory==0 && r.expires==0 && r.lease==0 && r.binding==0 && r.snapshot_seq==0);
+}
+
+#[test]
+fn vent_zero_ttl() {
+    let mut x=test_vent();
+    x.ttl=0;
+    let r=ventilation_intent(x);assert!(r.status==3 && r.request==0 && r.track==0 && r.since==0 && r.advisory==0 && r.expires==0 && r.lease==0 && r.binding==0 && r.snapshot_seq==0);
+}
+
+#[test]
+fn vent_zero_proposal_ttl() {
+    let mut x=test_vent();
+    x.proposal_ttl=0;
+    let r=ventilation_intent(x);assert!(r.status==3 && r.request==0 && r.track==0 && r.since==0 && r.advisory==0 && r.expires==0 && r.lease==0 && r.binding==0 && r.snapshot_seq==0);
+}
+
+#[test]
+fn vent_unknown_current() {
+    let mut x=test_vent();
+    x.current=0;
+    let r=ventilation_intent(x);assert!(r.status==4 && r.request==0 && r.track==0 && r.since==0 && r.advisory==0 && r.expires==0 && r.lease==0 && r.binding==0 && r.snapshot_seq==0);
+}
+
+#[test]
+fn vent_invalid_pending() {
+    let mut x=test_vent();
+    x.pending_target=3;
+    let r=ventilation_intent(x);assert!(r.status==3 && r.request==0 && r.track==0 && r.since==0 && r.advisory==0 && r.expires==0 && r.lease==0 && r.binding==0 && r.snapshot_seq==0);
+}
+
+#[test]
+fn vent_filter_alarm_advisory() {
+    let mut x=test_vent();
+    x.filter_status=2;
+    let r=ventilation_intent(x);assert!(r.status==0 && r.request==0 && r.track==0 && r.since==0 && r.advisory==2 && r.expires==0 && r.lease==0 && r.binding==0 && r.snapshot_seq==0);
+}
+
+#[test]
+fn vent_filter_unverified_advisory() {
+    let mut x=test_vent();
+    x.filter_status=2;
+    x.filter_verified=false;
+    let r=ventilation_intent(x);assert!(r.status==0 && r.request==0 && r.track==0 && r.since==0 && r.advisory==3 && r.expires==0 && r.lease==0 && r.binding==0 && r.snapshot_seq==0);
+}
+
+#[test]
+fn vent_filter_stale_advisory() {
+    let mut x=test_vent();
+    x.filter_status=2;
+    x.filter_fresh=false;
+    let r=ventilation_intent(x);assert!(r.status==0 && r.request==0 && r.track==0 && r.since==0 && r.advisory==3 && r.expires==0 && r.lease==0 && r.binding==0 && r.snapshot_seq==0);
+}
+
+#[test]
+fn vent_filter_alarm_does_not_remove_hold() {
+    let mut x=test_vent();
+    x.filter_status=2;
+    x.fire=true;
+    let r=ventilation_intent(x);assert!(r.status==2 && r.request==0 && r.track==0 && r.since==0 && r.advisory==2 && r.expires==0 && r.lease==0 && r.binding==0 && r.snapshot_seq==0);
+}
+
+#[test]
+fn vent_filter_alarm_does_not_change_boost() {
+    let mut x=test_vent();
+    x.filter_status=2;
+    x.co2=1000;
+    x.pending_target=2;
+    x.pending_since=970;
+    x.pending_continuous_verified=true;
+    let r=ventilation_intent(x);assert!(r.status==1 && r.request==2 && r.track==0 && r.since==0 && r.advisory==2 && r.expires==1060 && r.lease==11 && r.binding==2 && r.snapshot_seq==11);
+}
+
+#[test]
+fn vent_lease_limits_expiry() {
+    let mut x=test_vent();
+    x.lease_expires=1020;
+    x.co2=1000;
+    x.pending_target=2;
+    x.pending_since=970;
+    x.pending_continuous_verified=true;
+    let r=ventilation_intent(x);assert!(r.status==1 && r.request==2 && r.track==0 && r.since==0 && r.advisory==0 && r.expires==1020 && r.lease==11 && r.binding==2 && r.snapshot_seq==11);
+}
+
+#[test]
+fn vent_proposal_overflow() {
+    let mut x=test_vent();
+    x.now=18446744073709551614u64;
+    x.capture=18446744073709551613u64;
+    x.lease_expires=18446744073709551615u64;
+    x.co2=1000;
+    x.pending_target=2;
+    x.pending_since=18446744073709551500u64;
+    x.pending_continuous_verified=true;
+    let r=ventilation_intent(x);assert!(r.status==3 && r.request==0 && r.track==0 && r.since==0 && r.advisory==0 && r.expires==0 && r.lease==0 && r.binding==0 && r.snapshot_seq==0);
+}
+
+#[test]
+fn vent_pending_precedes_last_change() {let mut x=test_vent();x.co2=1000;x.pending_target=2;x.pending_since=899;x.pending_continuous_verified=true;let r=ventilation_intent(x);assert!(r.status==5 && r.request==0 && r.track==2 && r.since==1000 && r.expires==0);}
+
+#[test]
+fn vent_pending_newer_than_observation() {let mut x=test_vent();x.co2=1000;x.pending_target=2;x.pending_since=995;x.pending_continuous_verified=true;let r=ventilation_intent(x);assert!(r.status==5 && r.request==0 && r.track==2 && r.since==1000 && r.expires==0);}
+
+#[test]
+fn vent_demand_reset() {let mut x=test_vent();x.pending_target=2;x.pending_since=970;x.pending_continuous_verified=true;let r=ventilation_intent(x);assert!(r.status==0 && r.request==0 && r.track==0 && r.since==0 && r.expires==0);}

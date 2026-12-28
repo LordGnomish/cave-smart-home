@@ -1,0 +1,60 @@
+#![targets("x86_64-linux")]
+use config_admission::{cfg_decode,cfg_bind_manifest,cfg_digest_words,cfg_bound_verdict,CfgVerdict};
+unsafe extern "C" {
+    safe fn cave_cfg_digest_match(buffer:&[u8;1064],len:u64,expected:&[u8;32])->u8;
+}
+fn denied(code:u8)->CfgVerdict {return CfgVerdict {code:code,generation:0,count:0};}
+fn nibble(x:u8)->Option<u8> {
+    if x>=48 && x<=57 {return Some(x-48);}
+    if x>=97 && x<=102 {return Some(x-87);}
+    return None;
+}
+fn project(buffer:[u8;1064],len:u64,expected:[u8;32],previous:u64,registry:u64)->CfgVerdict {
+    if len<104 || len>1064 || (len-40)%64!=0 {return denied(10);}
+    if buffer[0]!=67 || buffer[1]!=65 || buffer[2]!=86 || buffer[3]!=69 || buffer[4]!=67 || buffer[5]!=70 || buffer[6]!=71 || buffer[7]!=49 {return denied(10);}
+    let n=(buffer[10] as u64)|((buffer[11] as u64)<<8);
+    if n==0 || n>16 || len!=40+n*64 {return denied(10);}
+    if cave_cfg_digest_match(&buffer,len,&expected)!=1 {return denied(11);}
+    let mut i:usize=0;let mut h=[0u8;40];let mut rows=[[0u8;64];16];
+    while i<40 {h[i]=buffer[i];i=i+1;}
+    let mut r:usize=0;
+    while r<16 {
+        let mut j:usize=0;
+        while j<64 {rows[r][j]=buffer[40+r*64+j];j=j+1;}
+        r=r+1;
+    }
+    // Only the synthetic CLI fixture is treated as an assumed manifest/checkpoint. Never authenticate the argument.
+    let d=cfg_decode(h,rows,len,previous,registry,true,true);
+    return cfg_bound_verdict(cfg_bind_manifest(d,cfg_digest_words(expected),true));
+}
+#[unconfined]
+fn main()->u8 {
+    let mut args=std::env::args();let _=args.next();
+    let Some(wire)=args.next() else {return 2;};
+    let Some(hash)=args.next() else {return 2;};
+    let Some(p)=args.next() else {return 2;};
+    let Some(r)=args.next() else {return 2;};
+    if args.next().is_some() {return 2;}
+    let wb=wire.as_bytes();let hb=hash.as_bytes();
+    if wb.len()>2128 || wb.len()%2!=0 || hb.len()!=64 {return 2;}
+    let Ok(previous)=p.parse::<u64>() else {return 2;};
+    let Ok(registry)=r.parse::<u64>() else {return 2;};
+    if format!("{previous}").as_str()!=p.as_str() || format!("{registry}").as_str()!=r.as_str() {return 2;}
+    let mut buffer=[0u8;1064];let mut expected=[0u8;32];
+    let mut i:usize=0;
+    while i<1064 && i<wb.len()/2 {
+        let Some(a)=nibble(wb[i*2]) else {return 2;};
+        let Some(b)=nibble(wb[i*2+1]) else {return 2;};
+        buffer[i]=(a<<4)|b;i=i+1;
+    }
+    let mut j:usize=0;
+    while j<32 {
+        let Some(a)=nibble(hb[j*2]) else {return 2;};
+        let Some(b)=nibble(hb[j*2+1]) else {return 2;};
+        expected[j]=(a<<4)|b;j=j+1;
+    }
+    let v=project(buffer,(wb.len()/2) as u64,expected,previous,registry);
+    let code=v.code;let generation=v.generation;let count=v.count;
+    println!("{{\"code\":{code},\"generation\":{generation},\"count\":{count},\"trusted\":false,\"mode\":\"synthetic_config_digest_only\"}}");
+    return 0;
+}

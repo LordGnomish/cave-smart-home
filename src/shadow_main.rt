@@ -1,0 +1,34 @@
+#![targets("x86_64-linux")]
+
+use reconciliation_policy::{may_propose, fresh_age};
+
+/// Exactly eight numeric arguments. The first six are independently validated
+/// binary facts; age and ttl are seconds. No credentials, config or device I/O.
+/// Output is a proposal only. Unknown/malformed input is rejected.
+#[unconfined]
+fn main() -> u8 {
+    let mut args = std::env::args();
+    let _ = args.next();
+    let Some(owned_arg) = args.next() else { return 2; };
+    let Ok(owned) = owned_arg.parse::<u32>() else { return 2; };
+    let Some(fresh_arg) = args.next() else { return 2; };
+    let Ok(fresh) = fresh_arg.parse::<u32>() else { return 2; };
+    let Some(hold_arg) = args.next() else { return 2; };
+    let Ok(hold) = hold_arg.parse::<u32>() else { return 2; };
+    let Some(safe_arg) = args.next() else { return 2; };
+    let Ok(safe) = safe_arg.parse::<u32>() else { return 2; };
+    let Some(drift_arg) = args.next() else { return 2; };
+    let Ok(drift) = drift_arg.parse::<u32>() else { return 2; };
+    let Some(outstanding_arg) = args.next() else { return 2; };
+    let Ok(outstanding) = outstanding_arg.parse::<u32>() else { return 2; };
+    let Some(age_arg) = args.next() else { return 2; };
+    let Ok(age) = age_arg.parse::<u32>() else { return 2; };
+    let Some(ttl_arg) = args.next() else { return 2; };
+    let Ok(ttl) = ttl_arg.parse::<u32>() else { return 2; };
+    if args.next().is_some() || owned > 1 || fresh > 1 || hold > 1 || safe > 1 || drift > 1 || outstanding > 1 {
+        return 2;
+    }
+    let proposal = may_propose(owned == 1, fresh == 1 && fresh_age(age, ttl), hold == 1, safe == 1, drift == 1, outstanding == 1);
+    println!("{{\"may_propose\":{proposal},\"mode\":\"shadow_only\"}}");
+    return 0;
+}

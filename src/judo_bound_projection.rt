@@ -1,0 +1,524 @@
+#![targets("x86_64-linux")]
+use judo_status::{status_class,literal_leakage,reported_open_valid};
+use receipt_primitives::{Digest,digest_from_bytes};
+
+// Synthetic normalized JUDO observation boundary, not a wire driver. The
+// independently admitted host owns the expected scope, clock, profile, raw
+// response digest and exact attestation. Equality does not authenticate it;
+// the host must recompute digests and attest raw->normalized binding before
+// issuing records. No provider/valve/flood control or physical-position claim.
+#[derive(Copy,Clone,PartialEq,Eq,Debug)]
+pub struct Scope {pub device:u64,pub source:u64,pub profile:u64,pub firmware:u64,pub epoch:u64,pub clock:u64,pub generation:u64}
+#[derive(Copy,Clone,PartialEq,Eq,Debug)]
+pub struct Expected {pub scope:Scope,pub ttl:u64}
+#[derive(Copy,Clone,PartialEq,Eq,Debug)]
+pub enum Latch {Unknown,Clear,Latched}
+#[derive(Copy,Clone,PartialEq,Eq,Debug)]
+pub struct Cursor {pub scope:Scope,pub sequence:u64,pub last_capture:u64,pub last_now:u64,pub latch:Latch}
+#[derive(Copy,Clone,PartialEq,Eq,Debug)]
+pub struct Sample {
+    pub scope:Scope,pub sequence:u64,pub capture:u64,pub received:u64,
+    pub device_type:u8,pub status_length:u8,pub busy:bool,
+    pub raw_status:[u8;4],pub raw_digest:Option<Digest>
+}
+#[derive(Copy,Clone,PartialEq,Eq,Debug)]
+pub struct Receipt {pub sample:Sample,pub ttl:u64,pub receipt_digest:Option<Digest>}
+#[derive(Copy,Clone)]
+pub struct Attestation {pub verified:bool,pub receipt:Receipt}
+#[derive(Copy,Clone,PartialEq,Eq,Debug)]
+pub enum Age {Missing,Unavailable,Invalid,Stale,Fresh,Replay}
+#[derive(Copy,Clone,PartialEq,Eq,Debug)]
+// Classification only; not a claim that every OEM status bit is known.
+pub enum Decode {Unknown,Classified}
+#[derive(Copy,Clone,PartialEq,Eq,Debug)]
+pub enum Alarm {Unknown,NoKnownAlert,Alert}
+#[derive(Copy,Clone)]
+pub struct Observation {
+    pub age:Age,pub decode:Decode,pub alarm:Alarm,
+    pub prior_latch:Latch,pub next_latch:Latch,pub next_cursor:Option<Cursor>,
+    pub literal_leak:Option<bool>,pub reported_open_flag:Option<bool>,
+    pub alarm_review_required:bool,pub overall_health_known:bool,
+    pub physical_valve_position_known:bool,pub control_authority:bool
+}
+fn denied(age:Age,latch:Latch)->Observation {
+    return Observation {age,decode:Decode::Unknown,alarm:Alarm::Unknown,prior_latch:latch,next_latch:latch,next_cursor:None,
+        literal_leak:None,reported_open_flag:None,alarm_review_required:true,overall_health_known:false,
+        physical_valve_position_known:false,control_authority:false};
+}
+fn valid_scope(s:Scope)->bool {
+    return s.device!=0 && s.source!=0 && s.profile!=0 && s.firmware!=0 && s.epoch!=0 && s.clock!=0 && s.generation!=0;
+}
+// Cursor is a trusted host-side persisted state. Never persist an output
+// without next_cursor, never reset latch on epoch/profile change. Atomic
+// compare-and-consume and operator latch reset are outside this module.
+pub fn observe(expected:Expected,prior:Option<Cursor>,sample:Option<Sample>,receipt:Option<Receipt>,attestation:Option<Attestation>,now:u64)->Observation {
+    if !valid_scope(expected.scope) {return denied(Age::Invalid,Latch::Unknown);}
+    let Some(c)=prior else {return denied(Age::Unavailable,Latch::Unknown);};
+    if c.scope!=expected.scope || (c.sequence==0 && c.last_capture!=0) ||
+       (c.sequence!=0 && (c.last_capture==0 || c.last_now<c.last_capture)) {return denied(Age::Invalid,Latch::Unknown);}
+    let latch=c.latch;
+    if expected.ttl==0 || expected.ttl>86400 {return denied(Age::Invalid,latch);}
+    let Some(s)=sample else {return denied(Age::Missing,latch);};
+    let Some(r)=receipt else {return denied(Age::Unavailable,latch);};
+    let Some(a)=attestation else {return denied(Age::Unavailable,latch);};
+    if !a.verified || s.raw_digest.is_none() || r.receipt_digest.is_none() {return denied(Age::Unavailable,latch);}
+    if r!=a.receipt || r.sample!=s || s.scope!=expected.scope || r.ttl!=expected.ttl {return denied(Age::Invalid,latch);}
+    if s.device_type!=68 || s.status_length!=4 || s.busy || s.capture==0 || s.received==0 || now==0 ||
+       s.capture>s.received || s.received>now || now<c.last_now {return denied(Age::Invalid,latch);}
+    if s.sequence==0 || s.sequence<=c.sequence || s.capture<=c.last_capture {return denied(Age::Replay,latch);}
+    let Some(age)=now.checked_sub(s.capture) else {return denied(Age::Invalid,latch);};
+    if age>=expected.ttl {return denied(Age::Stale,latch);}
+    // Exact 4 bytes in the admitted, synthetic little-endian normalized
+    // profile, no command map or raw OEM transport inference.
+    let w=(s.raw_status[0] as u32)|((s.raw_status[1] as u32)<<8)|((s.raw_status[2] as u32)<<16)|((s.raw_status[3] as u32)<<24);
+    let status=status_class(s.device_type,s.status_length,w,true,true,false);
+    let alarm=if status==0 {Alarm::NoKnownAlert} else if status==1 {Alarm::Alert} else {Alarm::Unknown};
+    let next=if alarm==Alarm::Alert {Latch::Latched} else {latch};
+    let cursor=Cursor {scope:c.scope,sequence:s.sequence,last_capture:s.capture,last_now:now,latch:next};
+    let (decode,leak,opened)=if alarm==Alarm::Unknown {(Decode::Unknown,None,None)} else {
+        let open=reported_open_valid(s.device_type,s.status_length,w,true,true,false);
+        (Decode::Classified,Some(literal_leakage(s.device_type,s.status_length,w,true,true,false)),if open {Some(true)} else {None})
+    };
+    return Observation {age:Age::Fresh,decode,alarm,prior_latch:latch,next_latch:next,next_cursor:Some(cursor),
+        literal_leak:leak,reported_open_flag:opened,alarm_review_required:next!=Latch::Clear || alarm!=Alarm::NoKnownAlert,
+        overall_health_known:false,physical_valve_position_known:false,control_authority:false};
+}
+#[cfg(test)]
+fn scope()->Scope {Scope{device:1,source:2,profile:3,firmware:4,epoch:5,clock:6,generation:7}}
+#[cfg(test)]
+fn expected()->Expected {Expected{scope:scope(),ttl:60}}
+#[cfg(test)]
+fn prior(latch:Latch)->Cursor {Cursor{scope:scope(),sequence:1,last_capture:90,last_now:95,latch}}
+#[cfg(test)]
+fn sample(raw:[u8;4])->Sample {Sample{scope:scope(),sequence:2,capture:100,received:102,device_type:68,status_length:4,busy:false,raw_status:raw,raw_digest:digest_from_bytes([1u8;32])}}
+#[cfg(test)]
+fn receipt(s:Sample,ttl:u64)->Receipt {Receipt{sample:s,ttl,receipt_digest:digest_from_bytes([2u8;32])}}
+#[cfg(test)]
+fn attestation(r:Receipt,verified:bool)->Attestation {Attestation{verified,receipt:r}}
+#[cfg(test)]
+fn run(s:Sample,c:Cursor,now:u64)->Observation {let r=receipt(s,60);observe(expected(),Some(c),Some(s),Some(r),Some(attestation(r,true)),now)}
+#[cfg(test)]
+fn inert(o:Observation)->bool {return !o.overall_health_known && !o.physical_valve_position_known && !o.control_authority;}
+
+#[test]
+fn legacy_nominal_zero(){
+    let mut x=sample([0u8,0u8,0u8,0u8]);x.device_type=68;x.status_length=4;x.busy=false;x.capture=100;x.received=102;
+    let mut cfg=expected();cfg.ttl=60;let r=receipt(x,cfg.ttl);
+    let o=observe(cfg,Some(prior(Latch::Clear)),Some(x),Some(r),Some(attestation(r,true)),110);
+    assert!(o.age==Age::Fresh && o.alarm==Alarm::NoKnownAlert && o.next_latch==Latch::Clear && o.alarm_review_required==false && inert(o));
+    assert!(o.literal_leak==Some(false) && o.reported_open_flag==None);
+    assert!(o.decode==Decode::Classified && o.next_cursor.is_some()==true);
+}
+
+#[test]
+fn legacy_oem_holiday_open(){
+    let mut x=sample([4u8,64u8,0u8,0u8]);x.device_type=68;x.status_length=4;x.busy=false;x.capture=100;x.received=102;
+    let mut cfg=expected();cfg.ttl=60;let r=receipt(x,cfg.ttl);
+    let o=observe(cfg,Some(prior(Latch::Clear)),Some(x),Some(r),Some(attestation(r,true)),110);
+    assert!(o.age==Age::Fresh && o.alarm==Alarm::NoKnownAlert && o.next_latch==Latch::Clear && o.alarm_review_required==false && inert(o));
+    assert!(o.literal_leak==Some(false) && o.reported_open_flag==Some(true));
+    assert!(o.decode==Decode::Classified && o.next_cursor.is_some()==true);
+}
+
+#[test]
+fn legacy_duration_close(){
+    let mut x=sample([32u8,0u8,0u8,0u8]);x.device_type=68;x.status_length=4;x.busy=false;x.capture=100;x.received=102;
+    let mut cfg=expected();cfg.ttl=60;let r=receipt(x,cfg.ttl);
+    let o=observe(cfg,Some(prior(Latch::Clear)),Some(x),Some(r),Some(attestation(r,true)),110);
+    assert!(o.age==Age::Fresh && o.alarm==Alarm::Alert && o.next_latch==Latch::Latched && o.alarm_review_required==true && inert(o));
+    assert!(o.literal_leak==Some(false) && o.reported_open_flag==None);
+    assert!(o.decode==Decode::Classified && o.next_cursor.is_some()==true);
+}
+
+#[test]
+fn legacy_literal_leak(){
+    let mut x=sample([64u8,0u8,0u8,0u8]);x.device_type=68;x.status_length=4;x.busy=false;x.capture=100;x.received=102;
+    let mut cfg=expected();cfg.ttl=60;let r=receipt(x,cfg.ttl);
+    let o=observe(cfg,Some(prior(Latch::Clear)),Some(x),Some(r),Some(attestation(r,true)),110);
+    assert!(o.age==Age::Fresh && o.alarm==Alarm::Alert && o.next_latch==Latch::Latched && o.alarm_review_required==true && inert(o));
+    assert!(o.literal_leak==Some(true) && o.reported_open_flag==None);
+    assert!(o.decode==Decode::Classified && o.next_cursor.is_some()==true);
+}
+
+#[test]
+fn legacy_volume_limit(){
+    let mut x=sample([8u8,0u8,0u8,0u8]);x.device_type=68;x.status_length=4;x.busy=false;x.capture=100;x.received=102;
+    let mut cfg=expected();cfg.ttl=60;let r=receipt(x,cfg.ttl);
+    let o=observe(cfg,Some(prior(Latch::Clear)),Some(x),Some(r),Some(attestation(r,true)),110);
+    assert!(o.age==Age::Fresh && o.alarm==Alarm::Alert && o.next_latch==Latch::Latched && o.alarm_review_required==true && inert(o));
+    assert!(o.literal_leak==Some(false) && o.reported_open_flag==None);
+    assert!(o.decode==Decode::Classified && o.next_cursor.is_some()==true);
+}
+
+#[test]
+fn legacy_flow_limit(){
+    let mut x=sample([16u8,0u8,0u8,0u8]);x.device_type=68;x.status_length=4;x.busy=false;x.capture=100;x.received=102;
+    let mut cfg=expected();cfg.ttl=60;let r=receipt(x,cfg.ttl);
+    let o=observe(cfg,Some(prior(Latch::Clear)),Some(x),Some(r),Some(attestation(r,true)),110);
+    assert!(o.age==Age::Fresh && o.alarm==Alarm::Alert && o.next_latch==Latch::Latched && o.alarm_review_required==true && inert(o));
+    assert!(o.literal_leak==Some(false) && o.reported_open_flag==None);
+    assert!(o.decode==Decode::Classified && o.next_cursor.is_some()==true);
+}
+
+#[test]
+fn legacy_microleak_alert(){
+    let mut x=sample([0u8,1u8,0u8,0u8]);x.device_type=68;x.status_length=4;x.busy=false;x.capture=100;x.received=102;
+    let mut cfg=expected();cfg.ttl=60;let r=receipt(x,cfg.ttl);
+    let o=observe(cfg,Some(prior(Latch::Clear)),Some(x),Some(r),Some(attestation(r,true)),110);
+    assert!(o.age==Age::Fresh && o.alarm==Alarm::Alert && o.next_latch==Latch::Latched && o.alarm_review_required==true && inert(o));
+    assert!(o.literal_leak==Some(false) && o.reported_open_flag==None);
+    assert!(o.decode==Decode::Classified && o.next_cursor.is_some()==true);
+}
+
+#[test]
+fn legacy_concurrent_duration_leak(){
+    let mut x=sample([96u8,0u8,0u8,0u8]);x.device_type=68;x.status_length=4;x.busy=false;x.capture=100;x.received=102;
+    let mut cfg=expected();cfg.ttl=60;let r=receipt(x,cfg.ttl);
+    let o=observe(cfg,Some(prior(Latch::Clear)),Some(x),Some(r),Some(attestation(r,true)),110);
+    assert!(o.age==Age::Fresh && o.alarm==Alarm::Alert && o.next_latch==Latch::Latched && o.alarm_review_required==true && inert(o));
+    assert!(o.literal_leak==Some(true) && o.reported_open_flag==None);
+    assert!(o.decode==Decode::Classified && o.next_cursor.is_some()==true);
+}
+
+#[test]
+fn legacy_manual_closure(){
+    let mut x=sample([2u8,0u8,0u8,0u8]);x.device_type=68;x.status_length=4;x.busy=false;x.capture=100;x.received=102;
+    let mut cfg=expected();cfg.ttl=60;let r=receipt(x,cfg.ttl);
+    let o=observe(cfg,Some(prior(Latch::Clear)),Some(x),Some(r),Some(attestation(r,true)),110);
+    assert!(o.age==Age::Fresh && o.alarm==Alarm::NoKnownAlert && o.next_latch==Latch::Clear && o.alarm_review_required==false && inert(o));
+    assert!(o.literal_leak==Some(false) && o.reported_open_flag==None);
+    assert!(o.decode==Decode::Classified && o.next_cursor.is_some()==true);
+}
+
+#[test]
+fn legacy_busy(){
+    let mut x=sample([64u8,0u8,0u8,0u8]);x.device_type=68;x.status_length=4;x.busy=true;x.capture=100;x.received=102;
+    let mut cfg=expected();cfg.ttl=60;let r=receipt(x,cfg.ttl);
+    let o=observe(cfg,Some(prior(Latch::Clear)),Some(x),Some(r),Some(attestation(r,true)),110);
+    assert!(o.age!=Age::Fresh && o.age!=Age::Stale && o.alarm==Alarm::Unknown && o.next_latch==Latch::Clear && o.alarm_review_required==true && inert(o));
+    assert!(o.literal_leak==None && o.reported_open_flag==None);
+    assert!(o.decode==Decode::Unknown && o.next_cursor.is_some()==false);
+}
+
+#[test]
+fn legacy_stale(){
+    let mut x=sample([64u8,0u8,0u8,0u8]);x.device_type=68;x.status_length=4;x.busy=false;x.capture=100;x.received=102;
+    let mut cfg=expected();cfg.ttl=60;let r=receipt(x,cfg.ttl);
+    let o=observe(cfg,Some(prior(Latch::Clear)),Some(x),Some(r),Some(attestation(r,true)),160);
+    assert!(o.age==Age::Stale && o.alarm==Alarm::Unknown && o.next_latch==Latch::Clear && o.alarm_review_required==true && inert(o));
+    assert!(o.literal_leak==None && o.reported_open_flag==None);
+    assert!(o.decode==Decode::Unknown && o.next_cursor.is_some()==false);
+}
+
+#[test]
+fn legacy_bad_upstream(){
+    let mut x=sample([64u8,0u8,0u8,0u8]);x.device_type=68;x.status_length=4;x.busy=false;x.capture=100;x.received=102;
+    let mut cfg=expected();cfg.ttl=60;let r=receipt(x,cfg.ttl);
+    let o=observe(cfg,Some(prior(Latch::Clear)),Some(x),Some(r),Some(attestation(r,false)),110);
+    assert!(o.age!=Age::Fresh && o.age!=Age::Stale && o.alarm==Alarm::Unknown && o.next_latch==Latch::Clear && o.alarm_review_required==true && inert(o));
+    assert!(o.literal_leak==None && o.reported_open_flag==None);
+    assert!(o.decode==Decode::Unknown && o.next_cursor.is_some()==false);
+}
+
+#[test]
+fn legacy_wrong_type(){
+    let mut x=sample([64u8,0u8,0u8,0u8]);x.device_type=67;x.status_length=4;x.busy=false;x.capture=100;x.received=102;
+    let mut cfg=expected();cfg.ttl=60;let r=receipt(x,cfg.ttl);
+    let o=observe(cfg,Some(prior(Latch::Clear)),Some(x),Some(r),Some(attestation(r,true)),110);
+    assert!(o.age!=Age::Fresh && o.age!=Age::Stale && o.alarm==Alarm::Unknown && o.next_latch==Latch::Clear && o.alarm_review_required==true && inert(o));
+    assert!(o.literal_leak==None && o.reported_open_flag==None);
+    assert!(o.decode==Decode::Unknown && o.next_cursor.is_some()==false);
+}
+
+#[test]
+fn legacy_short(){
+    let mut x=sample([64u8,0u8,0u8,0u8]);x.device_type=68;x.status_length=3;x.busy=false;x.capture=100;x.received=102;
+    let mut cfg=expected();cfg.ttl=60;let r=receipt(x,cfg.ttl);
+    let o=observe(cfg,Some(prior(Latch::Clear)),Some(x),Some(r),Some(attestation(r,true)),110);
+    assert!(o.age!=Age::Fresh && o.age!=Age::Stale && o.alarm==Alarm::Unknown && o.next_latch==Latch::Clear && o.alarm_review_required==true && inert(o));
+    assert!(o.literal_leak==None && o.reported_open_flag==None);
+    assert!(o.decode==Decode::Unknown && o.next_cursor.is_some()==false);
+}
+
+#[test]
+fn legacy_long(){
+    let mut x=sample([64u8,0u8,0u8,0u8]);x.device_type=68;x.status_length=5;x.busy=false;x.capture=100;x.received=102;
+    let mut cfg=expected();cfg.ttl=60;let r=receipt(x,cfg.ttl);
+    let o=observe(cfg,Some(prior(Latch::Clear)),Some(x),Some(r),Some(attestation(r,true)),110);
+    assert!(o.age!=Age::Fresh && o.age!=Age::Stale && o.alarm==Alarm::Unknown && o.next_latch==Latch::Clear && o.alarm_review_required==true && inert(o));
+    assert!(o.literal_leak==None && o.reported_open_flag==None);
+    assert!(o.decode==Decode::Unknown && o.next_cursor.is_some()==false);
+}
+
+#[test]
+fn legacy_unknown_bit(){
+    let mut x=sample([0u8,2u8,0u8,0u8]);x.device_type=68;x.status_length=4;x.busy=false;x.capture=100;x.received=102;
+    let mut cfg=expected();cfg.ttl=60;let r=receipt(x,cfg.ttl);
+    let o=observe(cfg,Some(prior(Latch::Clear)),Some(x),Some(r),Some(attestation(r,true)),110);
+    assert!(o.age==Age::Fresh && o.alarm==Alarm::Unknown && o.next_latch==Latch::Clear && o.alarm_review_required==true && inert(o));
+    assert!(o.literal_leak==None && o.reported_open_flag==None);
+    assert!(o.decode==Decode::Unknown && o.next_cursor.is_some()==true);
+}
+
+#[test]
+fn legacy_unknown_with_leak(){
+    let mut x=sample([64u8,2u8,0u8,0u8]);x.device_type=68;x.status_length=4;x.busy=false;x.capture=100;x.received=102;
+    let mut cfg=expected();cfg.ttl=60;let r=receipt(x,cfg.ttl);
+    let o=observe(cfg,Some(prior(Latch::Clear)),Some(x),Some(r),Some(attestation(r,true)),110);
+    assert!(o.age==Age::Fresh && o.alarm==Alarm::Alert && o.next_latch==Latch::Latched && o.alarm_review_required==true && inert(o));
+    assert!(o.literal_leak==Some(true) && o.reported_open_flag==None);
+    assert!(o.decode==Decode::Classified && o.next_cursor.is_some()==true);
+}
+
+#[test]
+fn legacy_unknown_with_reported_open(){
+    let mut x=sample([0u8,66u8,0u8,0u8]);x.device_type=68;x.status_length=4;x.busy=false;x.capture=100;x.received=102;
+    let mut cfg=expected();cfg.ttl=60;let r=receipt(x,cfg.ttl);
+    let o=observe(cfg,Some(prior(Latch::Clear)),Some(x),Some(r),Some(attestation(r,true)),110);
+    assert!(o.age==Age::Fresh && o.alarm==Alarm::Unknown && o.next_latch==Latch::Clear && o.alarm_review_required==true && inert(o));
+    assert!(o.literal_leak==None && o.reported_open_flag==None);
+    assert!(o.decode==Decode::Unknown && o.next_cursor.is_some()==true);
+}
+
+#[test]
+fn legacy_reported_open_with_alert(){
+    let mut x=sample([32u8,64u8,0u8,0u8]);x.device_type=68;x.status_length=4;x.busy=false;x.capture=100;x.received=102;
+    let mut cfg=expected();cfg.ttl=60;let r=receipt(x,cfg.ttl);
+    let o=observe(cfg,Some(prior(Latch::Clear)),Some(x),Some(r),Some(attestation(r,true)),110);
+    assert!(o.age==Age::Fresh && o.alarm==Alarm::Alert && o.next_latch==Latch::Latched && o.alarm_review_required==true && inert(o));
+    assert!(o.literal_leak==Some(false) && o.reported_open_flag==Some(true));
+    assert!(o.decode==Decode::Classified && o.next_cursor.is_some()==true);
+}
+
+#[test]
+fn legacy_all_bits(){
+    let mut x=sample([255u8,255u8,255u8,255u8]);x.device_type=68;x.status_length=4;x.busy=false;x.capture=100;x.received=102;
+    let mut cfg=expected();cfg.ttl=60;let r=receipt(x,cfg.ttl);
+    let o=observe(cfg,Some(prior(Latch::Clear)),Some(x),Some(r),Some(attestation(r,true)),110);
+    assert!(o.age==Age::Fresh && o.alarm==Alarm::Alert && o.next_latch==Latch::Latched && o.alarm_review_required==true && inert(o));
+    assert!(o.literal_leak==Some(true) && o.reported_open_flag==None);
+    assert!(o.decode==Decode::Classified && o.next_cursor.is_some()==true);
+}
+
+#[test]
+fn legacy_unverified_identity(){
+    let mut x=sample([0u8,0u8,0u8,0u8]);x.device_type=68;x.status_length=4;x.busy=false;x.capture=100;x.received=102;
+    let mut cfg=expected();cfg.ttl=60;let r=receipt(x,cfg.ttl);
+    let o=observe(cfg,Some(prior(Latch::Clear)),Some(x),Some(r),Some(attestation(r,false)),110);
+    assert!(o.age!=Age::Fresh && o.age!=Age::Stale && o.alarm==Alarm::Unknown && o.next_latch==Latch::Clear && o.alarm_review_required==true && inert(o));
+    assert!(o.literal_leak==None && o.reported_open_flag==None);
+    assert!(o.decode==Decode::Unknown && o.next_cursor.is_some()==false);
+}
+
+#[test]
+fn legacy_unverified_source(){
+    let mut x=sample([0u8,0u8,0u8,0u8]);x.device_type=68;x.status_length=4;x.busy=false;x.capture=100;x.received=102;
+    let mut cfg=expected();cfg.ttl=60;let r=receipt(x,cfg.ttl);
+    let o=observe(cfg,Some(prior(Latch::Clear)),Some(x),Some(r),Some(attestation(r,false)),110);
+    assert!(o.age!=Age::Fresh && o.age!=Age::Stale && o.alarm==Alarm::Unknown && o.next_latch==Latch::Clear && o.alarm_review_required==true && inert(o));
+    assert!(o.literal_leak==None && o.reported_open_flag==None);
+    assert!(o.decode==Decode::Unknown && o.next_cursor.is_some()==false);
+}
+
+#[test]
+fn legacy_unverified_clock(){
+    let mut x=sample([0u8,0u8,0u8,0u8]);x.device_type=68;x.status_length=4;x.busy=false;x.capture=100;x.received=102;
+    let mut cfg=expected();cfg.ttl=60;let r=receipt(x,cfg.ttl);
+    let o=observe(cfg,Some(prior(Latch::Clear)),Some(x),Some(r),Some(attestation(r,false)),110);
+    assert!(o.age!=Age::Fresh && o.age!=Age::Stale && o.alarm==Alarm::Unknown && o.next_latch==Latch::Clear && o.alarm_review_required==true && inert(o));
+    assert!(o.literal_leak==None && o.reported_open_flag==None);
+    assert!(o.decode==Decode::Unknown && o.next_cursor.is_some()==false);
+}
+
+#[test]
+fn legacy_future_observation(){
+    let mut x=sample([0u8,0u8,0u8,0u8]);x.device_type=68;x.status_length=4;x.busy=false;x.capture=111;x.received=102;
+    let mut cfg=expected();cfg.ttl=60;let r=receipt(x,cfg.ttl);
+    let o=observe(cfg,Some(prior(Latch::Clear)),Some(x),Some(r),Some(attestation(r,true)),110);
+    assert!(o.age!=Age::Fresh && o.age!=Age::Stale && o.alarm==Alarm::Unknown && o.next_latch==Latch::Clear && o.alarm_review_required==true && inert(o));
+    assert!(o.literal_leak==None && o.reported_open_flag==None);
+    assert!(o.decode==Decode::Unknown && o.next_cursor.is_some()==false);
+}
+
+#[test]
+fn legacy_receipt_before_observation(){
+    let mut x=sample([0u8,0u8,0u8,0u8]);x.device_type=68;x.status_length=4;x.busy=false;x.capture=100;x.received=99;
+    let mut cfg=expected();cfg.ttl=60;let r=receipt(x,cfg.ttl);
+    let o=observe(cfg,Some(prior(Latch::Clear)),Some(x),Some(r),Some(attestation(r,true)),110);
+    assert!(o.age!=Age::Fresh && o.age!=Age::Stale && o.alarm==Alarm::Unknown && o.next_latch==Latch::Clear && o.alarm_review_required==true && inert(o));
+    assert!(o.literal_leak==None && o.reported_open_flag==None);
+    assert!(o.decode==Decode::Unknown && o.next_cursor.is_some()==false);
+}
+
+#[test]
+fn legacy_future_receipt(){
+    let mut x=sample([0u8,0u8,0u8,0u8]);x.device_type=68;x.status_length=4;x.busy=false;x.capture=100;x.received=111;
+    let mut cfg=expected();cfg.ttl=60;let r=receipt(x,cfg.ttl);
+    let o=observe(cfg,Some(prior(Latch::Clear)),Some(x),Some(r),Some(attestation(r,true)),110);
+    assert!(o.age!=Age::Fresh && o.age!=Age::Stale && o.alarm==Alarm::Unknown && o.next_latch==Latch::Clear && o.alarm_review_required==true && inert(o));
+    assert!(o.literal_leak==None && o.reported_open_flag==None);
+    assert!(o.decode==Decode::Unknown && o.next_cursor.is_some()==false);
+}
+
+#[test]
+fn legacy_zero_stamp(){
+    let mut x=sample([0u8,0u8,0u8,0u8]);x.device_type=68;x.status_length=4;x.busy=false;x.capture=0;x.received=102;
+    let mut cfg=expected();cfg.ttl=60;let r=receipt(x,cfg.ttl);
+    let o=observe(cfg,Some(prior(Latch::Clear)),Some(x),Some(r),Some(attestation(r,true)),110);
+    assert!(o.age!=Age::Fresh && o.age!=Age::Stale && o.alarm==Alarm::Unknown && o.next_latch==Latch::Clear && o.alarm_review_required==true && inert(o));
+    assert!(o.literal_leak==None && o.reported_open_flag==None);
+    assert!(o.decode==Decode::Unknown && o.next_cursor.is_some()==false);
+}
+
+#[test]
+fn legacy_zero_ttl(){
+    let mut x=sample([0u8,0u8,0u8,0u8]);x.device_type=68;x.status_length=4;x.busy=false;x.capture=100;x.received=102;
+    let mut cfg=expected();cfg.ttl=0;let r=receipt(x,cfg.ttl);
+    let o=observe(cfg,Some(prior(Latch::Clear)),Some(x),Some(r),Some(attestation(r,true)),110);
+    assert!(o.age!=Age::Fresh && o.age!=Age::Stale && o.alarm==Alarm::Unknown && o.next_latch==Latch::Clear && o.alarm_review_required==true && inert(o));
+    assert!(o.literal_leak==None && o.reported_open_flag==None);
+    assert!(o.decode==Decode::Unknown && o.next_cursor.is_some()==false);
+}
+
+#[test]
+fn legacy_invalid_ttl(){
+    let mut x=sample([0u8,0u8,0u8,0u8]);x.device_type=68;x.status_length=4;x.busy=false;x.capture=100;x.received=102;
+    let mut cfg=expected();cfg.ttl=86401;let r=receipt(x,cfg.ttl);
+    let o=observe(cfg,Some(prior(Latch::Clear)),Some(x),Some(r),Some(attestation(r,true)),110);
+    assert!(o.age!=Age::Fresh && o.age!=Age::Stale && o.alarm==Alarm::Unknown && o.next_latch==Latch::Clear && o.alarm_review_required==true && inert(o));
+    assert!(o.literal_leak==None && o.reported_open_flag==None);
+    assert!(o.decode==Decode::Unknown && o.next_cursor.is_some()==false);
+}
+
+#[test]
+fn legacy_invalid_prior(){
+    let mut x=sample([0u8,0u8,0u8,0u8]);x.device_type=68;x.status_length=4;x.busy=false;x.capture=100;x.received=102;
+    let mut cfg=expected();cfg.ttl=60;let r=receipt(x,cfg.ttl);
+    let o=observe(cfg,None,Some(x),Some(r),Some(attestation(r,true)),110);
+    assert!(o.age!=Age::Fresh && o.age!=Age::Stale && o.alarm==Alarm::Unknown && o.next_latch==Latch::Unknown && o.alarm_review_required==true && inert(o));
+    assert!(o.literal_leak==None && o.reported_open_flag==None);
+    assert!(o.decode==Decode::Unknown && o.next_cursor.is_some()==false);
+}
+
+#[test]
+fn legacy_fresh_edge(){
+    let mut x=sample([0u8,0u8,0u8,0u8]);x.device_type=68;x.status_length=4;x.busy=false;x.capture=100;x.received=102;
+    let mut cfg=expected();cfg.ttl=60;let r=receipt(x,cfg.ttl);
+    let o=observe(cfg,Some(prior(Latch::Clear)),Some(x),Some(r),Some(attestation(r,true)),159);
+    assert!(o.age==Age::Fresh && o.alarm==Alarm::NoKnownAlert && o.next_latch==Latch::Clear && o.alarm_review_required==false && inert(o));
+    assert!(o.literal_leak==Some(false) && o.reported_open_flag==None);
+    assert!(o.decode==Decode::Classified && o.next_cursor.is_some()==true);
+}
+
+#[test]
+fn legacy_expiry_edge(){
+    let mut x=sample([0u8,0u8,0u8,0u8]);x.device_type=68;x.status_length=4;x.busy=false;x.capture=100;x.received=102;
+    let mut cfg=expected();cfg.ttl=60;let r=receipt(x,cfg.ttl);
+    let o=observe(cfg,Some(prior(Latch::Clear)),Some(x),Some(r),Some(attestation(r,true)),160);
+    assert!(o.age==Age::Stale && o.alarm==Alarm::Unknown && o.next_latch==Latch::Clear && o.alarm_review_required==true && inert(o));
+    assert!(o.literal_leak==None && o.reported_open_flag==None);
+    assert!(o.decode==Decode::Unknown && o.next_cursor.is_some()==false);
+}
+
+#[test]
+fn legacy_latched_fresh_clear(){
+    let mut x=sample([0u8,0u8,0u8,0u8]);x.device_type=68;x.status_length=4;x.busy=false;x.capture=100;x.received=102;
+    let mut cfg=expected();cfg.ttl=60;let r=receipt(x,cfg.ttl);
+    let o=observe(cfg,Some(prior(Latch::Latched)),Some(x),Some(r),Some(attestation(r,true)),110);
+    assert!(o.age==Age::Fresh && o.alarm==Alarm::NoKnownAlert && o.next_latch==Latch::Latched && o.alarm_review_required==true && inert(o));
+    assert!(o.literal_leak==Some(false) && o.reported_open_flag==None);
+    assert!(o.decode==Decode::Classified && o.next_cursor.is_some()==true);
+}
+
+#[test]
+fn legacy_latched_stale(){
+    let mut x=sample([0u8,0u8,0u8,0u8]);x.device_type=68;x.status_length=4;x.busy=false;x.capture=100;x.received=102;
+    let mut cfg=expected();cfg.ttl=60;let r=receipt(x,cfg.ttl);
+    let o=observe(cfg,Some(prior(Latch::Latched)),Some(x),Some(r),Some(attestation(r,true)),160);
+    assert!(o.age==Age::Stale && o.alarm==Alarm::Unknown && o.next_latch==Latch::Latched && o.alarm_review_required==true && inert(o));
+    assert!(o.literal_leak==None && o.reported_open_flag==None);
+    assert!(o.decode==Decode::Unknown && o.next_cursor.is_some()==false);
+}
+
+#[test]
+fn legacy_latched_untrusted_source(){
+    let mut x=sample([0u8,0u8,0u8,0u8]);x.device_type=68;x.status_length=4;x.busy=false;x.capture=100;x.received=102;
+    let mut cfg=expected();cfg.ttl=60;let r=receipt(x,cfg.ttl);
+    let o=observe(cfg,Some(prior(Latch::Latched)),Some(x),Some(r),Some(attestation(r,false)),110);
+    assert!(o.age!=Age::Fresh && o.age!=Age::Stale && o.alarm==Alarm::Unknown && o.next_latch==Latch::Latched && o.alarm_review_required==true && inert(o));
+    assert!(o.literal_leak==None && o.reported_open_flag==None);
+    assert!(o.decode==Decode::Unknown && o.next_cursor.is_some()==false);
+}
+
+#[test]
+fn legacy_prior_unknown_fresh_clear(){
+    let mut x=sample([0u8,0u8,0u8,0u8]);x.device_type=68;x.status_length=4;x.busy=false;x.capture=100;x.received=102;
+    let mut cfg=expected();cfg.ttl=60;let r=receipt(x,cfg.ttl);
+    let o=observe(cfg,Some(prior(Latch::Unknown)),Some(x),Some(r),Some(attestation(r,true)),110);
+    assert!(o.age==Age::Fresh && o.alarm==Alarm::NoKnownAlert && o.next_latch==Latch::Unknown && o.alarm_review_required==true && inert(o));
+    assert!(o.literal_leak==Some(false) && o.reported_open_flag==None);
+    assert!(o.decode==Decode::Classified && o.next_cursor.is_some()==true);
+}
+
+#[test]
+fn absent_sample_distinct(){let o=observe(expected(),Some(prior(Latch::Latched)),None,None,None,110);assert!(o.age==Age::Missing && o.next_latch==Latch::Latched && o.next_cursor.is_none() && inert(o));}
+#[test]
+fn absent_receipt_unavailable(){let o=observe(expected(),Some(prior(Latch::Latched)),Some(sample([0u8;4])),None,None,110);assert!(o.age==Age::Unavailable && o.next_latch==Latch::Latched && o.next_cursor.is_none());}
+#[test]
+fn absent_attestation_unavailable(){let s=sample([0u8;4]);let r=receipt(s,60);let o=observe(expected(),Some(prior(Latch::Clear)),Some(s),Some(r),None,110);assert!(o.age==Age::Unavailable && o.next_cursor.is_none());}
+#[test]
+fn matching_raw_word_but_foreign_scope(){let mut s=sample([0u8;4]);s.scope.source=99;let o=run(s,prior(Latch::Latched),110);assert!(o.age==Age::Invalid && o.next_latch==Latch::Latched && o.next_cursor.is_none());}
+#[test]
+fn foreign_device(){let mut s=sample([0u8;4]);s.scope.device=99;assert!(run(s,prior(Latch::Clear),110).age==Age::Invalid);}
+#[test]
+fn foreign_profile(){let mut s=sample([0u8;4]);s.scope.profile=99;assert!(run(s,prior(Latch::Clear),110).age==Age::Invalid);}
+#[test]
+fn foreign_firmware(){let mut s=sample([0u8;4]);s.scope.firmware=99;assert!(run(s,prior(Latch::Clear),110).age==Age::Invalid);}
+#[test]
+fn foreign_epoch(){let mut s=sample([0u8;4]);s.scope.epoch=99;assert!(run(s,prior(Latch::Clear),110).age==Age::Invalid);}
+#[test]
+fn foreign_clock(){let mut s=sample([0u8;4]);s.scope.clock=99;assert!(run(s,prior(Latch::Clear),110).age==Age::Invalid);}
+#[test]
+fn foreign_generation(){let mut s=sample([0u8;4]);s.scope.generation=99;assert!(run(s,prior(Latch::Clear),110).age==Age::Invalid);}
+#[test]
+fn raw_digest_missing(){let mut s=sample([0u8;4]);s.raw_digest=None;assert!(run(s,prior(Latch::Clear),110).age==Age::Unavailable);}
+#[test]
+fn receipt_digest_missing(){let s=sample([0u8;4]);let mut r=receipt(s,60);r.receipt_digest=None;let o=observe(expected(),Some(prior(Latch::Clear)),Some(s),Some(r),Some(attestation(r,true)),110);assert!(o.age==Age::Unavailable && o.next_cursor.is_none());}
+#[test]
+fn raw_status_changed_after_receipt(){let mut s=sample([0u8;4]);let r=receipt(s,60);s.raw_status=[64,0,0,0];let o=observe(expected(),Some(prior(Latch::Latched)),Some(s),Some(r),Some(attestation(r,true)),110);assert!(o.age==Age::Invalid && o.alarm==Alarm::Unknown && o.next_latch==Latch::Latched);}
+#[test]
+fn raw_digest_changed_after_receipt(){let mut s=sample([0u8;4]);let r=receipt(s,60);s.raw_digest=digest_from_bytes([5u8;32]);let o=observe(expected(),Some(prior(Latch::Clear)),Some(s),Some(r),Some(attestation(r,true)),110);assert!(o.age==Age::Invalid);}
+#[test]
+fn matched_raw_receipt_changed_after_attestation(){let s=sample([64,0,0,0]);let r=receipt(s,60);let a=attestation(r,true);let mut altered=sample([0u8;4]);altered.sequence=3;let ra=receipt(altered,60);let o=observe(expected(),Some(prior(Latch::Clear)),Some(altered),Some(ra),Some(a),110);assert!(o.age==Age::Invalid && o.next_cursor.is_none());}
+#[test]
+fn receipt_digest_changed_after_attestation(){let s=sample([0u8;4]);let mut r=receipt(s,60);let a=attestation(r,true);r.receipt_digest=digest_from_bytes([6u8;32]);assert!(observe(expected(),Some(prior(Latch::Clear)),Some(s),Some(r),Some(a),110).age==Age::Invalid);}
+#[test]
+fn ttl_changed_after_receipt(){let s=sample([0u8;4]);let r=receipt(s,61);assert!(observe(expected(),Some(prior(Latch::Clear)),Some(s),Some(r),Some(attestation(r,true)),110).age==Age::Invalid);}
+#[test]
+fn sequence_replay(){let mut s=sample([0u8;4]);s.sequence=1;let o=run(s,prior(Latch::Latched),110);assert!(o.age==Age::Replay && o.next_latch==Latch::Latched && o.next_cursor.is_none());}
+#[test]
+fn capture_replay_new_sequence(){let mut s=sample([0u8;4]);s.capture=90;let o=run(s,prior(Latch::Unknown),110);assert!(o.age==Age::Replay && o.next_latch==Latch::Unknown);}
+#[test]
+fn cursor_clock_rewind(){let s=sample([0u8;4]);let mut c=prior(Latch::Latched);c.last_now=111;let o=run(s,c,110);assert!(o.age==Age::Invalid && o.next_latch==Latch::Latched && o.next_cursor.is_none());}
+#[test]
+fn cursor_scope_mismatch(){let mut c=prior(Latch::Latched);c.scope.generation=99;let o=run(sample([0u8;4]),c,110);assert!(o.age==Age::Invalid && o.next_latch==Latch::Unknown && o.next_cursor.is_none());}
+#[test]
+fn missing_cursor_no_default_clear(){let s=sample([0u8;4]);let r=receipt(s,60);let o=observe(expected(),None,Some(s),Some(r),Some(attestation(r,true)),110);assert!(o.age==Age::Unavailable && o.next_latch==Latch::Unknown && o.next_cursor.is_none());}
+#[test]
+fn unknown_cursor_persists_across_clear_samples(){
+    let o=run(sample([0u8;4]),prior(Latch::Unknown),110);let Some(c)=o.next_cursor else {assert!(false);return;};
+    let mut s=sample([0u8;4]);s.sequence=3;s.capture=111;s.received=112;let p=run(s,c,115);
+    assert!(p.next_latch==Latch::Unknown && p.alarm==Alarm::NoKnownAlert && p.alarm_review_required);
+}
+#[test]
+fn alert_latches_and_later_clear_cannot_reset(){
+    let o=run(sample([64,0,0,0]),prior(Latch::Clear),110);let Some(c)=o.next_cursor else {assert!(false);return;};
+    assert!(o.next_latch==Latch::Latched && o.alarm==Alarm::Alert);
+    let mut s=sample([0u8;4]);s.sequence=3;s.capture=111;s.received=112;let p=run(s,c,115);
+    assert!(p.next_latch==Latch::Latched && p.alarm==Alarm::NoKnownAlert && p.alarm_review_required && inert(p));
+}
+#[test]
+fn cursor_update_exact(){
+    let o=run(sample([0u8;4]),prior(Latch::Clear),110);let Some(c)=o.next_cursor else {assert!(false);return;};
+    assert!(c.scope==scope() && c.sequence==2 && c.last_capture==100 && c.last_now==110 && c.latch==Latch::Clear);
+}

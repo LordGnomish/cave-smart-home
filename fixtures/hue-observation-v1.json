@@ -1,0 +1,382 @@
+{
+  "version": 1,
+  "scope": "Synthetic normalized Hue observations only, never commands or physical confirmation. Brightness is an independent setting; non-dimmable power and missing brightness do not imply off. Zero is representable normalized setting, not a physical output claim.",
+  "source": "https://developers.meethue.com/",
+  "fields": [
+    "transport_valid",
+    "connected",
+    "fresh",
+    "identity_verified",
+    "on_present",
+    "on",
+    "dimmable",
+    "brightness_present",
+    "brightness_basis_points"
+  ],
+  "output": [
+    "reported_power_class (0 unknown, 1 reported off, 2 reported on)",
+    "brightness_usable"
+  ],
+  "cases": [
+    {
+      "name": "off_retained_brightness",
+      "input": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        false,
+        true,
+        true,
+        7500
+      ],
+      "expected": [
+        1,
+        true
+      ]
+    },
+    {
+      "name": "on_full",
+      "input": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        10000
+      ],
+      "expected": [
+        2,
+        true
+      ]
+    },
+    {
+      "name": "on_zero_normalized",
+      "input": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        0
+      ],
+      "expected": [
+        2,
+        true
+      ]
+    },
+    {
+      "name": "on_min_basis_point",
+      "input": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        1
+      ],
+      "expected": [
+        2,
+        true
+      ]
+    },
+    {
+      "name": "off_zero",
+      "input": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        false,
+        true,
+        true,
+        0
+      ],
+      "expected": [
+        1,
+        true
+      ]
+    },
+    {
+      "name": "on_missing_brightness",
+      "input": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        false,
+        0
+      ],
+      "expected": [
+        2,
+        false
+      ]
+    },
+    {
+      "name": "off_missing_brightness",
+      "input": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        false,
+        true,
+        false,
+        0
+      ],
+      "expected": [
+        1,
+        false
+      ]
+    },
+    {
+      "name": "non_dimmable_on",
+      "input": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        false,
+        false,
+        0
+      ],
+      "expected": [
+        2,
+        false
+      ]
+    },
+    {
+      "name": "non_dimmable_spurious_brightness",
+      "input": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        false,
+        false,
+        true,
+        8000
+      ],
+      "expected": [
+        1,
+        false
+      ]
+    },
+    {
+      "name": "bad_brightness_range",
+      "input": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        10001
+      ],
+      "expected": [
+        2,
+        false
+      ]
+    },
+    {
+      "name": "max_u16_brightness",
+      "input": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        false,
+        true,
+        true,
+        65535
+      ],
+      "expected": [
+        1,
+        false
+      ]
+    },
+    {
+      "name": "missing_on",
+      "input": [
+        true,
+        true,
+        true,
+        true,
+        false,
+        true,
+        true,
+        true,
+        10000
+      ],
+      "expected": [
+        0,
+        false
+      ]
+    },
+    {
+      "name": "stale_on",
+      "input": [
+        true,
+        true,
+        false,
+        true,
+        true,
+        true,
+        true,
+        true,
+        10000
+      ],
+      "expected": [
+        0,
+        false
+      ]
+    },
+    {
+      "name": "stale_off",
+      "input": [
+        true,
+        true,
+        false,
+        true,
+        true,
+        false,
+        true,
+        true,
+        0
+      ],
+      "expected": [
+        0,
+        false
+      ]
+    },
+    {
+      "name": "disconnected_on",
+      "input": [
+        true,
+        false,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        5000
+      ],
+      "expected": [
+        0,
+        false
+      ]
+    },
+    {
+      "name": "disconnected_off",
+      "input": [
+        true,
+        false,
+        true,
+        true,
+        true,
+        false,
+        true,
+        true,
+        5000
+      ],
+      "expected": [
+        0,
+        false
+      ]
+    },
+    {
+      "name": "unknown_identity",
+      "input": [
+        true,
+        true,
+        true,
+        false,
+        true,
+        true,
+        true,
+        true,
+        5000
+      ],
+      "expected": [
+        0,
+        false
+      ]
+    },
+    {
+      "name": "bad_transport",
+      "input": [
+        false,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        5000
+      ],
+      "expected": [
+        0,
+        false
+      ]
+    },
+    {
+      "name": "all_invalid",
+      "input": [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        65535
+      ],
+      "expected": [
+        0,
+        false
+      ]
+    },
+    {
+      "name": "off_midpoint",
+      "input": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        false,
+        true,
+        true,
+        3731
+      ],
+      "expected": [
+        1,
+        true
+      ]
+    }
+  ]
+}

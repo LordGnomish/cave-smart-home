@@ -1,0 +1,200 @@
+{
+  "schema_version": 1,
+  "scope": "Synthetic pure predicate comparison; neither product-level parity nor hardware admission.",
+  "argument_order": {
+    "may_propose": [
+      "owned",
+      "fresh",
+      "hold",
+      "safe",
+      "drift",
+      "outstanding"
+    ],
+    "fresh_age": [
+      "age_seconds",
+      "ttl_seconds"
+    ]
+  },
+  "cases": [
+    {
+      "id": "all_true",
+      "predicate": "may_propose",
+      "args": [
+        true,
+        true,
+        false,
+        true,
+        true,
+        false
+      ],
+      "expected": true
+    },
+    {
+      "id": "neg_owned",
+      "predicate": "may_propose",
+      "args": [
+        false,
+        true,
+        false,
+        true,
+        true,
+        false
+      ],
+      "expected": false
+    },
+    {
+      "id": "neg_fresh",
+      "predicate": "may_propose",
+      "args": [
+        true,
+        false,
+        false,
+        true,
+        true,
+        false
+      ],
+      "expected": false
+    },
+    {
+      "id": "neg_hold",
+      "predicate": "may_propose",
+      "args": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        false
+      ],
+      "expected": false
+    },
+    {
+      "id": "neg_safe",
+      "predicate": "may_propose",
+      "args": [
+        true,
+        true,
+        false,
+        false,
+        true,
+        false
+      ],
+      "expected": false
+    },
+    {
+      "id": "neg_drift",
+      "predicate": "may_propose",
+      "args": [
+        true,
+        true,
+        false,
+        true,
+        false,
+        false
+      ],
+      "expected": false
+    },
+    {
+      "id": "neg_outstanding",
+      "predicate": "may_propose",
+      "args": [
+        true,
+        true,
+        false,
+        true,
+        true,
+        true
+      ],
+      "expected": false
+    },
+    {
+      "id": "held_and_outstanding",
+      "predicate": "may_propose",
+      "args": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "expected": false
+    },
+    {
+      "id": "all_false",
+      "predicate": "may_propose",
+      "args": [
+        false,
+        false,
+        true,
+        false,
+        false,
+        true
+      ],
+      "expected": false
+    },
+    {
+      "id": "age_zero",
+      "predicate": "fresh_age",
+      "args": [
+        0,
+        300
+      ],
+      "expected": true
+    },
+    {
+      "id": "age_below_ttl",
+      "predicate": "fresh_age",
+      "args": [
+        299,
+        300
+      ],
+      "expected": true
+    },
+    {
+      "id": "age_equal_ttl",
+      "predicate": "fresh_age",
+      "args": [
+        300,
+        300
+      ],
+      "expected": false
+    },
+    {
+      "id": "ttl_zero",
+      "predicate": "fresh_age",
+      "args": [
+        0,
+        0
+      ],
+      "expected": false
+    },
+    {
+      "id": "u32max_ttl_small_age",
+      "predicate": "fresh_age",
+      "args": [
+        1,
+        4294967295
+      ],
+      "expected": true
+    },
+    {
+      "id": "u32max_age",
+      "predicate": "fresh_age",
+      "args": [
+        4294967295,
+        4294967295
+      ],
+      "expected": false
+    },
+    {
+      "id": "u32max_age_short_ttl",
+      "predicate": "fresh_age",
+      "args": [
+        4294967295,
+        1
+      ],
+      "expected": false
+    }
+  ]
+}

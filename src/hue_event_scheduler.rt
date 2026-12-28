@@ -1,0 +1,308 @@
+// Pure plan scheduler; no GET authority. The verified read adapter must be
+// implemented inside this crate, consuming a protected provider receipt.
+// No public receipt constructor or completion method exists.
+use hue_event_ingress::{EventIngress,IngressEvent};
+use hue_observation::HueBoundResult;
+
+#[derive(Copy,Clone,PartialEq,Eq,Debug)]
+pub struct ReadBinding { bridge:u64,resource:u64,revision:u64,profile:u64 }
+impl ReadBinding {
+ pub fn new(bridge:u64,resource:u64,revision:u64,profile:u64)->Option<Self>{
+  if bridge==0||resource==0||revision==0||profile!=1{return None;}
+  Some(ReadBinding{bridge,resource,revision,profile})
+ }
+}
+// A planning identity, not authentication. The trusted external allocator
+// must allocate a never-reused instance nonce and attest source scope and
+// monotonic clock domain. The full canonical target UUID is bound verbatim.
+#[derive(Copy,Clone,PartialEq,Eq,Debug)]
+struct ReadIdentity { instance:u64,scope:u64,clock:u64,target:[u8;36] }
+#[derive(Copy,Clone,PartialEq,Eq,Debug)]
+pub enum ReadKind { Target, Full }
+#[derive(Copy,Clone,PartialEq,Eq,Debug)]
+pub struct ReadTicket { identity:ReadIdentity,binding:ReadBinding,epoch:u64,generation:u64,serial:u64,issued:u64,kind:ReadKind }
+impl ReadTicket {
+ pub fn kind(&self)->ReadKind{self.kind}
+ pub fn epoch(&self)->u64{self.epoch}
+}
+#[derive(Copy,Clone,PartialEq,Eq,Debug)]
+pub enum SchedulerEvent { Ignored,Queued,Hold,Stale,Applied }
+#[derive(Copy,Clone)]
+struct ProtectedReadReceipt {
+ ticket:ReadTicket, // exact nonce echoed by trusted adapter's private completion
+ identity:ReadIdentity, // independently verified provider identity, not a caller echo
+ report:HueBoundResult,
+ started:u64,completed:u64,
+}
+#[derive(Drop)]
+pub struct ReadScheduler {
+ ingress:EventIngress,target:Vec<u8>,identity:ReadIdentity,binding:ReadBinding,epoch:u64,generation:u64,serial:u64,
+ last_seq:u64,last_now:u64,partial_since:Option<u64>,held:bool,pending:Option<ReadKind>,
+ flight:Option<ReadTicket>,known:Option<HueBoundResult>,
+}
+impl ReadScheduler {
+ pub fn new(target:&[u8],binding:ReadBinding,instance:u64,scope:u64,clock:u64,epoch:u64,now:u64)->Option<Self>{
+  if epoch==0||instance==0||scope==0||clock==0||target.len()!=36{return None;}
+  let mut target_key=[0u8;36];
+  for i in 0..36 {target_key[i]=target[i];}
+  let identity=ReadIdentity{instance,scope,clock,target:target_key};
+  let Some(ingress)=EventIngress::new(target) else {return None;};
+  Some(ReadScheduler{ingress,target:target.to_vec(),identity,binding,epoch,generation:0,serial:0,last_seq:0,last_now:now,partial_since:None,
+  held:false,pending:Some(ReadKind::Full),flight:None,known:None})
+ }
+ fn hold(&mut self)->SchedulerEvent{
+  self.known=None;self.held=true;self.partial_since=None;self.pending=Some(ReadKind::Full);SchedulerEvent::Hold
+ }
+ fn time(&mut self,now:u64)->bool{
+  if now<self.last_now{let _=self.hold();return false;}
+  self.last_now=now;
+  if let Some(start)=self.partial_since{
+   let Some(elapsed)=now.checked_sub(start) else {let _=self.hold();return false;};
+   if elapsed>=5000{let _=self.hold();return false;}
+  }
+  if let Some(r)=self.known {if now>=r.expires {self.known=None;self.pending=Some(ReadKind::Full);}}
+  true
+ }
+ fn queue(&mut self,k:ReadKind)->SchedulerEvent{
+  self.known=None;
+  let Some(g)=self.generation.checked_add(1) else {return self.hold();};
+  self.generation=g;
+  self.pending=Some(if self.pending==Some(ReadKind::Full)||k==ReadKind::Full {ReadKind::Full}else{ReadKind::Target});
+  SchedulerEvent::Queued
+ }
+ pub fn push(&mut self,epoch:u64,b:u8,now:u64)->SchedulerEvent{
+  if !self.time(now){return SchedulerEvent::Hold;}
+  if epoch<self.epoch{return SchedulerEvent::Ignored;}
+  if epoch!=self.epoch||self.held{return self.hold();}
+  // NeedMore includes an incomplete control frame as well as a data frame.
+  // Conservatively mask every partial frame until its complete classification.
+  match self.ingress.push(b){
+   IngressEvent::NeedMore=>{
+    if self.partial_since.is_none(){self.partial_since=Some(now);}
+    SchedulerEvent::Ignored
+   },
+   IngressEvent::Control|IngressEvent::Ignore=>{self.partial_since=None;SchedulerEvent::Ignored},
+   IngressEvent::RefreshTarget=>{self.partial_since=None;self.queue(ReadKind::Target)},
+   IngressEvent::Resnapshot=>{self.partial_since=None;self.queue(ReadKind::Full)},
+   IngressEvent::Hold=>self.hold(),
+  }
+ }
+ pub fn disconnect(&mut self)->SchedulerEvent{
+  let _=self.ingress.finish();self.hold()
+ }
+ // Caller can schedule a new *plan*, not authenticate transport or grant GET.
+ // A prior outstanding ticket must be retired; no concurrent provider work.
+ pub fn begin(&mut self,binding:ReadBinding,epoch:u64,now:u64)->SchedulerEvent{
+  if !self.time(now)||epoch<=self.epoch||binding!=self.binding||self.flight.is_some(){return self.hold();}
+  let Some(ingress)=EventIngress::new(&self.target[..]) else {return self.hold();};
+  self.ingress=ingress;self.epoch=epoch;self.generation=0;self.serial=0;
+  self.known=None;self.partial_since=None;self.held=false;self.pending=Some(ReadKind::Full);SchedulerEvent::Queued
+ }
+ pub fn issue(&mut self,now:u64)->Option<ReadTicket>{
+  if !self.time(now)||self.held||self.partial_since.is_some()||self.flight.is_some(){return None;}
+  let Some(kind)=self.pending else {return None;};
+  let Some(serial)=self.serial.checked_add(1) else {let _=self.hold();return None;};
+  self.serial=serial;
+  // Until a real stream barrier is independently established, any target
+  // hint must still perform the full protected three-resource acquisition.
+  let _=kind;
+  let t=ReadTicket{identity:self.identity,binding:self.binding,epoch:self.epoch,generation:self.generation,serial,issued:now,kind:ReadKind::Full};
+  self.pending=None;self.flight=Some(t);Some(t)
+ }
+ // Explicitly abandon a read plan. No proof of transport cancellation: trusted
+ // service must join/cancel it before issuing another. This only fails closed.
+ pub fn retire(&mut self,t:ReadTicket)->SchedulerEvent{
+  if self.flight!=Some(t){return SchedulerEvent::Ignored;}
+  self.flight=None;self.hold()
+ }
+ // The private future provider join is testable without granting a public API.
+ // Existing scalar C ABI cannot create this receipt: it discards identity and
+ // capture interval. Never accept caller JSON, booleans or packed flags here.
+ fn admit(&mut self,r:ProtectedReadReceipt,now:u64)->SchedulerEvent{
+  if !self.time(now){return SchedulerEvent::Hold;}
+  let t=r.ticket;
+  if self.flight!=Some(t)||t.identity!=self.identity||t.binding!=self.binding||t.epoch!=self.epoch{return SchedulerEvent::Ignored;}
+  self.flight=None;
+  if self.held{return self.hold();}
+  if r.identity!=self.identity{return self.hold();}
+  let x=r.report;
+  if x.code!=1||x.bridge!=self.binding.bridge||x.light!=self.binding.resource||
+     x.binding!=self.binding.revision||x.profile!=self.binding.profile||
+     x.seq<=self.last_seq||x.expires<=now||r.started<t.issued||r.completed<r.started||
+     r.completed>now||(x.power!=1&&x.power!=2)||x.level>10000||(!x.level_known&&x.level!=0){
+    return self.hold();
+  }
+  let Some(duration)=r.completed.checked_sub(r.started) else {return self.hold();};
+  let Some(age)=now.checked_sub(r.started) else {return self.hold();};
+  let Some(limit)=r.started.checked_add(30000) else {return self.hold();};
+  if duration>=5000||age>=30000||x.expires>limit{return self.hold();}
+  // Consume a fully validated, independently authenticated observation's
+  // sequence even when generation or stream barrier prevents display.
+  self.last_seq=x.seq;
+  if t.generation!=self.generation||self.partial_since.is_some(){
+   self.known=None;self.pending=Some(ReadKind::Full);return SchedulerEvent::Stale;
+  }
+  self.known=Some(x);SchedulerEvent::Applied
+ }
+ // No event establishes freshness or observation. The production-facing
+ // view remains unknown until an internal trusted provider exists.
+ pub fn read_view(&mut self,now:u64)->Option<HueBoundResult>{
+  if !self.time(now)||self.held||self.partial_since.is_some(){return None;}
+  self.known
+ }
+}
+#[cfg(test)]
+const TARGET:&[u8]=b"00112233-4455-6677-8899-aabbccddeeff";
+#[cfg(test)]
+const MATCH:&[u8]=b"data: [{\"type\":\"update\",\"data\":[{\"type\":\"light\",\"id\":\"00112233-4455-6677-8899-aabbccddeeff\"}]}]\n\n";
+#[cfg(test)]
+const UNKNOWN:&[u8]=b"data: [{\"type\":\"delete\",\"data\":[]} ]\n\n";
+#[cfg(test)]
+fn binding()->ReadBinding{ReadBinding::new(42,7,3,1).unwrap()}
+#[cfg(test)]
+fn base()->ReadScheduler{ReadScheduler::new(TARGET,binding(),11,21,31,1,100).unwrap()}
+#[cfg(test)]
+fn receipt(t:ReadTicket,seq:u64)->ProtectedReadReceipt{
+ ProtectedReadReceipt{ticket:t,identity:t.identity,started:t.issued,completed:t.issued.checked_add(1).unwrap(),
+ report:HueBoundResult{code:1,bridge:42,light:7,binding:3,profile:1,seq,expires:t.issued.checked_add(1000).unwrap(),power:1,level_known:true,level:0}}
+}
+#[cfg(test)]
+fn baseline()->ReadScheduler{
+ let mut s=base();let t=s.issue(101).unwrap();assert!(s.admit(receipt(t,1),102)==SchedulerEvent::Applied);s
+}
+#[cfg(test)]
+fn feed(s:&mut ReadScheduler,epoch:u64,b:&[u8],now:u64)->SchedulerEvent{
+ let mut last=SchedulerEvent::Ignored;for v in b{let r=s.push(epoch,*v,now);if r!=SchedulerEvent::Ignored{last=r;}}last
+}
+#[test]
+fn no_receipt_no_state(){let mut s=base();let t=s.issue(101).unwrap();assert!(t.kind()==ReadKind::Full&&s.issue(101).is_none()&&s.read_view(101).is_none());}
+#[test]
+fn fresh_protected_fixture(){let mut s=baseline();assert!(s.read_view(102).unwrap().level==0);}
+#[test]
+fn event_not_state(){let mut s=baseline();assert!(feed(&mut s,1,MATCH,103)==SchedulerEvent::Queued&&s.read_view(103).is_none());assert!(s.issue(103).unwrap().kind()==ReadKind::Full);}
+#[test]
+fn coalesce_during_flight(){let mut s=baseline();let _=feed(&mut s,1,MATCH,103);let a=s.issue(103).unwrap();let _=feed(&mut s,1,UNKNOWN,104);assert!(s.pending==Some(ReadKind::Full)&&s.issue(104).is_none());assert!(s.admit(receipt(a,2),104)==SchedulerEvent::Stale&&s.read_view(104).is_none());let b=s.issue(104).unwrap();assert!(a!=b&&b.kind()==ReadKind::Full);}
+#[test]
+fn repeated_id_not_state(){let mut s=baseline();assert!(feed(&mut s,1,MATCH,103)==SchedulerEvent::Queued);let a=s.generation;assert!(feed(&mut s,1,MATCH,103)==SchedulerEvent::Queued&&a.checked_add(1)==Some(s.generation)&&s.read_view(103).is_none());}
+#[test]
+fn heartbeat_not_freshness(){let mut s=baseline();assert!(feed(&mut s,1,b": ping\n\n",1100)==SchedulerEvent::Ignored&&s.read_view(1100).is_some());assert!(s.read_view(1101).is_none());}
+#[test]
+fn malformed_holds(){let mut s=baseline();assert!(feed(&mut s,1,b"id: a\nid: b\ndata: []\n\n",103)==SchedulerEvent::Hold);assert!(s.issue(104).is_none()&&s.read_view(104).is_none());}
+#[test]
+fn foreign_old_epoch_ignored(){let mut s=baseline();assert!(feed(&mut s,0,MATCH,103)==SchedulerEvent::Ignored&&s.read_view(103).is_some());}
+#[test]
+fn future_epoch_holds(){let mut s=baseline();assert!(feed(&mut s,2,MATCH,103)==SchedulerEvent::Hold&&s.read_view(103).is_none());}
+#[test]
+fn disconnect_masks(){let mut s=baseline();assert!(s.disconnect()==SchedulerEvent::Hold&&s.read_view(103).is_none()&&s.issue(103).is_none());}
+#[test]
+fn cannot_begin_with_inflight(){let mut s=base();let t=s.issue(101).unwrap();let _=s.disconnect();assert!(s.begin(binding(),2,102)==SchedulerEvent::Hold);assert!(s.retire(t)==SchedulerEvent::Hold);assert!(s.begin(binding(),2,103)==SchedulerEvent::Queued);}
+#[test]
+fn old_receipt_after_new_epoch(){let mut s=base();let t=s.issue(101).unwrap();let _=s.retire(t);let _=s.begin(binding(),2,102);let n=s.issue(102).unwrap();assert!(s.admit(receipt(t,2),103)==SchedulerEvent::Ignored&&s.flight==Some(n)&&s.read_view(103).is_none());}
+#[test]
+fn global_seq_survives(){let mut s=baseline();let _=s.disconnect();let _=s.begin(binding(),2,103);let t=s.issue(103).unwrap();assert!(s.admit(receipt(t,1),104)==SchedulerEvent::Hold);}
+#[test]
+fn wrong_resource(){let mut s=base();let t=s.issue(101).unwrap();let mut r=receipt(t,1);r.report.light=8;assert!(s.admit(r,102)==SchedulerEvent::Hold);}
+#[test]
+fn wrong_binding(){let mut s=base();let t=s.issue(101).unwrap();let mut r=receipt(t,1);r.report.binding=4;assert!(s.admit(r,102)==SchedulerEvent::Hold);}
+#[test]
+fn wrong_bridge(){let mut s=base();let t=s.issue(101).unwrap();let mut r=receipt(t,1);r.report.bridge=43;assert!(s.admit(r,102)==SchedulerEvent::Hold);}
+#[test]
+fn wrong_profile(){let mut s=base();let t=s.issue(101).unwrap();let mut r=receipt(t,1);r.report.profile=2;assert!(s.admit(r,102)==SchedulerEvent::Hold);}
+#[test]
+fn invalid_report(){let mut s=base();let t=s.issue(101).unwrap();let mut r=receipt(t,1);r.report.code=0;assert!(s.admit(r,102)==SchedulerEvent::Hold);}
+#[test]
+fn stale_start(){let mut s=base();let t=s.issue(101).unwrap();let mut r=receipt(t,1);r.started=100;assert!(s.admit(r,102)==SchedulerEvent::Hold);}
+#[test]
+fn future_completion(){let mut s=base();let t=s.issue(101).unwrap();let mut r=receipt(t,1);r.completed=103;assert!(s.admit(r,102)==SchedulerEvent::Hold);}
+#[test]
+fn duration_exact_limit(){let mut s=base();let t=s.issue(101).unwrap();let mut r=receipt(t,1);r.completed=5101;r.report.expires=6000;assert!(s.admit(r,5101)==SchedulerEvent::Hold);}
+#[test]
+fn expired_report(){let mut s=base();let t=s.issue(101).unwrap();assert!(s.admit(receipt(t,1),1101)==SchedulerEvent::Hold);}
+#[test]
+fn overlong_expiry(){let mut s=base();let t=s.issue(101).unwrap();let mut r=receipt(t,1);r.report.expires=30102;assert!(s.admit(r,102)==SchedulerEvent::Hold);}
+#[test]
+fn rollback_holds(){let mut s=baseline();assert!(s.read_view(101).is_none()&&s.issue(102).is_none());}
+#[test]
+fn duplicate_receipt_ignored(){let mut s=base();let t=s.issue(101).unwrap();let r=receipt(t,1);assert!(s.admit(r,102)==SchedulerEvent::Applied);assert!(s.admit(r,103)==SchedulerEvent::Ignored&&s.read_view(103).is_some());}
+#[test]
+fn unknown_level_nonzero(){let mut s=base();let t=s.issue(101).unwrap();let mut r=receipt(t,1);r.report.level_known=false;r.report.level=1;assert!(s.admit(r,102)==SchedulerEvent::Hold);}
+#[test]
+fn new_binding_denied(){let mut s=base();let b=ReadBinding::new(42,7,4,1).unwrap();assert!(s.begin(b,2,101)==SchedulerEvent::Hold);}
+#[test]
+fn generation_overflow_holds(){let mut s=baseline();s.generation=u64::MAX;assert!(feed(&mut s,1,MATCH,103)==SchedulerEvent::Hold&&s.read_view(103).is_none());}
+
+#[test]
+fn same_target_foreign_instance_ticket_ignored(){
+ let mut a=base();let mut b=ReadScheduler::new(TARGET,binding(),12,21,31,1,100).unwrap();
+ let ta=a.issue(101).unwrap();let tb=b.issue(101).unwrap();
+ assert!(ta!=tb&&b.admit(receipt(ta,1),102)==SchedulerEvent::Ignored&&b.flight==Some(tb)&&b.read_view(102).is_none());
+}
+#[test]
+fn different_target_ticket_ignored(){
+ let mut a=base();let mut b=ReadScheduler::new(b"99887766-5544-3322-1100-ffeeddccbbaa",binding(),11,21,31,1,100).unwrap();
+ let ta=a.issue(101).unwrap();let tb=b.issue(101).unwrap();
+ assert!(ta!=tb&&b.admit(receipt(ta,1),102)==SchedulerEvent::Ignored&&b.flight==Some(tb));
+}
+#[test]
+fn different_scope_ticket_ignored(){
+ let mut a=base();let mut b=ReadScheduler::new(TARGET,binding(),11,22,31,1,100).unwrap();
+ let ta=a.issue(101).unwrap();let tb=b.issue(101).unwrap();
+ assert!(ta!=tb&&b.admit(receipt(ta,1),102)==SchedulerEvent::Ignored&&b.flight==Some(tb));
+}
+#[test]
+fn different_clock_ticket_ignored(){
+ let mut a=base();let mut b=ReadScheduler::new(TARGET,binding(),11,21,32,1,100).unwrap();
+ let ta=a.issue(101).unwrap();let tb=b.issue(101).unwrap();
+ assert!(ta!=tb&&b.admit(receipt(ta,1),102)==SchedulerEvent::Ignored&&b.flight==Some(tb));
+}
+#[test]
+fn malformed_planning_identity_denied(){
+ assert!(ReadScheduler::new(TARGET,binding(),0,21,31,1,100).is_none());
+ assert!(ReadScheduler::new(TARGET,binding(),11,0,31,1,100).is_none());
+ assert!(ReadScheduler::new(TARGET,binding(),11,21,0,1,100).is_none());
+}
+#[test]
+fn receipt_identity_is_independent(){
+ let mut s=base();let t=s.issue(101).unwrap();let mut r=receipt(t,1);r.identity.scope=22;
+ assert!(s.admit(r,102)==SchedulerEvent::Hold&&s.last_seq==0&&s.read_view(102).is_none());
+}
+#[test]
+fn partial_event_masks_and_blocks_issue(){
+ let mut s=baseline();let _=feed(&mut s,1,b"data: [",103);
+ assert!(s.read_view(103).is_none()&&s.issue(103).is_none());
+}
+#[test]
+fn partial_control_does_not_refresh(){
+ let mut s=baseline();let _=feed(&mut s,1,b": ping",103);
+ assert!(s.read_view(103).is_none());
+ let _=feed(&mut s,1,b"\n\n",104);
+ assert!(s.read_view(104).is_some()&&s.read_view(1101).is_none());
+}
+#[test]
+fn partial_receipt_stale_and_consumed(){
+ let mut s=base();let t=s.issue(101).unwrap();let _=feed(&mut s,1,b": ping",102);
+ assert!(s.admit(receipt(t,100),103)==SchedulerEvent::Stale&&s.last_seq==100&&s.issue(103).is_none()&&s.read_view(103).is_none());
+ let _=feed(&mut s,1,b"\n\n",104);let n=s.issue(104).unwrap();
+ assert!(s.admit(receipt(n,99),105)==SchedulerEvent::Hold);
+}
+#[test]
+fn partial_deadline_is_absolute_and_sticky(){
+ let mut s=baseline();let _=feed(&mut s,1,b"data: [",103);
+ let _=s.push(1,b' ',5102);
+ assert!(!s.held&&s.read_view(5102).is_none());
+ assert!(s.read_view(5103).is_none()&&s.held&&s.issue(5103).is_none());
+ assert!(feed(&mut s,1,b"]\n\n",5104)==SchedulerEvent::Hold);
+ assert!(s.begin(binding(),2,5105)==SchedulerEvent::Queued&&s.issue(5105).is_some());
+}
+#[test]
+fn stale_generation_consumes_authenticated_watermark(){
+ let mut s=base();let t=s.issue(101).unwrap();let _=feed(&mut s,1,MATCH,102);
+ assert!(s.admit(receipt(t,100),103)==SchedulerEvent::Stale&&s.last_seq==100);
+ let n=s.issue(104).unwrap();assert!(s.admit(receipt(n,1),105)==SchedulerEvent::Hold);
+}
+#[test]
+fn stale_generation_bad_identity_never_consumes(){
+ let mut s=base();let t=s.issue(101).unwrap();let _=feed(&mut s,1,MATCH,102);
+ let mut r=receipt(t,100);r.identity.clock=32;
+ assert!(s.admit(r,103)==SchedulerEvent::Hold&&s.last_seq==0);
+}

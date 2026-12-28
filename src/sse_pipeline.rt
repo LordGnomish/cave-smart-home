@@ -1,0 +1,64 @@
+// Pure native stream framing composition. Data is still untrusted bytes;
+// this never changes observation state or establishes a snapshot barrier.
+use sse_assembler::{Assembler,Feed,Take};
+use sse_frame::{parse_sse_frame,SseParseResult,SseStatus};
+#[derive(Drop)]
+pub struct StreamFramer { assembler:Assembler, invalid:bool }
+#[derive(Drop)]
+pub enum StreamEvent { NeedMore, ControlFrame, DataFrame(SseParseResult), Invalid }
+impl StreamFramer {
+    pub fn new()->StreamFramer { StreamFramer{assembler:Assembler::new(),invalid:false} }
+    pub fn reset_epoch(&mut self) {self.assembler.reset_epoch();self.invalid=false;}
+    pub fn complete_at_eof(&self)->bool {return !self.invalid && self.assembler.len()==0;}
+    pub fn push(&mut self,b:u8)->StreamEvent {
+        if self.invalid {return StreamEvent::Invalid;}
+        match self.assembler.feed(b) {
+            Feed::Consumed=>StreamEvent::NeedMore,
+            Feed::FrameComplete=>{
+                let parsed={
+                    let Some(raw)=self.assembler.frame() else {self.invalid=true;return StreamEvent::Invalid;};
+                    parse_sse_frame(raw)
+                };
+                if parsed.status != SseStatus::Ok {self.invalid=true;return StreamEvent::Invalid;}
+                let done=self.assembler.take();
+                match done {
+                    Take::Ready(_)=>{
+                        if parsed.frame.data_lines==0 {return StreamEvent::ControlFrame;}
+                        return StreamEvent::DataFrame(parsed);
+                    },
+                    _=>{self.invalid=true;return StreamEvent::Invalid;}
+                }
+            },
+            _=>{self.invalid=true;StreamEvent::Invalid}
+        }
+    }
+}
+#[cfg(test)]
+fn count(s:&mut StreamFramer,bytes:&[u8])->(u32,u32,u32){
+    let mut data=0u32;let mut control=0u32;let mut invalid=0u32;
+    for b in bytes {
+        match s.push(*b) {
+          StreamEvent::DataFrame(_)=>{data=data.saturating_add(1);},
+          StreamEvent::ControlFrame=>{control=control.saturating_add(1);},
+          StreamEvent::Invalid=>{invalid=invalid.saturating_add(1);},
+          _=>{}
+        }
+    }
+    return (data,control,invalid);
+}
+#[test]
+fn actual_fragmented(){let mut s=StreamFramer::new();assert!(count(&mut s,b"data: [{\"x\":1}]\r")== (0,0,0));assert!(count(&mut s,b"\n\r")== (0,0,0));assert!(count(&mut s,b"\n")== (1,0,0));}
+#[test]
+fn actual_two(){let mut s=StreamFramer::new();assert!(count(&mut s,b"data: []\n\ndata: []\r\n\r\n")== (2,0,0));}
+#[test]
+fn actual_empty_control(){let mut s=StreamFramer::new();assert!(count(&mut s,b"\n\r\n")== (0,2,0));}
+#[test]
+fn actual_heartbeat_then_data(){let mut s=StreamFramer::new();assert!(count(&mut s,b": keepalive\n\ndata: []\n\n")== (1,1,0));}
+#[test]
+fn actual_duplicate_poison(){let mut s=StreamFramer::new();let (_,_,bad)=count(&mut s,b"id: a\nid: b\ndata: []\n\n");assert!(bad==1);assert!(count(&mut s,b"data: []\n\n")== (0,0,10));}
+#[test]
+fn actual_reset_after_invalid(){let mut s=StreamFramer::new();let (_,_,bad)=count(&mut s,b"unknown: y\n\n");assert!(bad==1);s.reset_epoch();assert!(count(&mut s,b"data: []\n\n")== (1,0,0));}
+#[test]
+fn actual_opaque_data_shape(){let mut s=StreamFramer::new();assert!(count(&mut s,b"id: abc\ndata: [\ndata: ]\n")== (0,0,0));match s.push(b'\n'){StreamEvent::DataFrame(p)=>{assert!(p.frame.data()==b"[\n]" && p.frame.id()==Some(&b"abc"[..]));},_=>panic!("expected frame")}}
+#[test]
+fn actual_stray_cr_poison(){let mut s=StreamFramer::new();assert!(count(&mut s,b"data: y\rx")== (0,0,1));assert!(count(&mut s,b"\n")== (0,0,1));}
