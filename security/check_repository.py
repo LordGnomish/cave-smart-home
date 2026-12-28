@@ -41,7 +41,8 @@ REFERENCE_TESTS = frozenset({
     'tests/test_reference.py', 'tests/test_sma_decoder_contract.py',
     'tests/test_zehnder_decoder_contract.py', 'tests/test_zehnder_mcp_projection.py',
 })
-GUARD_TOOLS = frozenset({'security/check_repository.py', 'security/test_repository_guard.py'})
+GUARD_TOOLS = frozenset({'security/check_repository.py', 'security/test_repository_guard.py',
+                         'security/check_scan_paths.py', 'security/test_check_scan_paths.py'})
 APPROVED_PYTHON_PATHS = frozenset(f'{m}.py' for m in APPLICATION_MODULES) | REFERENCE_TESTS | GUARD_TOOLS
 
 RULES = (
