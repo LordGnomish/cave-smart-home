@@ -182,11 +182,19 @@ rattle_test(
     crate = ":config_admission",
 )
 
+# Inert typed-plan composition; no hardware transport or write authority.
+rattle_library(
+    name = "hue_write_admission",
+    root = "src/hue_write_admission.rt",
+    srcs = ["src/hue_write_admission.rt"],
+    deps = ["@rattle//library/std"],
+)
+
 rattle_library(
     name = "runtime_binding",
     root = "src/runtime_binding.rt",
     srcs = ["src/runtime_binding.rt"],
-    deps = [":config_admission", ":snapshot_receipt", ":lighting_intent", ":ventilation_intent", ":hue_observation", ":zehnder_envelope", "@rattle//library/std"],
+    deps = [":config_admission", ":snapshot_receipt", ":lighting_intent", ":ventilation_intent", ":hue_observation", ":zehnder_envelope", ":hue_write_admission", "@rattle//library/std"],
 )
 rattle_test(
     name = "runtime_binding_test",

@@ -2210,3 +2210,57 @@ fn common_receipt_hue_precedence() {
 fn common_receipt_zehnder_precedence() {
     let r=runtime_context();let mut leased=runtime_row();leased.kind=5;let c=runtime_candidate();let e=runtime_evidence(c);let x=runtime_vent();let b=runtime_config_fixture(5,1,22,100);let h=zehnder_runtime_read();let mut p=zehnder_runtime_receipt(r,c,h,x);p.lease_fence=8;let mut a=zehnder_runtime_authority();a.policy_generation=43;let v=runtime_zehnder_observation(r,b,1,leased,c,e,x,h,p,77,a,zehnder_runtime_safety());assert!(v.proposal.status==26 && v.proposal.op==0 && v.proposal.expires==0 && v.receipt==0);
 }
+
+// Local synthetic composition candidate. The existing runtime policy is evaluated
+// rather than trusting a caller-supplied RuntimeProposal; this remains inert.
+use hue_write_admission::{WriteFacts,hue_write_reason};
+#[derive(Copy, Clone)]
+pub struct HueTypedPlan {pub reason:u8,pub kind:u32,pub a:u32,pub b:u32,pub proposal:RuntimeProposal}
+fn no_hue_plan(reason:u8)->HueTypedPlan {return HueTypedPlan{reason,kind:0,a:0,b:0,proposal:runtime_empty(0,0)};}
+pub fn runtime_hue_plan(r:RuntimeContext,a:CfgRow,leased:CfgRow,c:SnapshotCandidate,e:SnapshotCommitEvidence,x:LightingInput,authenticated:bool,authorized:bool)->HueTypedPlan {
+    if !authenticated || !authorized {return no_hue_plan(1);}
+    let p=runtime_lighting(r,a,leased,c,e,x);
+    if p.status!=1 || p.domain_status!=1 || p.kind!=4 || p.expires<=r.now {return no_hue_plan(9);}
+    let kind=if p.op==1 || p.op==2 {1u32} else if p.op==3 || p.op==4 {2u32} else if p.op==5 || p.op==6 {4u32} else {return no_hue_plan(8);};
+    let value=p.value as u32;
+    if (p.op==1 && value!=0) || (p.op==2 && value!=1) {return no_hue_plan(7);}
+    if kind==4 && (x.min_ct<50 || x.max_ct>1000) {return no_hue_plan(7);}
+    let f=WriteFacts{authenticated,authorized,writer_lease:r.lease_verified,bridge_identity:r.active_verified,resource_bound:r.row_verified,fresh:r.time_verified,reachable:x.reachable,schema_valid:r.policy_verified,new_intent:r.consumption_verified,capability:true,gamut_valid:false,kind,a:value,b:0,min_ct:x.min_ct as u32,max_ct:x.max_ct as u32};
+    let reason=hue_write_reason(f);
+    if reason!=0 {return no_hue_plan(reason);}
+    return HueTypedPlan{reason:0,kind,a:value,b:0,proposal:p};
+}
+fn hp_test(x:LightingInput)->HueTypedPlan {
+    let r=runtime_context(); let a=runtime_row(); let c=runtime_candidate(); let e=runtime_evidence(c);
+    return runtime_hue_plan(r,a,a,c,e,x,true,true);
+}
+#[test]
+fn hp_power_on(){let p=hp_test(runtime_light()); assert!(p.reason==0 && p.kind==1 && p.a==1 && p.proposal.op==2 && p.proposal.expires==1050);}
+#[test]
+fn hp_power_off(){let mut x=runtime_light();x.power=2;x.want_power=1;let p=hp_test(x);assert!(p.reason==0 && p.kind==1 && p.a==0 && p.proposal.op==1);}
+#[test]
+fn hp_brightness_active(){let mut x=runtime_light();x.power=2;x.want_power=0;x.level_mode=1;x.want_level=4250;let p=hp_test(x);assert!(p.reason==0 && p.kind==2 && p.a==4250 && p.proposal.op==4);}
+#[test]
+fn hp_brightness_preload(){let mut x=runtime_light();x.want_power=0;x.level_mode=1;x.want_level=4250;let p=hp_test(x);assert!(p.reason==0 && p.kind==2 && p.a==4250 && p.proposal.op==3);}
+#[test]
+fn hp_ct_active(){let mut x=runtime_light();x.power=2;x.want_power=0;x.ct_mode=1;let p=hp_test(x);assert!(p.reason==0 && p.kind==4 && p.a==300 && p.proposal.op==6);}
+#[test]
+fn hp_ct_preload(){let mut x=runtime_light();x.want_power=0;x.ct_mode=1;let p=hp_test(x);assert!(p.reason==0 && p.kind==4 && p.a==300 && p.proposal.op==5);}
+#[test]
+fn hp_denied(){let mut x=runtime_light();x.safety_hold=true;let p=hp_test(x);assert!(p.reason!=0 && p.kind==0 && p.proposal.op==0);}
+#[test]
+fn hp_noop(){let mut x=runtime_light();x.want_power=0;let p=hp_test(x);assert!(p.reason!=0 && p.kind==0);}
+#[test]
+fn hp_off_adjust_disallowed(){let mut x=runtime_light();x.want_power=0;x.level_mode=1;x.off_adjust=false;let p=hp_test(x);assert!(p.reason!=0 && p.kind==0);}
+#[test]
+fn hp_zero_dim(){let mut x=runtime_light();x.want_power=0;x.level_mode=1;x.min_level=0;x.want_level=0;let p=hp_test(x);assert!(p.reason!=0 && p.kind==0);}
+#[test]
+fn hp_ct_schema_invalid(){let mut x=runtime_light();x.want_power=0;x.ct_mode=1;x.max_ct=1001;let p=hp_test(x);assert!(p.reason!=0 && p.kind==0);}
+#[test]
+fn hp_unreachable(){let mut x=runtime_light();x.reachable=false;let p=hp_test(x);assert!(p.reason!=0 && p.kind==0);}
+#[test]
+fn hp_binding_mismatch(){let mut x=runtime_light();x.resource=23;let p=hp_test(x);assert!(p.reason!=0 && p.kind==0);}
+#[test]
+fn hp_unauthorized(){let r=runtime_context();let a=runtime_row();let c=runtime_candidate();let e=runtime_evidence(c);let p=runtime_hue_plan(r,a,a,c,e,runtime_light(),true,false);assert!(p.reason==1 && p.kind==0);}
+#[test]
+fn hp_expired(){let mut r=runtime_context();r.active_until=r.now;let a=runtime_row();let c=runtime_candidate();let e=runtime_evidence(c);let p=runtime_hue_plan(r,a,a,c,e,runtime_light(),true,true);assert!(p.reason!=0 && p.kind==0);}
