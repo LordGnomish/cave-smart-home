@@ -3,15 +3,18 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use decisions::answer::OnTheLine;
 
 use crate::heard::Moment;
+use crate::home::is_id;
 
 const HERE_EVERY: Moment = 15_000; // from one `here` that went out to the next
 const CHANGED_EVERY: Moment = 500; // that must go by before the next `changed`
 const OPEN_IN_HOUSE: usize = 16; // open lines of the whole house
 const OPEN_FOR_SESSION: usize = 4; // open lines of one session
+const ROOMS_IN_HOME: usize = 64; // more than that no home has
 
 /// What comes on the open line now.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -40,12 +43,12 @@ impl Line {
         Line { last: now, next_here: now, last_changed: None, changed: BTreeSet::new(), ended: false }
     }
 
-    /// A screen would show something else in this room from now on.
+    /// A screen would show something else in this room from now on. The house hands in rooms of its home, so never more
+    /// than 64. What is no id does not get into a word.
     pub fn changes(&mut self, room: &str) {
-        if self.ended {
-            return;
+        if !self.ended && is_id(room) && self.changed.len() < ROOMS_IN_HOME {
+            self.changed.insert(room.to_string());
         }
-        self.changed.insert(room.to_string());
     }
 
     /// What comes on the line now. `may(None)` asks about the line itself, `may(Some(room))`
@@ -61,7 +64,12 @@ impl Line {
             return Next::End;
         }
         if now >= self.next_here {
-            self.next_here = now.saturating_add(HERE_EVERY);
+            // After the largest number there is no next word, so the line ends there.
+            let Some(next) = now.checked_add(HERE_EVERY) else {
+                self.ended = true;
+                return Next::End;
+            };
+            self.next_here = next;
             return Next::Say(here_word());
         }
         if let Some(coming) = self.take_changed(now, may) {
@@ -139,11 +147,8 @@ fn changed_word(rooms: &[String]) -> String {
 }
 
 /// The open lines of the whole house, and how many of them each session has.
-#[derive(Default)]
-pub struct Places {
-    open: usize,
-    per_session: BTreeMap<String, usize>,
-}
+#[derive(Clone, Default)]
+pub struct Places(Arc<Mutex<BTreeMap<String, usize>>>);
 
 impl Places {
     /// A house without open lines.
@@ -151,44 +156,50 @@ impl Places {
         Places::default()
     }
 
-    /// A place for one more line of this session, when fewer than 16 lines are open in the
-    /// house and fewer than 4 for this session.
-    pub fn take(&mut self, session: &str) -> Option<Place> {
-        let mine = self.per_session.get(session).copied().unwrap_or(0);
-        if self.open >= OPEN_IN_HOUSE || mine >= OPEN_FOR_SESSION {
+    /// A place for one more line of this session, when fewer than 16 lines are open in the house and fewer than 4 for
+    /// this session. The place is free again when its owner lets go of it, however the line has ended.
+    pub fn take(&self, session: &str) -> Option<Place> {
+        let mut open = self.open();
+        let mine = open.get(session).copied().unwrap_or(0);
+        if open.values().sum::<usize>() >= OPEN_IN_HOUSE || mine >= OPEN_FOR_SESSION {
             return None;
         }
-        self.open += 1;
-        self.per_session.insert(session.to_string(), mine + 1);
-        Some(Place(session.to_string()))
+        open.insert(session.to_string(), mine + 1);
+        Some(Place { of: self.clone(), session: session.to_string() })
     }
 
-    /// Give this place back. That uses it up, so the same line never counts twice.
-    pub fn give_back(&mut self, place: Place) {
-        let Some(mine) = self.per_session.get_mut(&place.0) else {
-            return;
-        };
-        *mine -= 1;
-        self.open -= 1;
-        if *mine == 0 {
-            self.per_session.remove(&place.0);
-        }
-    }
-}
-
-/// The place of one open line. It has no `Clone`, so nobody gives it back twice.
-#[must_use]
-pub struct Place(String);
-
-impl fmt::Debug for Place {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("Place")
+    /// A thread that has stopped in the middle leaves the numbers right, because each change is one step.
+    fn open(&self) -> MutexGuard<'_, BTreeMap<String, usize>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
 impl fmt::Debug for Places {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Places").field("open", &self.open).finish()
+        f.debug_struct("Places").field("open", &self.open().values().sum::<usize>()).finish()
+    }
+}
+
+/// The place of one open line in its house. It cannot be copied, and gives itself back exactly once.
+#[must_use]
+pub struct Place {
+    of: Places,
+    session: String,
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        let mut open = self.of.open();
+        match open.get(&self.session).copied() {
+            Some(mine) if mine > 1 => open.insert(self.session.clone(), mine - 1),
+            _ => open.remove(&self.session),
+        };
+    }
+}
+
+impl fmt::Debug for Place {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Place")
     }
 }
 
@@ -218,30 +229,46 @@ mod tests {
     }
 
     #[test]
-    fn a_place_given_back_is_there_for_the_same_session_and_changes_no_other() {
-        let mut places = Places::new();
+    fn a_place_is_free_again_for_the_same_session_and_changes_no_other() {
+        let (places, other_house) = (Places::new(), Places::new());
         let first = places.take("session-a").expect("the first line");
         let others: Vec<_> = (0..4).map(|_| places.take("session-b")).collect();
-        places.give_back(first);
+        let elsewhere = other_house.take("session-b");
+        drop((first, elsewhere));
         assert!(others.iter().all(Option::is_some));
         assert!(places.take("session-b").is_none());
         let again: Vec<_> = (0..5).map(|_| places.take("session-a")).collect();
         assert_eq!(again.iter().flatten().count(), 4);
         let shown = format!("{places:?} {again:?}");
         assert!(shown.contains('8') && !shown.contains("session"), "{shown}");
+        // A thread that stops with a line in its hands gives the place back too.
+        let theirs = places.clone();
+        let stops = std::thread::spawn(move || {
+            let _line = theirs.take("session-c").expect("a place");
+            panic!("this thread stops, and that is meant so");
+        });
+        assert!(stops.join().is_err());
+        assert!(format!("{places:?}").contains('8'));
     }
 
     #[test]
-    fn a_stopwatch_near_its_largest_number_keeps_going() {
-        let top = u64::MAX;
-        let mut line = Line::opens(top);
-        assert_eq!(line.next(top, &say), Next::Say(here_word()));
-        line.changes("room-1");
-        // 15000 past the largest number cannot be counted; nothing stops.
-        assert_eq!(line.next(top, &say), Next::Say(here_word()));
-        let end = |_: Option<&str>| OnTheLine::EndTheLine;
-        assert_eq!(line.next(top, &end), Next::End);
-        line.changes("room-2");
-        assert_eq!(line.next(top, &say), Next::End);
+    fn a_stopwatch_at_its_largest_number_ends_the_line() {
+        let mut line = Line::opens(u64::MAX - HERE_EVERY);
+        assert_eq!(line.next(0, &say), Next::Say(here_word()));
+        assert_eq!(line.next(u64::MAX, &say), Next::End);
+        assert_eq!(line.next(u64::MAX, &say), Next::End);
+    }
+
+    #[test]
+    fn what_is_no_room_of_a_home_does_not_get_into_a_word() {
+        let mut line = Line::opens(0);
+        assert_eq!(line.next(0, &say), Next::Say(here_word()));
+        for odd in ["", "Room", "room 1", "a\"],\n\nevent: x", &"r".repeat(65)] {
+            line.changes(odd);
+        }
+        assert_eq!(line.next(1, &say), Next::WaitUntil(HERE_EVERY));
+        (0..70).for_each(|number| line.changes(&format!("room-{number:02}")));
+        let Next::Say(word) = line.next(1, &say) else { panic!("a word is due") };
+        assert_eq!(word.matches("room-").count(), 64);
     }
 }
