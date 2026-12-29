@@ -6,10 +6,10 @@ use std::array::from_fn;
 /// In the texts of these tests a ~ stands for this beginning of a number.
 const LONG: &str = "00000000-0000-4000-8000-0000000000";
 
-/// The answers of an invented home: two lamps in one room, and a plug in none. What the first lamp calls itself means nothing.
+/// The answers of an invented home: two lamps in one room, and a plug in none. Only a device has a name and a type that count.
 const ANSWERS: [&str; 4] = [
     r#"{"errors":[],"data":[{"id":"~01","type":"light","owner":{"rid":"~11","rtype":"device"},"on":{"on":true},
-        "dimming":{"brightness":42.5,"min_dim_level":0.2},"metadata":{"name":"Old","archetype":"plug"}},
+        "dimming":{"brightness":42.5,"min_dim_level":0.2},"metadata":{"name":"Old","archetype":"hue_bloom"}},
         {"id":"~02","type":"light","owner":{"rid":"~12","rtype":"device"},"on":{"on":false},"dimming":{"brightness":100.0}},
         {"id":"~03","type":"light","owner":{"rid":"~13","rtype":"device"},"on":{"on":true}}]}"#,
     r#"{"errors":[],"data":[{"id":"~11","type":"device","metadata":{"name":"Desk","archetype":"table_shade"},"product_data":{"product_archetype":"sultan_bulb"}},
@@ -103,9 +103,11 @@ examples! {
             r#""unidirectional_incoming""#, r#""""#, "1", "true", "null"]) => unknown();
     no_line_about_the_connection_and_two_of_them:
         after(r#""status":"connected","owner":{"rid":"|~11","rtype":"device|""#, &[r#"~14","rtype":"device"#, r#"~11","rtype":"room"#]) => unknown(),
-        after(r#"{"id":"~31","type":"|zigbee_connectivity|""#, &["light", r#"zigbee_connectivity","status":"disconnected",
-            "owner":{"rid":"~11","rtype":"device"}},{"type":"zigbee_connectivity"#, r#"zigbee_connectivity","status":"connected",
-            "owner":{"rid":"~11","rtype":"device"}},{"type":"zigbee_connectivity"#]) => unknown();
+        after(r#"{"id":"~31","type":"|zigbee_connectivity|""#, &["light"]) => unknown(),
+        // The second line counts whatever it says, also if it says nothing.
+        after(r#"||{"id":"~31","#, &[r#"{"type":"zigbee_connectivity","status":"connected","owner":{"rid":"~11","rtype":"device"}},"#,
+            r#"{"type":"zigbee_connectivity","status":"disconnected","owner":{"rid":"~11","rtype":"device"}},"#,
+            r#"{"type":"zigbee_connectivity","owner":{"rid":"~11","rtype":"device"}},"#]) => unknown();
     on_is_a_text_and_on_is_missing:
         after("|\"on\":{\"on\":true}|,\n", &[r#""on":{"on":"true"}"#, r#""on":{}"#, r#""off":{"on":true}"#, r#""on":true"#, r#""on":{"on":1}"#]) => unknown();
     dimming_is_there_without_a_brightness:
