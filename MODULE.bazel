@@ -1,0 +1,11 @@
+module(name = "cave_smart_home")
+
+bazel_dep(name = "rattle")
+# Rattle lies next to this repository. docs/native-proof.md says which commit, and how it gets there.
+local_path_override(
+    module_name = "rattle",
+    path = "../rattle/rattle",
+)
+
+# The same version as in Rattle's own MODULE.bazel.
+bazel_dep(name = "rules_cc", version = "0.2.18")

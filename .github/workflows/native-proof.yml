@@ -1,0 +1,38 @@
+name: Native proof
+# Proves all crates in Rattle, runs their tests and plants mistakes. docs/native-proof.md says what green means.
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  # A new commit in a pull request ends the older run. On main every commit is proved to the end.
+  group: native-proof-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+jobs:
+  native-proof:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 240
+    steps:
+      - name: This repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: cave-smart-home
+          persist-credentials: false
+      - name: Rattle, next to it
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: anthropics/rattle
+          ref: 3237c1496bb7566637d2bacf51c67d8c984d4e56
+          path: rattle
+          persist-credentials: false
+      - name: The compiler and Bazel. The script checks both before one of them runs
+        run: |
+          curl --fail --fail-early --silent --show-error --location --proto '=https' --retry 3 \
+            --output release https://github.com/rattle-tools/rattle-toolchain/releases/download/v0.2.0/rattle-0.2.0-linux-x86_64.tar.gz \
+            --output bazel https://github.com/bazelbuild/bazel/releases/download/9.3.1/bazel-9.3.1-linux-x86_64
+          python3 cave-smart-home/scripts/native_tests.py unpack release
+          chmod u+x bazel
+      - name: Prove, test, compare the names and plant mistakes
+        run: python3 cave-smart-home/scripts/native_tests.py prove bazel proved

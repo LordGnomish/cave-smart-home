@@ -42,7 +42,7 @@ REFERENCE_TESTS = frozenset({
     'tests/test_hue_decoder_contract.py', 'tests/test_hue_reference.py',
     'tests/test_idm_decoder_contract.py', 'tests/test_idm_mcp_projection.py',
     'tests/test_malformed_startup_rejection.py', 'tests/test_mcp_readonly_smoke.py',
-    'tests/test_mcp_stdio_framing.py', 'tests/test_planner_safety_guards.py',
+    'tests/test_mcp_stdio_framing.py', 'tests/test_native_tests.py', 'tests/test_planner_safety_guards.py',
     'tests/test_reference.py', 'tests/test_shared_clock.py', 'tests/test_sma_decoder_contract.py',
     'tests/test_zehnder_decoder_contract.py', 'tests/test_zehnder_mcp_projection.py',
     'tests/test_zehnder_room_humidity_projection.py',
@@ -50,7 +50,7 @@ REFERENCE_TESTS = frozenset({
 GUARD_TOOLS = frozenset({'security/check_repository.py', 'security/test_repository_guard.py',
                          'security/check_scan_paths.py', 'security/test_check_scan_paths.py',
                          'security/run_program.py', 'security/test_run_program.py',
-                         'security/test_two_lists.py'})
+                         'security/test_two_lists.py', 'scripts/native_tests.py'})
 # The scanners get two lists with rules of their own. Those for the references are stricter.
 REFERENCES = frozenset(f'{m}.py' for m in APPLICATION_MODULES)
 HELPERS = REFERENCE_TESTS | GUARD_TOOLS

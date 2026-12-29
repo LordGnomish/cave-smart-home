@@ -1,0 +1,50 @@
+# What has to be there. scripts/native_tests.py compares it with the sources and with what ran, line by line.
+# FILE has: its number of contracts. FILE is not proved: no crate reads it. FILE tests NAME: a function after #[test].
+# FILE refuses WRONG for RIGHT because of CONTRACT: a mistake that is planted, and that the prover has to refuse.
+src/hue_lamp.rt has 18 ensures, 0 requires, 3 #[total]
+src/hue_lamp.rt tests hue_all_invalid
+src/hue_lamp.rt tests hue_bad_brightness_range
+src/hue_lamp.rt tests hue_bad_transport
+src/hue_lamp.rt tests hue_disconnected_off
+src/hue_lamp.rt tests hue_disconnected_on
+src/hue_lamp.rt tests hue_max_u16_brightness
+src/hue_lamp.rt tests hue_missing_on
+src/hue_lamp.rt tests hue_non_dimmable_on
+src/hue_lamp.rt tests hue_non_dimmable_spurious_brightness
+src/hue_lamp.rt tests hue_off_midpoint
+src/hue_lamp.rt tests hue_off_missing_brightness
+src/hue_lamp.rt tests hue_off_retained_brightness
+src/hue_lamp.rt tests hue_off_zero
+src/hue_lamp.rt tests hue_on_full
+src/hue_lamp.rt tests hue_on_min_basis_point
+src/hue_lamp.rt tests hue_on_missing_brightness
+src/hue_lamp.rt tests hue_on_zero_normalized
+src/hue_lamp.rt tests hue_stale_off
+src/hue_lamp.rt tests hue_stale_on
+src/hue_lamp.rt tests hue_unknown_identity
+src/hue_lamp.rt refuses "return connected" for "return transport_valid && connected" because of never_over_a_bad_connection
+src/hue_lamp.rt refuses "" for " && connected" because of never_if_the_bridge_does_not_reach_the_lamp
+src/hue_lamp.rt refuses "connected;" for "connected && fresh;" because of never_if_it_is_too_old
+src/hue_lamp.rt refuses "return false" for "return transport_valid && connected && fresh" because of never_thrown_away_if_all_is_right
+src/hue_lamp.rt refuses "(true, connected, fresh) ||" for "(transport_valid, connected, fresh) ||" because of never_on_or_off_over_a_bad_connection
+src/hue_lamp.rt refuses "(transport_valid, true, fresh) ||" for "(transport_valid, connected, fresh) ||" because of never_on_or_off_if_the_bridge_does_not_reach_the_lamp
+src/hue_lamp.rt refuses "(transport_valid, connected, true) ||" for "(transport_valid, connected, fresh) ||" because of never_on_or_off_if_it_is_too_old
+src/hue_lamp.rt refuses "" for " || !identity_verified" because of never_on_or_off_if_it_may_be_another_lamp
+src/hue_lamp.rt refuses "" for " || !on_present" because of never_on_or_off_without_a_value
+src/hue_lamp.rt refuses "if true {" for "if on {" because of never_on_if_it_says_off
+src/hue_lamp.rt refuses "return 1;" for "return 2;" because of never_off_if_it_says_on
+src/hue_lamp.rt refuses "return 3;" for "return 2;" because of never_another_number
+src/hue_lamp.rt refuses "return 0;" for "return 1;" because of never_unknown_if_all_is_right
+src/hue_lamp.rt refuses "(true, connected, fresh, id" for "(transport_valid, connected, fresh, id" because of never_if_it_says_neither_on_nor_off
+src/hue_lamp.rt refuses "(transport_valid, true, fresh, id" for "(transport_valid, connected, fresh, id" because of never_if_it_says_neither_on_nor_off
+src/hue_lamp.rt refuses "true, identity_verified, on_p" for "fresh, identity_verified, on_p" because of never_if_it_says_neither_on_nor_off
+src/hue_lamp.rt refuses "true, on_present, on)" for "identity_verified, on_present, on)" because of never_if_it_says_neither_on_nor_off
+src/hue_lamp.rt refuses "true, on)" for "on_present, on)" because of never_if_it_says_neither_on_nor_off
+src/hue_lamp.rt refuses "" for " && dimmable" because of never_if_it_cannot_be_dimmed
+src/hue_lamp.rt refuses "" for " && brightness_present" because of never_without_a_brightness
+src/hue_lamp.rt refuses "<= 10001;" for "<= 10000;" because of never_above_10000
+src/hue_lamp.rt refuses "< 10000;" for "<= 10000;" because of never_held_back_if_all_is_right
+src/hue_lamp.rt refuses "== 2 &&" for "!= 0 &&" because of never_held_back_if_all_is_right
+src/hue_lamp_main.rt has 0 ensures, 0 requires, 0 #[total]
+src/hue_observation.rt is not proved
+src/reconciler.rt is not proved
