@@ -163,28 +163,18 @@ fn holds(root: Value<'_>) -> Result<u32, Broken> {
     u32::try_from(holds).map_err(|_| Broken)
 }
 
+/// Digits only. JSON knows no + in front, and parse takes no point and no e.
 fn natural(value: Value<'_>) -> Option<u64> {
-    let number = value.number()?;
-    if !number.bytes().all(|byte| byte.is_ascii_digit()) {
-        return None;
-    }
-    number.parse().ok()
+    value.number()?.parse().ok()
 }
 
 fn u16_number(value: Value<'_>) -> Option<u16> {
     u16::try_from(natural(value)?).ok()
 }
 
+/// Digits only, perhaps with a - in front.
 fn temperature(value: Value<'_>) -> Option<i16> {
-    let text = value.number()?;
-    let digits = match text.strip_prefix('-') {
-        Some(digits) => digits,
-        None => text,
-    };
-    if !digits.bytes().all(|byte| byte.is_ascii_digit()) {
-        return None;
-    }
-    text.parse::<i16>().ok()
+    value.number()?.parse().ok()
 }
 
 fn nullable<'a, T>(value: Value<'a>, read: impl FnOnce(Value<'a>) -> Option<T>) -> Result<Option<T>, Broken> {
