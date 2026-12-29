@@ -126,7 +126,8 @@ fn brings_something(headers: &[(&str, &[u8])]) -> bool {
     count > 1 || (count == 1 && value != Some(ZERO))
 }
 
-fn session(headers: &[(&str, &[u8])]) -> Option<String> {
+/// The word of the one session that these headers name.
+pub(crate) fn session(headers: &[(&str, &[u8])]) -> Option<String> {
     let (count, value) = header_value(headers, "cookie");
     if count != 1 {
         return None;
@@ -175,7 +176,8 @@ fn is_session_word(word: &[u8]) -> bool {
     word.len() == 43 && word.iter().all(|byte| byte.is_ascii_alphanumeric() || *byte == b'-' || *byte == b'_')
 }
 
-fn header_value<'a>(headers: &[(&str, &'a [u8])], name: &str) -> (usize, Option<&'a [u8]>) {
+/// How often a header stands there, and the value that stands there last.
+pub(crate) fn header_value<'a>(headers: &[(&str, &'a [u8])], name: &str) -> (usize, Option<&'a [u8]>) {
     let mut count = 0;
     let mut found = None;
     for (candidate, value) in headers {
@@ -187,7 +189,8 @@ fn header_value<'a>(headers: &[(&str, &'a [u8])], name: &str) -> (usize, Option<
     (count, found)
 }
 
-fn from_us(headers: &[(&str, &[u8])], address: &Address) -> bool {
+/// Whether a question comes from our own page or app.
+pub(crate) fn from_us(headers: &[(&str, &[u8])], address: &Address) -> bool {
     let (host_count, host) = header_value(headers, "host");
     let (origin_count, origin) = header_value(headers, "origin");
     let (site_count, site) = header_value(headers, "sec-fetch-site");
