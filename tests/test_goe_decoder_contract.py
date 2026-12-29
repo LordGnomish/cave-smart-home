@@ -3,13 +3,13 @@ import copy
 import json
 from pathlib import Path
 import stat
-import subprocess
 import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest import mock
 
+from security.run_program import run_program
 from tests.admission_support import assert_fifo_rejected
 from goe_reference import (
     MAX_FIXTURE_BYTES,
@@ -428,7 +428,7 @@ class GoeWire(unittest.TestCase):
         ]
 
     def run_wire(self, extra):
-        proc = subprocess.run(
+        proc = run_program(
             [sys.executable, str(ROOT / "mcp_reference.py"), "--config", str(CONFIG)] + extra,
             input="\n".join(map(json.dumps, self.requests())) + "\n",
             text=True, capture_output=True, check=True, timeout=5)
@@ -468,7 +468,7 @@ class GoeWire(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "bad.json"
             path.write_text("{}")
-            proc = subprocess.run(
+            proc = run_program(
                 [sys.executable, str(ROOT / "mcp_reference.py"), "--config", str(CONFIG),
                  "--goe-snapshot", str(path)], input="", text=True,
                 capture_output=True, timeout=5)

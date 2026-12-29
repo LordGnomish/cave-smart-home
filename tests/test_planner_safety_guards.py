@@ -8,11 +8,11 @@ Production code is unchanged.
 import copy
 import json
 from pathlib import Path
-import subprocess
 import sys
 import tempfile
 import unittest
 
+from security.run_program import run_program
 from reconcile import load_config, load_fixture, plan
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -145,10 +145,10 @@ class ExternalConfigGuards(unittest.TestCase):
             with self.assertRaises(ValueError):
                 load_config(path)
             for entry in ("reconcile.py", "mcp_reference.py"):
-                run = subprocess.run([sys.executable, str(ROOT / entry),
-                                      "--config", str(path)],
-                                     input="", text=True, capture_output=True,
-                                     timeout=5)
+                run = run_program([sys.executable, str(ROOT / entry),
+                                   "--config", str(path)],
+                                  input="", text=True, capture_output=True,
+                                  timeout=5)
                 self.assertEqual(run.returncode, 2)
                 self.assertEqual(run.stdout, "")
 

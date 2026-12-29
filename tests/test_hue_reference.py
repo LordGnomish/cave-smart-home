@@ -1,11 +1,11 @@
 import copy
 import json
 from pathlib import Path
-import subprocess
 import sys
 import tempfile
 import unittest
 
+from security.run_program import run_program
 from hue_reference import decode_snapshot, load_hue_snapshot
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -114,8 +114,8 @@ class HueWire(unittest.TestCase):
             {"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"hue_set_state","arguments":{}}},
         ]
         def run(args):
-            proc = subprocess.run(args, input="\n".join(map(json.dumps, requests))+"\n",
-                                  text=True,capture_output=True,check=True,timeout=5)
+            proc = run_program(args, input="\n".join(map(json.dumps, requests))+"\n",
+                               text=True,capture_output=True,check=True,timeout=5)
             self.assertEqual(proc.stderr, "")
             return [json.loads(x) for x in proc.stdout.splitlines()]
         responses = run(base)
@@ -134,7 +134,7 @@ class HueWire(unittest.TestCase):
                '{"jsonrpc":"2.0","id":true,"method":"tools/list"}',
                'x'*65537,
                '{"jsonrpc":"2.0","id":3,"method":"ping"}']
-        proc = subprocess.run(base, input="\n".join(req)+"\n",text=True,capture_output=True,check=True,timeout=5)
+        proc = run_program(base, input="\n".join(req)+"\n",text=True,capture_output=True,check=True,timeout=5)
         responses = [json.loads(r) for r in proc.stdout.splitlines()]
         self.assertEqual([r["error"]["code"] for r in responses],[-32700,-32600])
 
@@ -142,8 +142,8 @@ class HueWire(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             p = Path(tmp)/"bad.json"
             p.write_text('{}')
-            proc = subprocess.run([sys.executable,str(ROOT/"mcp_reference.py"),"--config",str(ROOT/"examples/synthetic.json"),"--hue-snapshot",str(p)],
-                                  input="",text=True,capture_output=True,timeout=5)
+            proc = run_program([sys.executable,str(ROOT/"mcp_reference.py"),"--config",str(ROOT/"examples/synthetic.json"),"--hue-snapshot",str(p)],
+                               input="",text=True,capture_output=True,timeout=5)
             self.assertEqual(proc.returncode,2)
             self.assertEqual(proc.stdout,"")
 

@@ -60,9 +60,9 @@ class InventoryTest(unittest.TestCase):
         import tempfile
         with tempfile.TemporaryDirectory() as d:
             root=Path(d); (root/"security").mkdir(); (root/"a.py").write_text("x=1\n"); (root/CONFIG).write_text("rules: []\n")
-            subprocess.run(["git","init","-q",str(root)],check=True)
-            subprocess.run(["git","-C",str(root),"add","--","a.py",CONFIG],check=True)
-            blob=subprocess.check_output(["git","-C",str(root),"hash-object",CONFIG],text=True).strip()
+            run_program([GIT,"init","-q",str(root)],check=True,timeout=15)
+            run_program([GIT,"-C",str(root),"add","--","a.py",CONFIG],check=True,timeout=15)
+            blob=run_program([GIT,"-C",str(root),"hash-object",CONFIG],check=True,capture_output=True,text=True,timeout=15).stdout.strip()
             self.assertEqual(set(inventory(root,["a.py"],blob)),{"a.py",CONFIG})
             (root/"a.py").write_text("x=2\n")
             with self.assertRaisesRegex(CoverageError,"TRACKED_CONTENT_CHANGED"):inventory(root,["a.py"],blob)
@@ -70,12 +70,12 @@ class InventoryTest(unittest.TestCase):
         import tempfile
         with tempfile.TemporaryDirectory() as d:
             root=Path(d); (root/"security").mkdir(); (root/"a.py").write_text("x=1\n"); (root/"extra.py").write_text("x=2\n"); (root/CONFIG).write_text("rules: []\n")
-            subprocess.run(["git","init","-q",str(root)],check=True)
-            subprocess.run(["git","-C",str(root),"add","--","a.py","extra.py",CONFIG],check=True)
-            blob=subprocess.check_output(["git","-C",str(root),"hash-object",CONFIG],text=True).strip()
+            run_program([GIT,"init","-q",str(root)],check=True,timeout=15)
+            run_program([GIT,"-C",str(root),"add","--","a.py","extra.py",CONFIG],check=True,timeout=15)
+            blob=run_program([GIT,"-C",str(root),"hash-object",CONFIG],check=True,capture_output=True,text=True,timeout=15).stdout.strip()
             with self.assertRaisesRegex(CoverageError,"TRACKED_SCOPE_MISMATCH"):inventory(root,["a.py"],blob)
             (root/"extra.py").unlink();(root/"extra.py").symlink_to(root/"a.py")
-            subprocess.run(["git","-C",str(root),"add","--","extra.py"],check=True)
+            run_program([GIT,"-C",str(root),"add","--","extra.py"],check=True,timeout=15)
             with self.assertRaisesRegex(CoverageError,"TRACKED_MODE"):inventory(root,["a.py","extra.py"],blob)
 
 if __name__=="__main__":unittest.main()

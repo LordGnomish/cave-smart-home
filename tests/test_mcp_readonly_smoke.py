@@ -6,9 +6,10 @@ Production code is unchanged.
 """
 import json
 from pathlib import Path
-import subprocess
 import sys
 import unittest
+
+from security.run_program import run_program
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = ROOT / "examples" / "synthetic.json"
@@ -19,8 +20,8 @@ READ_ONLY_TOOLS = {"reconcile_preview", "desired_state", "hue_observations"}
 
 
 def run_server(lines, expect_ready=True):
-    proc = subprocess.run(CMD, input="\n".join(lines) + "\n", text=True,
-                          capture_output=True, timeout=5)
+    proc = run_program(CMD, input="\n".join(lines) + "\n", text=True,
+                       capture_output=True, timeout=5)
     if expect_ready:
         if proc.returncode != 0 or proc.stderr:
             raise AssertionError(

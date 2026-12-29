@@ -3,10 +3,10 @@ import json
 from pathlib import Path
 import re
 import stat
-import subprocess
 import sys
 
-from check_repository import HELPERS, REFERENCES
+from check_repository import GIT, HELPERS, REFERENCES
+from run_program import ProgramError, run_program
 
 class CoverageError(ValueError): pass
 def need(condition, reason):
@@ -66,7 +66,7 @@ CONFIG = "security/semgrep.yml"
 CONFIG_BLOB = "9bcc8feb11e256ce2c127e94e97c0808bd59ac17"
 def inventory(root, expected=EXPECTED, config_blob=CONFIG_BLOB):
     root=root.resolve(strict=True)
-    raw=subprocess.run(["git","-C",str(root),"ls-files","--stage","-z"],check=True,capture_output=True,timeout=15).stdout
+    raw=run_program([GIT,"-C",str(root),"ls-files","--stage","-z"],check=True,capture_output=True,timeout=15).stdout
     need(0<len(raw)<=1024*1024,"TRACKED_METADATA_BOUNDS")
     entries={}
     for row in raw.split(b"\x00"):
@@ -142,7 +142,7 @@ def main(argv):
 
 if __name__=="__main__":
     try: main(sys.argv[1:])
-    except (CoverageError,OSError,UnicodeError,ValueError,TypeError,KeyError,subprocess.SubprocessError) as exc:
+    except (CoverageError,OSError,UnicodeError,ValueError,TypeError,KeyError,ProgramError) as exc:
         # Never emit scanner content or untrusted paths.
         print("Scanner coverage HOLD: "+(str(exc) if type(exc) is CoverageError else type(exc).__name__),file=sys.stderr)
         raise SystemExit(1)

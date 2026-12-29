@@ -8,11 +8,14 @@ from __future__ import annotations
 import ast
 from pathlib import Path, PurePosixPath
 import re
+import shutil
 import stat
-import subprocess
 import sys
 import tomllib
 
+from run_program import ProgramError, run_program
+
+GIT = shutil.which("git")
 MAX_FILE = 1_048_576
 MAX_TOTAL = 20 * MAX_FILE
 BANNED_PARTS = frozenset({
@@ -43,7 +46,8 @@ REFERENCE_TESTS = frozenset({
     'tests/test_zehnder_room_humidity_projection.py',
 })
 GUARD_TOOLS = frozenset({'security/check_repository.py', 'security/test_repository_guard.py',
-                         'security/check_scan_paths.py', 'security/test_check_scan_paths.py'})
+                         'security/check_scan_paths.py', 'security/test_check_scan_paths.py',
+                         'security/run_program.py', 'security/test_run_program.py'})
 # The scanners get two lists. The nine reference modules have the stricter rules.
 REFERENCES = frozenset(f'{m}.py' for m in APPLICATION_MODULES)
 HELPERS = REFERENCE_TESTS | GUARD_TOOLS
@@ -119,10 +123,9 @@ def check_dependency_policy(raw: bytes) -> None:
 def tracked_files(root: Path) -> list[tuple[str, str]]:
     # Fixed local git metadata command only. This is repository guard tooling,
     # separate from the application and never driven by model prompts.
-    result = subprocess.run(
-        ["git", "-C", str(root), "ls-files", "--stage", "-z"],
-        check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-        timeout=15,
+    result = run_program(
+        [GIT, "-C", str(root), "ls-files", "--stage", "-z"],
+        check=True, capture_output=True, timeout=15,
     )
     files = []
     for item in result.stdout.split(b"\x00"):
@@ -188,7 +191,7 @@ if __name__ == "__main__":
     try:
         # Derive repository root from this checked-in script, not input arguments.
         run(Path(__file__).resolve().parents[1])
-    except (OSError, subprocess.SubprocessError, UnicodeError, GuardError, ValueError) as exc:
+    except (OSError, ProgramError, UnicodeError, GuardError, ValueError) as exc:
         # Avoid dumping underlying subprocess stderr or raw data.
         print(f"Repository guard failed: {type(exc).__name__}", file=sys.stderr)
         raise SystemExit(1)

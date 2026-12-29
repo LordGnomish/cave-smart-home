@@ -3,13 +3,13 @@ import copy
 import json
 from pathlib import Path
 import stat
-import subprocess
 import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest import mock
 
+from security.run_program import run_program
 from tests.admission_support import assert_fifo_rejected
 from idm_reference import MAX_FIXTURE_BYTES, load_idm_snapshot, project_snapshot
 
@@ -61,7 +61,7 @@ def requests():
 
 
 def run_wire(extra):
-    proc = subprocess.run(
+    proc = run_program(
         PYTHON + [str(ROOT / "mcp_reference.py"), "--config", str(CONFIG)] + extra,
         input="\n".join(map(json.dumps, requests())) + "\n",
         text=True, capture_output=True, check=True, timeout=5)
@@ -257,7 +257,7 @@ class IdmWire(unittest.TestCase):
                 path = Path(tmp) / (name + ".json")
                 path.write_bytes(payload)
                 with self.subTest(name=name):
-                    proc = subprocess.run(
+                    proc = run_program(
                         PYTHON + [str(ROOT / "mcp_reference.py"),
                                   "--config", str(CONFIG),
                                   "--idm-snapshot", str(path)],

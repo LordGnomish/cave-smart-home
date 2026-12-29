@@ -2,11 +2,11 @@
 import copy
 import json
 from pathlib import Path
-import subprocess
 import sys
 import tempfile
 import unittest
 
+from security.run_program import run_program
 from tests.admission_support import assert_fifo_rejected
 from zehnder_reference import (
     MAX_FIXTURE_BYTES,
@@ -135,7 +135,7 @@ def requests():
 
 
 def run_wire(extra):
-    proc = subprocess.run(
+    proc = run_program(
         PYTHON + [str(ROOT / "mcp_reference.py"), "--config", str(CONFIG)] + extra,
         input="\n".join(map(json.dumps, requests())) + "\n",
         text=True, capture_output=True, check=True, timeout=5)
@@ -377,7 +377,7 @@ class ZehnderWire(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "bad.json"
             path.write_text('{"private":"DO-NOT-EXPOSE"')
-            proc = subprocess.run(
+            proc = run_program(
                 PYTHON + [str(ROOT / "mcp_reference.py"), "--config", str(CONFIG),
                           "--zehnder-snapshot", str(path)],
                 input="", text=True, capture_output=True, timeout=5)
