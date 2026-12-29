@@ -4,8 +4,8 @@
 //! This only decides. It has no clock, no network, no file and no memory. The house looks
 //! everything up anew for each question and for each word on the open line, and hands it in.
 //! After each question it writes down what `what_is_written_down` says, whatever the decision
-//! was. Without that, a clock that goes back could open a session again. It does all this in one
-//! step. If the owner closed the session in between, the house would undo that.
+//! was. Otherwise a clock that goes back could open a session again. All of this is one step.
+//! Otherwise the house could undo that the owner has closed the session in between.
 //!
 //! All moments are in milliseconds, on the clock of the house.
 
@@ -27,23 +27,22 @@ pub struct Session {
     pub closed: bool,
 }
 
-/// Everything that is true at the moment of a question.
+/// Everything that is true at the moment of a question, or of a word on the open line.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Moment {
     pub time: u64,
-    /// `None` if there is no session.
     pub session: Option<Session>,
     /// Whether the key of its person was taken away since it began. A new key does not undo that.
     pub key_taken_away: bool,
-    /// Whether the question came from our own page or app.
+    /// Whether the question came from our own page or app. For a word on the open line this is
+    /// the question that opened it.
     pub from_us: bool,
-    /// Whether this person is the owner.
     pub is_owner: bool,
-    /// When he last said yes with his passkey.
+    /// When this person last said yes with his passkey.
     pub last_yes: Option<u64>,
 }
 
-/// What the house knows about one room or one thing and this person.
+/// Whether this person may see one room or one thing.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Right {
     /// Nobody knows such a room or thing.

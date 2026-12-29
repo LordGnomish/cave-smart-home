@@ -3,7 +3,6 @@
 use super::{Decision::*, OnTheLine::*, Question::*, Right::*, *};
 
 // The numbers are written out here, so that a wrong one in lib.rt is noticed.
-const SECOND: u64 = 1_000;
 const DAYS: u64 = 86_400_000;
 const BEGAN: u64 = 1_000 * DAYS;
 
@@ -51,7 +50,8 @@ examples! {
         three_ways(MaySee, Moment { from_us: false, ..NOW }) => (NotAllowed, false, LeaveOut),
         what_is_written_down(Moment { from_us: false, ..NOW }) => Some(SESSION);
     a_session_at_its_last_moment_at_that_moment_and_after_it_for_the_30_days:
-        [2_591_999_999, 2_592_000_000, 2_592_000_001].map(|gone| asks(at(BEGAN + gone))) => [Answer, SignedOut, SignedOut],
+        [2_591_999_999, 2_592_000_000, 2_592_000_001].map(|gone| asks(at(BEGAN + gone))) =>
+            [Answer, SignedOut, SignedOut],
         // A use gives it 30 days more.
         [59 * DAYS - 1, 59 * DAYS].map(|gone| asks(later(at(BEGAN + 29 * DAYS), BEGAN + gone))) => [Answer, SignedOut];
     a_session_at_its_last_moment_at_that_moment_and_after_it_for_the_180_days:
@@ -71,7 +71,8 @@ examples! {
         [BEGAN - 1, BEGAN].map(|time| asks(at(time))) => [SignedOut, Answer],
         [BEGAN - 1, BEGAN + 30 * DAYS].map(|time| asks(later(at(time), NOW.time))) => [SignedOut; 2],
         // A yes from a moment that is still to come does not count.
-        three_ways(OnlyForTheOwner, Moment { last_yes: Some(NOW.time + 1), ..owner(0) }) => (NotAllowed, false, LeaveOut);
+        three_ways(OnlyForTheOwner, Moment { last_yes: Some(NOW.time + 1), ..owner(0) }) =>
+            (NotAllowed, false, LeaveOut);
     a_clock_near_the_largest_number:
         asks(at(u64::MAX)) => SignedOut,
         [0, 1].map(|ago| {
@@ -90,7 +91,7 @@ examples! {
         may_answer(Some(Room(NotThere)), Moment { session: None, ..NOW }) => SignedOut,
         what_is_written_down(Moment { session: None, ..NOW }) => None;
     a_room_that_is_not_there_and_a_room_that_is_not_allowed:
-        [NotThere, MayNotSee].map(|it| three_ways(it, NOW)) => [(NotAllowed, false, LeaveOut); 2];
+        [NotThere, MayNotSee].map(|right| three_ways(right, NOW)) => [(NotAllowed, false, LeaveOut); 2];
     the_whole_home_for_one_who_may_see_one_room_of_three_and_for_one_who_may_see_none:
         may_answer(Some(Home), NOW) => Answer,
         [MayNotSee, MaySee, MayNotSee].map(|room| what_is_seen(room, NOW)) => [false, true, false],
@@ -99,11 +100,11 @@ examples! {
         [MaySee, MayNotSee].map(|right| may_say(right, NOW)) => [Say, LeaveOut],
         [MaySee, MayNotSee].map(|right| may_say(right, at(BEGAN + 30 * DAYS))) => [EndTheLine; 2];
     an_owner_whose_last_yes_is_five_minutes_old_and_one_second_older:
-        [0, 300, 301].map(|ago| three_ways(OnlyForTheOwner, owner(ago * SECOND))) =>
-            [(Answer, true, Say), (Answer, true, Say), (NotAllowed, false, LeaveOut)],
+        [0, 300_000].map(|ago| three_ways(OnlyForTheOwner, owner(ago))) => [(Answer, true, Say); 2],
+        [300_001, 301_000].map(|ago| three_ways(OnlyForTheOwner, owner(ago))) => [(NotAllowed, false, LeaveOut); 2],
         three_ways(OnlyForTheOwner, Moment { last_yes: None, ..owner(0) }) => (NotAllowed, false, LeaveOut);
     somebody_else_with_a_yes_that_is_one_second_old:
-        three_ways(OnlyForTheOwner, Moment { is_owner: false, ..owner(SECOND) }) => (NotAllowed, false, LeaveOut);
+        three_ways(OnlyForTheOwner, Moment { is_owner: false, ..owner(1_000) }) => (NotAllowed, false, LeaveOut);
 }
 
 /// Whatever is asked, and whatever else is right or wrong.
@@ -136,9 +137,9 @@ fn what_was_once_over_stays_over_whatever_the_clock_does() {
             let (day, from_us) = (ON[choice / 2], choice % 2 == 0);
             let now = Moment { time: ((1_000 + day) as u64) * DAYS, session, from_us, ..NOW };
             is_over = is_over || day < 0 || day >= 180 || day >= last_use + 30;
-            let right = if is_over { SignedOut } else if from_us { Answer } else { NotAllowed };
-            assert!(asks(now) == right && (may_say(MaySee, now) == EndTheLine) == is_over);
-            if right == Answer {
+            assert!(asks(now) == if is_over { SignedOut } else if from_us { Answer } else { NotAllowed });
+            assert!((may_say(MaySee, now) == EndTheLine) == is_over);
+            if from_us && !is_over {
                 last_use = day;
             }
             session = what_is_written_down(now);
