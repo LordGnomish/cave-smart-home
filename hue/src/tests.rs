@@ -6,15 +6,13 @@ use std::array::from_fn;
 /// In the texts of these tests a ~ stands for this beginning of a number.
 const LONG: &str = "00000000-0000-4000-8000-0000000000";
 
-/// The four answers of an invented home: two lamps in one room, and a plug in none. The name and the type that stand at the
-/// first lamp itself are old and mean nothing.
+/// The answers of an invented home: two lamps in one room, and a plug in none. What the first lamp calls itself means nothing.
 const ANSWERS: [&str; 4] = [
     r#"{"errors":[],"data":[{"id":"~01","type":"light","owner":{"rid":"~11","rtype":"device"},"on":{"on":true},
         "dimming":{"brightness":42.5,"min_dim_level":0.2},"metadata":{"name":"Old","archetype":"plug"}},
         {"id":"~02","type":"light","owner":{"rid":"~12","rtype":"device"},"on":{"on":false},"dimming":{"brightness":100.0}},
         {"id":"~03","type":"light","owner":{"rid":"~13","rtype":"device"},"on":{"on":true}}]}"#,
-    r#"{"errors":[],"data":[
-        {"id":"~11","type":"device","metadata":{"name":"Desk","archetype":"table_shade"},"product_data":{"product_archetype":"sultan_bulb"}},
+    r#"{"errors":[],"data":[{"id":"~11","type":"device","metadata":{"name":"Desk","archetype":"table_shade"},"product_data":{"product_archetype":"sultan_bulb"}},
         {"id":"~12","type":"device","metadata":{"name":"Bed","archetype":"hue_go"},"product_data":{"product_archetype":"hue_go"}},
         {"id":"~13","type":"device","metadata":{"name":"Lamp","archetype":"floor_shade"},"product_data":{"product_archetype":"plug"}}]}"#,
     r#"{"errors":[],"data":[{"id":"~21","type":"room","children":[{"rid":"~11","rtype":"device"},{"rid":"~12","rtype":"device"}]}]}"#,
@@ -88,13 +86,13 @@ macro_rules! examples {
 }
 
 examples! {
-    what_is_right_comes_out_as_it_is:
-        after(r#""name":"|Old|""#, &["Old", "Bed"]) => HOME.concat();
+    what_is_right_comes_out_as_it_is_also_with_two_lamps_in_one_device:
+        after(r#""name":"|Old|""#, &["Old", "Bed"]) => HOME.concat(),
+        after(r#""type":"light","owner":{"rid":"|~12|""#, &["~11"]) => with(&but("~12", "~11"), "Bed", "Desk");
     every_answer_missing_alone_and_in_every_pair:
         is_missing(|_| String::new(), true, true) => true;
-    an_answer_over_a_bad_connection_and_one_that_is_too_old:
-        [is_missing(|it| it.into(), false, true), is_missing(|it| it.into(), true, false)] => [true; 2];
-    an_answer_that_is_no_json_has_errors_or_has_another_form:
+    an_answer_over_a_bad_connection_too_old_no_json_with_errors_or_in_another_form:
+        [is_missing(|it| it.into(), false, true), is_missing(|it| it.into(), true, false)] => [true; 2],
         [("{", ""), ("[]", r#"[{"description":"x"}]"#), (r#""errors":[],"#, ""), ("[]", "null"), ("data", "date"), (r#"a":["#, r#"a":{},"x":["#)]
             .map(|(old, new)| is_missing(|it| it.replacen(old, new, 1), true, true)) => [true; 6];
     an_answer_of_the_first_version_of_the_interface:
@@ -127,14 +125,13 @@ examples! {
     a_lamp_without_a_right_number_or_a_device:
         after(r#"|"~01"|"#, &[r#""~0""#, r#""~011""#, r#""~0A""#, r#""~0g""#, r#""""#, "1", "null", r#""00000000_0000-4000-8000-000000000001""#,
             r#""0000000-00000-4000-8000-000000000001""#]) => without_desk(1),
-        after(r#""~01","type":"|light","owner":{"rid":"~11","rtype":"device"},|"#, &[r#"light","#, r#"light","owner":{"rid":"~11","rtype":"room"},"#,
-            r#"light","owner":{"rid":"11","rtype":"device"},"#, r#"light","owner":{"rid":"~14","rtype":"device"},"#,
-            r#"button","owner":{"rid":"~11","rtype":"device"},"#]) => without_desk(1),
+        after(r#""~01","type":"light",|"owner":{"rid":"~11","rtype":"device"},|"#, &["", r#""owner":{"rid":"~11","rtype":"room"},"#,
+            r#""owner":{"rid":"11","rtype":"device"},"#, r#""owner":{"rid":"~14","rtype":"device"},"#]) => without_desk(1),
         // Its device stands there twice, or as something else.
         after(r#"{"id":"~11","type":"|device|""#, &[r#"device"},{"id":"~11","type":"device"#, "room"]) => without_desk(1),
+        // This is no lamp, and these are not even lines.
+        after(r#""~01","type":"|light|""#, &["button"]) => without_desk(1),
         after(r#"||{"id":"~02","#, &["null,7,"]) => but("left_out: 0", "left_out: 2");
-    two_lamps_in_one_device:
-        after(r#""type":"light","owner":{"rid":"|~12|""#, &["~11"]) => with(&but("~12", "~11"), "Bed", "Desk");
     a_room_that_names_a_device_that_is_not_there:
         after(r#"[||{"rid":"~11""#, &[r#"{"rid":"~14","rtype":"device"},"#]) => HOME.concat();
     a_device_in_two_rooms:

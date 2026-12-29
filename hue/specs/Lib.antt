@@ -3,9 +3,8 @@
 
 from Rattle.core.specs.Sequences.Search use HasAny
 from Rattle.core.specs.Traits.Cmp use list_eq
-from Rattle.hue.types use Answer, Device, Four, Lamp, Light, NobodyKnows, Off, On, Power, Unknown
-from RattleGenerated.Prelude use
-    Bool, List, None, Option, Some, [], cond, eqb, false, true, ℕ, ◌++◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from Rattle.hue.types use Answer, Device, Four, Lamp, Light, NobodyKnows, Off, On, Unknown
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, eqb, false, true, ℕ, ◌++◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
 from RattleOwnership.References use RefValue
 from text.TextBytes use bytes
 
@@ -34,6 +33,9 @@ abbrev pub only : {A : Type 0} → List A → Option A
 only [ it ] = Some it
 only _ = None
 
+abbrev pub list : {A : Type 0} → Option A → List A
+list it = elim it [ Some it ↦ [ it ] | None ↦ [] ]
+
 -- The lamps with this number.
 abbrev pub numbered : List ℕ → List Lamp → List Lamp
 numbered _ [] = []
@@ -47,35 +49,28 @@ each holds (it ∷ rest) = holds it × each holds rest
 abbrev pub is_unknown : Lamp → Type 0
 is_unknown it = (it.power ≡ Unknown) × (it.brightness ≡ None)
 
--- What a lamp says if this is its line. If it is not connected, it says nothing. If it is, nothing is held back but a
--- brightness that cannot be, and nothing else takes its place.
-abbrev pub is_said : Light → Bool → Power → Option ℕ → Type 0
-is_said _ false power brightness = (power ≡ Unknown) × (brightness ≡ None)
-is_said light true power brightness = (power ≡ elim light.on [ Some true ↦ On | Some false ↦ Off | None ↦ Unknown ])
-    × elim brightness [ Some it ↦ (light.brightness ≡ Some it) × (it ≤ 10000) × (light.dimmable ≡ true)
-        | None ↦ (light.on ≡ None) ⊎ (light.dimmable ≡ false) ⊎ ((it : ℕ) → light.brightness ≡ Some it → 10000 < it) ]
-
--- The lamp is what its own line says, and what the only line about its device says in each of the other answers.
-abbrev pub shows : Lamp → Light → Option (RefValue (Lines Device)) → (rooms connections : Lines Text) → Type 0
-shows it light devices rooms connections =
-    let device : Option Device = elim devices [ Some devices ↦ only (about it.device devices.now) | None ↦ None ] in
-    (it.device ≡ light.device.now) × (it.dimmable ≡ light.dimmable) × (it.lowest ≡ light.lowest)
-    × (it.room ≡ letters (only (about it.device rooms)))
-    × (it.name ≡ elim device [ Some device ↦ letters device.name | None ↦ None ])
+-- The lamp is what its own line says, and what the only line about its device says in each of the other answers. If that is
+-- the word connected, nothing is held back but a brightness that cannot be.
+abbrev pub shows : Lamp → Light → Option Device → (room word : Option Text) → Type 0
+shows it light device room word = (it.device ≡ light.device.now) × (it.dimmable ≡ light.dimmable) × (it.lowest ≡ light.lowest)
+    × (it.room ≡ letters room) × (it.name ≡ elim device [ Some device ↦ letters device.name | None ↦ None ])
     × (it.kind ≡ elim device [ Some device ↦ device.kind | None ↦ NobodyKnows ])
-    × is_said light (elim (only (about it.device connections)) [ Some word ↦ list_eq eqb word.now connected.now | None ↦ false ])
-        it.power it.brightness
+    × (is_unknown it ⊎ (word ≡ Some connected))
+    × (word ≡ Some connected → (it.power ≡ elim light.on [ Some true ↦ On | Some false ↦ Off | None ↦ Unknown ])
+      × elim it.brightness [ Some it ↦ (light.brightness ≡ Some it) × (it ≤ 10000) × (light.dimmable ≡ true)
+        | None ↦ (light.on ≡ None) ⊎ (light.dimmable ≡ false) ⊎ ((it : ℕ) → light.brightness ≡ Some it → 10000 < it) ])
 
--- Without an answer about devices nobody can know that a device is not there.
-abbrev pub is_there : List ℕ → Option (RefValue (Lines Device)) → Type 0
-is_there device devices = elim devices [ Some devices ↦ only (about device devices.now) ≢ None | None ↦ Unit ]
-
--- What has to come out with a number if this is all that the lines say about it. It is one lamp if there is one line, the
--- line is right, and its device is there. Else it is none.
-abbrev pub comes_out : Option (RefValue (Lines Device)) → (rooms connections : Lines Text) → List (Option Light) → List Lamp → Type 0
-comes_out devices rooms connections [ Some light ] [ it ] = is_there it.device devices × shows it light devices rooms connections
-comes_out devices _ _ [ Some light ] [] = ¬ is_there light.device.now devices
-comes_out _ _ _ _ lamps = lamps ≡ []
+-- What has to come out with a number if this is all that the lines say about it. No line about another lamp is asked for.
+-- It is one lamp if there is one line, the line is right, and its device is there or nobody can know. Else it is none.
+abbrev pub comes_out : List ℕ → Option (RefValue (Lines Device)) → (rooms connections : Lines Text)
+    → List (Option Light) → List Lamp → Type 0
+comes_out number devices rooms connections [ Some light ] [ it ] =
+    let device : Option Device = elim devices [ Some devices ↦ only (about it.device devices.now) | None ↦ None ] in
+    ((devices ≡ None) ⊎ (device ≢ None)) × (it.number ≡ number)
+    × shows it light device (only (about it.device rooms)) (only (about it.device connections))
+comes_out _ (Some devices) _ _ [ Some light ] [] = only (about light.device.now devices.now) ≡ None
+comes_out _ None _ _ [ Some _ ] [] = ⊥
+comes_out _ _ _ _ _ lamps = lamps ≡ []
 
 abbrev pub counts : Answer → Type 0
 counts answer = (answer.good_connection ≡ true) × (answer.new_enough ≡ true)

@@ -5,13 +5,12 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.hue.crate.given use lamps-given, the_only-given
-from Rattle.hue.specs use about, comes_out, numbered
-from RattleGenerated.Prelude use List, None, Some, [], length, ℕ, ◌+◌, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from Rattle.hue.specs use about, comes_out, list, numbered
+from RattleGenerated.Prelude use List, [], length, ℕ, ◌+◌, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
 
 abbrev pub the_only {𝓁} : (generics : _) → the_only-given {𝓁, _} generics
 the_only _ = record {
-  loop-about = λ now. about now.number.now now.lines.now
-      ≡ elim now.found [ Some it ↦ [ it ] | None ↦ [] ] ++ about now.number.now now.about-iterator;
+  loop-about = λ now. about now.number.now now.lines.now ≡ list now.found ++ about now.number.now now.about-iterator;
 }
 
 -- For each number either its lamps are what has to come out, or a line about it is still to come.
@@ -19,6 +18,6 @@ abbrev pub lamps {𝓁} : lamps-given {𝓁, _}
 lamps = record {
   loop-number = λ now. (length now.lamps + length now.number-iterator ≤ length now.lights.now)
       × ((n : List ℕ) → length (numbered n now.lamps) + length (about n now.number-iterator) ≤ length (about n now.lights.now))
-      × ((n : List ℕ) → comes_out now.devices now.rooms.now now.connections.now (about n now.lights.now) (numbered n now.lamps)
+      × ((n : List ℕ) → comes_out n now.devices now.rooms.now now.connections.now (about n now.lights.now) (numbered n now.lamps)
           ⊎ ((about n now.number-iterator ≢ []) × (numbered n now.lamps ≡ [])));
 }

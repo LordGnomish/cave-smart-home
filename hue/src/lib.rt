@@ -18,7 +18,7 @@ pub struct Four<T> { pub light: T, pub device: T, pub room: T, pub zigbee_connec
 #[derive(Clone, Copy)]
 pub struct Answer<'a> { pub bytes: &'a [u8], pub good_connection: bool, pub new_enough: bool }
 
-/// A plug may hold something that gets hot. So it is not safe to switch it like a lamp, and nor is what nobody knows.
+/// A plug may hold something that gets hot, so it is not safe to switch it like a lamp. The same goes for what nobody knows.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind { SurelyALamp, Plug, NobodyKnows }
 
@@ -42,8 +42,7 @@ pub struct Lamp {
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Home {
-    /// An answer is missing also if it came over a bad connection, is too old, has errors, or is not what the second version
-    /// of the interface says.
+    /// An answer is missing also if it came over a bad connection, is too old, is no JSON, has errors, or has another form.
     pub missing: Four<bool>,
     /// In the order of the bridge. Without the answer to `light` there is no list.
     pub lamps: Option<Vec<Lamp>>,
@@ -61,16 +60,12 @@ impl Drop for Home {
     fn drop(&mut self) {}
 }
 
-/// What a line says about a lamp.
+/// Each line of an answer has a number, and it says something about it: a lamp, a device, or just a word.
+type Lines<'a, T> = &'a [(&'a str, T)];
 #[derive(Clone, Copy)]
 struct Light<'a> { device: &'a str, on: Option<bool>, dimmable: bool, lowest: Option<u16>, brightness: Option<u16> }
-
-/// What a line says about a device.
 #[derive(Clone, Copy)]
 struct Device<'a> { name: Option<&'a str>, kind: Kind }
-
-/// Each line has a number, and it says something about it.
-type Lines<'a, T> = &'a [(&'a str, T)];
 
 /// The types of the maker that are lamps. A type that is not in here is one that nobody knows.
 const LAMPS: [&str; 51] = [
@@ -103,9 +98,10 @@ pub fn home(answers: Four<Answer<'_>>, screens_take: usize) -> Home
         light: lights.is_none(), device: devices.is_none(), room: rooms.is_none(), zigbee_connectivity: connections.is_none(),
     };
     let (rooms, connections) = (rooms.unwrap_or_default(), connections.unwrap_or_default());
-    let lamps = lights.as_deref().map(|lights| lamps(lights, devices.as_deref(), &rooms, &connections));
-    let (lines, many) = (lights.map_or(0, |it| it.len()), lamps.as_ref().map_or(0, |it| it.len()));
-    Home { missing, lamps, left_out: lines - many, more_than_the_screens_take: screens_take < many }
+    let found = lights.as_deref().map(|lights| lamps(lights, devices.as_deref(), &rooms, &connections));
+    let (lamps, left_out) = found.map_or((None, 0), |(lamps, left_out)| (Some(lamps), left_out));
+    let more_than_the_screens_take = lamps.as_ref().is_some_and(|it| screens_take < it.len());
+    Home { missing, lamps, left_out, more_than_the_screens_take }
 }
 
 /// The lines of an answer, out of the document that it leaves behind. There are none if the answer does not count.
@@ -194,48 +190,50 @@ fn kind(lamps: &[&str], by_the_maker: Option<&str>, by_a_person: Option<&str>) -
     }
 }
 
-/// One lamp for each line that is right, in the same order.
+/// One lamp for each line that is right, in the same order, and how many lines are left out.
 #[total]
-fn lamps(lights: Lines<Option<Light>>, devices: Option<Lines<Device>>, rooms: Lines<&str>, connections: Lines<&str>) -> Vec<Lamp>
-    ensures never_on_or_off_if_its_device_is_not_said_to_be_connected {
-        (number : _) → specs.each (λ it. specs.is_unknown it ⊎ (specs.about it.device connections.now ≡ [ specs.connected ]))
-            (specs.numbered number result)
-    }
-    ensures never_more_lamps_than_lines { length result ≤ length lights.now }
-    ensures no_lamp_twice { (number : _) → length (specs.numbered number result) ≤ 1 }
+fn lamps(lights: Lines<Option<Light>>, devices: Option<Lines<Device>>, rooms: Lines<&str>, connections: Lines<&str>) -> (Vec<Lamp>, usize)
+    ensures never_more_lamps_than_lines { length result.0 + result.1 ≡ length lights.now }
+    ensures no_lamp_twice { (number : _) → length (specs.numbered number result.0) ≤ 1 }
     ensures what_is_left_out_changes_nothing_for_the_others {
-        (number : _) →
-        specs.comes_out devices rooms.now connections.now (specs.about number lights.now) (specs.numbered number result)
+        (number : _) → specs.comes_out number devices rooms.now connections.now
+            (specs.about number lights.now) (specs.numbered number result.0)
     }
 {
     let mut lamps = Vec::new();
     for &(number, _) in lights {
-        let Some(Some(light)) = the_only(lights, number) else { continue };
-        let device = devices.and_then(|devices| the_only(devices, light.device));
-        if devices.is_some() && device.is_none() { continue; }
-        let (power, brightness) = says(light, the_only(connections, light.device) == Some("connected"));
-        lamps.push(Lamp {
-            number: String::from(number), device: String::from(light.device),
-            room: the_only(rooms, light.device).map(String::from),
-            name: device.and_then(|it| it.name).map(String::from),
-            kind: device.map_or(Kind::NobodyKnows, |it| it.kind),
-            dimmable: light.dimmable, lowest: light.lowest, power, brightness,
-        });
+        if let Some(Some(light)) = the_only(lights, number)
+            && let Some(lamp) = lamp(number, light, devices, rooms, connections) { lamps.push(lamp); }
     }
-    lamps
+    let left_out = lights.len() - lamps.len();
+    (lamps, left_out)
 }
 
-/// What a lamp says, and its brightness. Only src/hue_lamp.rt decides this.
+/// One lamp. There is none if its device is not there.
 #[total]
-fn says(light: Light, connected: bool) -> (Power, Option<u16>)
-    ensures it_says_what_its_line_says { specs.is_said light connected result.0 result.1 }
+fn lamp(number: &str, light: Light, devices: Option<Lines<Device>>, rooms: Lines<&str>, connections: Lines<&str>) -> Option<Lamp>
+    ensures never_on_or_off_if_its_device_is_not_said_to_be_connected {
+        (it : _) → result ≡ Some it → specs.is_unknown it ⊎ (specs.about it.device connections.now ≡ [ specs.connected ])
+    }
+    ensures nothing_else_than_its_lines_say {
+        specs.comes_out number.now devices rooms.now connections.now [ Some light ] (specs.list result)
+    }
 {
+    let device = devices.and_then(|devices| the_only(devices, light.device));
+    if devices.is_some() && device.is_none() { return None; }
+    let connected = the_only(connections, light.device) == Some("connected");
     let (on_present, on) = (light.on.is_some(), light.on == Some(true));
     let (brightness_present, brightness) = (light.brightness.is_some(), light.brightness.unwrap_or(0));
     // What is too old or came over a bad connection does not get this far, and only one line has this number.
     let power = hue_power_class(true, connected, true, true, on_present, on);
     let usable = hue_brightness_usable(true, connected, true, true, on_present, on, light.dimmable, brightness_present, brightness);
-    (match power { 2 => Power::On, 1 => Power::Off, _ => Power::Unknown }, usable.then_some(brightness))
+    Some(Lamp {
+        number: String::from(number), device: String::from(light.device),
+        room: the_only(rooms, light.device).map(String::from),
+        name: device.and_then(|it| it.name).map(String::from), kind: device.map_or(Kind::NobodyKnows, |it| it.kind),
+        dimmable: light.dimmable, lowest: light.lowest,
+        power: match power { 2 => Power::On, 1 => Power::Off, _ => Power::Unknown }, brightness: usable.then_some(brightness),
+    })
 }
 
 /// What the only line with this number says. There is nothing if no line has it, or more than one.
