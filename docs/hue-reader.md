@@ -13,4 +13,4 @@ A bridge may get a new certificate with an update. That is fine as long as the s
 
 `NoProof` means that the other side is not our bridge, or could not show it. Somebody has to look: `openssl s_client -connect 192.168.0.2:443 </dev/null | openssl x509 -noout -subject -issuer -dates` shows the number, the authority and the dates. Look at the clock of the machine too. The other words name a file (`BadBinding`, `AddressNotPrivate`, `BadAuthority`, `BadKey`), the connection (`NoConnection`, `TooLate`), or what is wrong with the answer.
 
-The reader needs a processor from about 2014 or later (x86-64 with AVX2 and ADX), or an ARM one with AES like the one of a Raspberry Pi 5. A virtual machine has to pass these on. Without them it stops at the start.
+The reader needs a processor from about 2014 or later (x86-64 with AVX2 and ADX), or an ARM one with AES like the one of a Raspberry Pi 5. A virtual machine has to pass these on. Without them the reader says `OldProcessor` at the start.

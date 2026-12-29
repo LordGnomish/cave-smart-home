@@ -5,7 +5,7 @@ use graviola::hashing::{Hash, Sha256};
 use rcgen::{ExtendedKeyUsagePurpose::*, date_time_ymd as date, *};
 use rustls::sign::{CertifiedKey, SingleCertAndKey};
 use rustls::{pki_types::CertificateDer, server::*, version::*};
-use std::{env::current_exe, fs::*, net::TcpListener, os::unix::fs::*, process::Command};
+use std::{env::current_exe, fs::*, net::TcpListener, os::unix::fs::*, process, process::Command};
 
 const NUMBER: &str = "ecb5fafffe000001";
 const OTHER: &str = "ecb5fafffe000002";
@@ -49,8 +49,8 @@ fn chain(owners: &[&Owner]) -> Shown {
 
 /// Writes the four files of an owner who trusts this maker, changes something, and loads them.
 fn load(maker: &Owner, change: impl Fn(&Path)) -> Result<Bridge, Refusal> {
-    let at = &current_exe().unwrap().with_file_name(format!("{:?}", thread::current().id()));
-    let _ = remove_dir_all(at);
+    let name = format!("{}-{:?}", process::id(), thread::current().id());
+    let at = &current_exe().unwrap().with_file_name(name);
     create_dir(at).unwrap();
     let sum = Sha256::hash(maker.der());
     let sum = sum.as_ref().iter().map(|byte| format!("{byte:02x}")).collect();
@@ -61,7 +61,9 @@ fn load(maker: &Owner, change: impl Fn(&Path)) -> Result<Bridge, Refusal> {
     }
     set_permissions(at.join("app.key"), Permissions::from_mode(0o600)).unwrap();
     change(at);
-    Bridge::from_folder(at)
+    let bridge = Bridge::from_folder(at);
+    remove_dir_all(at).unwrap();
+    bridge
 }
 
 fn edit(at: &Path, name: &str, old: &str, new: &str) {
@@ -176,6 +178,9 @@ tests! {
     a_name_instead_of_an_address: load(&maker(), |at| edit(at, "binding.json", "192.168.0.2", "bridge.example.com")).unwrap_err() => BadBinding;
     a_port_that_is_not_there: load(&maker(), |at| edit(at, "binding.json", r#""port": 443,"#, "")).unwrap_err() => BadBinding;
     a_port_that_cannot_be: load(&maker(), |at| edit(at, "binding.json", "443", "0")).unwrap_err() => BadBinding;
+    // This runs the next test once more. graviola has a switch for an old processor, but not in a release.
+    an_old_processor: String::from_utf8_lossy(&Command::new(current_exe().unwrap()).args(["--exact", "tests::what_debug_prints"])
+        .env("GRAVIOLA_CPU_DISABLE_aes", "1").output().unwrap().stdout).contains("OldProcessor") => cfg!(debug_assertions);
     what_debug_prints: format!("{:?}", load(&maker(), |_| {}).unwrap()) => "Bridge";
     the_four_questions: [Lights, Rooms, Devices, Connections].map(|it| load(&maker(), |_| {}).unwrap().request(it)) =>
         ["light", "room", "device", "zigbee_connectivity"].map(|name| format!("GET /clip/v2/resource/{name} HTTP/1.1\r\nHost: 192.168.0.2\r\n\

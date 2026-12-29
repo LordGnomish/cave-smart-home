@@ -16,21 +16,19 @@ pub fn read(stream: &mut impl BufRead) -> Result<Vec<u8>, Refusal> {
         None => while read_chunk(stream, &mut body)? {},
     }
     let is_json = serde_json::from_slice::<serde_json::Value>(&body).is_ok();
-    if is_json { Ok(body) } else { Err(Refusal::BadAnswer) }
+    is_json.ok_or(Refusal::BadAnswer).map(|()| body)
 }
 
 fn read_line(stream: &mut impl BufRead) -> Result<Vec<u8>, Refusal> {
     let mut line = Vec::new();
     stream.read_until(b'\n', &mut line)?;
-    if line.ends_with(b"\n") { Ok(line) } else { Err(Refusal::CutOff) }
+    line.ends_with(b"\n").ok_or(Refusal::CutOff).map(|()| line)
 }
 
 /// Adds so many bytes to the body.
 fn read_piece(stream: &mut impl BufRead, size: u64, body: &mut Vec<u8>) -> Result<(), Refusal> {
     let start = body.len();
-    if size > (1024 * 1024 - start) as u64 {
-        return Err(Refusal::TooLong);
-    }
+    (size <= (1024 * 1024 - start) as u64).ok_or(Refusal::TooLong)?;
     body.resize(start + size as usize, 0);
     Ok(stream.read_exact(&mut body[start..])?)
 }
@@ -44,16 +42,15 @@ fn read_chunk(stream: &mut impl BufRead, body: &mut Vec<u8>) -> Result<bool, Ref
         _ => return Err(Refusal::BadAnswer),
     };
     read_piece(stream, size, body)?;
-    if read_line(stream)? == b"\r\n" { Ok(size > 0) } else { Err(Refusal::BadAnswer) }
+    (read_line(stream)? == b"\r\n").ok_or(Refusal::BadAnswer)?;
+    Ok(size > 0)
 }
 
 /// Gives the length of the body, or nothing if the body comes in chunks.
 fn check_head(head: &[u8]) -> Result<Option<u64>, Refusal> {
     let mut space = [httparse::EMPTY_HEADER; 64];
     let mut parsed = httparse::Response::new(&mut space);
-    if parsed.parse(head) != Ok(Complete(head.len())) {
-        return Err(Refusal::BadAnswer);
-    }
+    (parsed.parse(head) == Ok(Complete(head.len()))).ok_or(Refusal::BadAnswer)?;
     match parsed.code {
         Some(200) => {}
         Some(300..400) => return Err(Refusal::Redirect),
@@ -62,14 +59,11 @@ fn check_head(head: &[u8]) -> Result<Option<u64>, Refusal> {
     let mut headers = HashMap::new();
     for header in parsed.headers {
         let value = String::from_utf8_lossy(header.value).to_lowercase();
-        if headers.insert(header.name.to_lowercase(), value).is_some() {
-            return Err(Refusal::HeaderTwice);
-        }
+        headers.insert(header.name.to_lowercase(), value).is_none().ok_or(Refusal::HeaderTwice)?;
     }
     let value = |name: &str| headers.get(name).map_or("", String::as_str);
-    if value("content-type").split(';').next() != Some("application/json") {
-        return Err(Refusal::OtherContent);
-    }
+    let is_json = value("content-type").split(';').next() == Some("application/json");
+    is_json.ok_or(Refusal::OtherContent)?;
     match (value("content-length"), value("transfer-encoding")) {
         ("", "chunked") => Ok(None),
         (length, "") => length.parse().map(Some).or(Err(Refusal::BadAnswer)),

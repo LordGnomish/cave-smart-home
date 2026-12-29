@@ -31,6 +31,7 @@ pub enum Question {
 /// After `NoProof` somebody has to look: the other side could not prove that it is our bridge.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refusal {
+    OldProcessor,
     BadBinding,
     AddressNotPrivate,
     BadAuthority,
@@ -57,10 +58,9 @@ pub struct Bridge {
 impl Bridge {
     /// Reads ca.pem, ca.sha256, binding.json and app.key out of the folder of the owner.
     pub fn from_folder(folder: &Path) -> Result<Bridge, Refusal> {
+        graviola::util::is_cpu_supported().ok_or(Refusal::OldProcessor)?;
         let (ip, port, number) = files::read_binding(folder).ok_or(Refusal::BadBinding)?;
-        if !ip.is_private() {
-            return Err(Refusal::AddressNotPrivate);
-        }
+        ip.is_private().ok_or(Refusal::AddressNotPrivate)?;
         let mut authority = RootCertStore::empty();
         let der = files::read_authority(folder).ok_or(Refusal::BadAuthority)?;
         authority.add(der).or(Err(Refusal::BadAuthority))?;
