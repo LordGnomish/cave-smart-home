@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
-load("@rattle//bazel:rules.bzl", "rattle_library")
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
 
 # It needs nothing of the standard library, so it has no way to a clock, a network, a file or the heap.
 rattle_library(name = "answer")
+
+rattle_test(name = "answer_test", size = "small", crate = ":answer")

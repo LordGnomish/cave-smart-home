@@ -9,6 +9,9 @@
 //!
 //! All moments are in milliseconds, on the clock of the house.
 
+#[cfg(test)]
+mod tests;
+
 ghost { from Rattle.answer.types use Answer, EndTheLine, NotAllowed, OnlyForTheOwner, Room, Say, SignedOut, WrongForm };
 
 const MINUTE: u64 = 60 * 1_000;
