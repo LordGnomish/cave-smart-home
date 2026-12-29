@@ -30,6 +30,9 @@ BANNED_SUFFIXES = frozenset({
 DEPENDENCY_FILES = re.compile(
     r"(?i)(?:requirements[^/]*\.(?:txt|in|lock)|poetry\.lock|uv\.lock|Pipfile(?:\.lock)?|setup\.py|setup\.cfg|environment\.ya?ml|pdm\.lock|conda-lock\.ya?ml|Cargo\.(?:toml|lock)|package(?:-lock)?\.json|pnpm-lock\.yaml|yarn\.lock|go\.(?:mod|sum)|Package\.(?:swift|resolved)|Gemfile(?:\.lock)?|composer\.(?:json|lock)|blood\.toml|rattle\.toml|Dockerfile(?:\..*)?)\Z"
 )
+# Rust lives only in these folders. Each has a Cargo.toml and its Cargo.lock.
+RUST_FOLDERS = frozenset({'hue-reader'})
+CRATES_IO = "registry+https://github.com/rust-lang/crates.io-index"
 APPLICATION_MODULES = frozenset({'idm_reference', 'hue_reference', 'goe_reference', 'mcp_reference', 'homeassistant_reference', 'zehnder_reference', 'adapter_envelope', 'sma_reference', 'reconcile'})
 HAS_PYTHON_REFERENCE = True
 # Tests and tools are not part of the nine application modules.
@@ -68,6 +71,10 @@ class GuardError(ValueError):
     pass
 
 
+def is_rust_manifest(p: PurePosixPath) -> bool:
+    return p.parent.as_posix() in RUST_FOLDERS and p.name in {"Cargo.toml", "Cargo.lock"}
+
+
 def source_path(path: str) -> PurePosixPath:
     p = PurePosixPath(path)
     if p.is_absolute() or path != p.as_posix() or any(x in (".", "..") for x in p.parts):
@@ -83,7 +90,9 @@ def source_path(path: str) -> PurePosixPath:
         raise GuardError("additional Python manifest requires approved lock/audit update")
     if p.suffix.lower() in {".py", ".pyw", ".pyi"} and path not in APPROVED_PYTHON_PATHS:
         raise GuardError("new Python source/tool requires explicit scanner scope")
-    if DEPENDENCY_FILES.fullmatch(p.name):
+    if any(part.lower() == ".cargo" for part in p.parts):
+        raise GuardError("a setting of Cargo could fetch packages from somewhere else")
+    if DEPENDENCY_FILES.fullmatch(p.name) and not is_rust_manifest(p):
         raise GuardError("dependency manifest requires approved lock/audit update")
     return p
 
@@ -123,6 +132,19 @@ def check_dependency_policy(raw: bytes) -> None:
         raise GuardError("module declaration changed; update scanner scope")
 
 
+def check_rust_packages(manifests: dict[str, bytes]) -> None:
+    """Every package in a Cargo.lock is our own, or it comes from crates.io and has a checksum."""
+    for folder in {name.rpartition("/")[0] for name in manifests}:
+        if not {f"{folder}/Cargo.toml", f"{folder}/Cargo.lock"} <= manifests.keys():
+            raise GuardError("Cargo.toml and Cargo.lock belong together")
+        manifest, lock = (tomllib.loads(manifests[f"{folder}/Cargo.{end}"].decode("utf-8")) for end in ("toml", "lock"))
+        for package in lock["package"]:
+            if package["name"] == manifest["package"]["name"] and "source" not in package:
+                continue
+            if package.get("source") != CRATES_IO or not re.fullmatch("[0-9a-f]{64}", package.get("checksum", "")):
+                raise GuardError("a Rust package is not from crates.io or has no checksum")
+
+
 def tracked_files(root: Path) -> list[tuple[str, str]]:
     # Fixed local git metadata command only. This is repository guard tooling,
     # separate from the application and never driven by model prompts.
@@ -148,6 +170,7 @@ def run(root: Path) -> None:
     total = 0
     findings = []
     raw_project = None
+    rust = {}
     for _, name in tracked_files(root):
         try:
             src = source_path(name)
@@ -168,10 +191,16 @@ def run(root: Path) -> None:
                 findings.append((name, finding))
             if name == "pyproject.toml":
                 raw_project = data
+            if is_rust_manifest(src):
+                rust[name] = data
         except (OSError, UnicodeError, GuardError, SyntaxError) as exc:
             # Print path/rule only, never matched secret or file contents.
             reason = str(exc) if isinstance(exc, GuardError) else type(exc).__name__
             findings.append((name, reason))
+    try:
+        check_rust_packages(rust)
+    except (LookupError, TypeError, ValueError) as exc:
+        findings.append(("Cargo.lock", str(exc) if isinstance(exc, GuardError) else type(exc).__name__))
     if HAS_PYTHON_REFERENCE and raw_project is None:
         findings.append(("pyproject.toml", "missing dependency declaration"))
     elif HAS_PYTHON_REFERENCE:

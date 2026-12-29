@@ -2,7 +2,7 @@ import unittest
 import tempfile
 from pathlib import Path
 from run_program import run_program
-from check_repository import GIT, GuardError, source_path, check_text, check_dependency_policy, APPLICATION_MODULES, HAS_PYTHON_REFERENCE, APPROVED_PYTHON_PATHS, run
+from check_repository import GIT, GuardError, source_path, check_text, check_dependency_policy, APPLICATION_MODULES, HAS_PYTHON_REFERENCE, APPROVED_PYTHON_PATHS, check_rust_packages, run
 
 class GuardTests(unittest.TestCase):
     def test_denies_artifacts(self):
@@ -54,3 +54,64 @@ class GuardTests(unittest.TestCase):
                 run_program([GIT,'-C',td,'add','.'],check=True,timeout=15)
                 with self.assertRaises(SystemExit) as exc:run(root)
                 self.assertEqual(exc.exception.code,1)
+
+
+MANIFEST = b'[package]\nname = "hue-reader"\n'
+OTHER = """
+[[package]]
+name = "other"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "%s"
+""" % ("0a" * 32)
+LOCK = '[[package]]\nname = "hue-reader"\nversion = "0.1.0"\n' + OTHER
+
+
+class RustTests(unittest.TestCase):
+    def test_cargo_files_only_in_a_folder_for_rust(self):
+        for path in ('hue-reader/Cargo.toml', 'hue-reader/Cargo.lock', 'hue-reader/src/lib.rs'):
+            self.assertEqual(source_path(path).as_posix(), path)
+        for path in ('Cargo.lock', 'other/Cargo.toml', 'hue-reader/inner/Cargo.toml', 'hue-reader/cargo.toml',
+                     '.cargo/config.toml', 'hue-reader/.cargo/config.toml', 'hue-reader/.Cargo/config'):
+            with self.subTest(path=path), self.assertRaises(GuardError):
+                source_path(path)
+
+    def check(self, lock, manifest=MANIFEST):
+        check_rust_packages({'hue-reader/Cargo.toml': manifest, 'hue-reader/Cargo.lock': lock.encode()})
+
+    def test_package_from_crates_io_with_its_checksum(self):
+        self.check(LOCK)
+        check_rust_packages({})
+
+    def test_package_from_elsewhere_or_without_a_right_checksum_is_red(self):
+        for old, new in (('registry+https://github.com/rust-lang/crates.io-index', 'git+https://example.com/other#0a'),
+                         ('registry+https://github.com/rust-lang/crates.io-index', 'registry+https://example.com/index'),
+                         ('source = "registry+https://github.com/rust-lang/crates.io-index"\n', ''),
+                         ('checksum = "%s"\n' % ('0a' * 32), ''), ('0a' * 32, '0a' * 31), ('0a' * 32, '0G' * 32)):
+            with self.subTest(new=new), self.assertRaisesRegex(GuardError, 'crates.io'):
+                self.check(LOCK.replace(old, new))
+        # Our own name does not help a package from elsewhere, and a package without a source is only our own.
+        with self.assertRaisesRegex(GuardError, 'crates.io'):
+            self.check(LOCK + OTHER.replace('other', 'hue-reader').replace('registry+', 'git+'))
+        with self.assertRaisesRegex(GuardError, 'crates.io'):
+            self.check(LOCK, b'[package]\nname = "another"\n')
+
+    def test_whole_repository_with_rust(self):
+        project = Path(__file__).resolve().parents[1].joinpath('pyproject.toml').read_text()
+        good = {'pyproject.toml': project, 'hue-reader/Cargo.toml': MANIFEST.decode(), 'hue-reader/Cargo.lock': LOCK}
+        for name, text in ((None, None), ('hue-reader/Cargo.lock', None), ('hue-reader/Cargo.toml', None),
+                           ('hue-reader/Cargo.lock', LOCK.replace('0a', '')), ('hue-reader/Cargo.lock', 'package = 1\n'),
+                           ('hue-reader/Cargo.lock', '[[')):
+            with self.subTest(name=name, text=text), tempfile.TemporaryDirectory() as folder:
+                root = Path(folder).resolve()
+                (root / 'hue-reader').mkdir()
+                for file, content in {**good, name: text}.items():
+                    if content is not None:
+                        (root / file).write_text(content)
+                run_program([GIT, 'init', '-q', folder], check=True, timeout=15)
+                run_program([GIT, '-C', folder, 'add', '.'], check=True, timeout=15)
+                if name is None:
+                    run(root)
+                    continue
+                with self.assertRaises(SystemExit):
+                    run(root)
