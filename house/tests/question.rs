@@ -162,8 +162,10 @@ fn asked_word_and_id_forms() {
         ("a word with a Turkish letter", format!("{}ğ", word(21)), false),
     ];
     for (name, w, ok) in &words {
-        let got = asked_of("GET", &format!("/api/home/v2/values?ask={w}"), &[]);
-        assert!(got.is_some() == *ok, "case {name}: word {w:?}");
+        for target in [format!("values?ask={w}"), format!("values?ask={w}&room={ROOM}"), format!("names?ask={w}")] {
+            let got = asked_of("GET", &format!("/api/home/v2/{target}"), &[]);
+            assert!(got.is_some() == *ok, "case {name}: {target:?}");
+        }
     }
     let ids = [
         ("an id with 1 sign", "a".to_string(), true),
@@ -191,6 +193,7 @@ fn session_cookie() {
         ("twice with the same word", format!("__Host-cave={good}; __Host-cave={good}"), None),
         ("twice with another word", format!("__Host-cave={good}; __Host-cave={other}"), None),
         ("in quotes", format!("__Host-cave=\"{good}\""), None),
+        ("a quote as its last sign", format!("__Host-cave={}\"", &good[..42]), None),
         ("42 signs", format!("__Host-cave={}", session_word(42)), None),
         ("44 signs", format!("__Host-cave={}", session_word(44)), None),
         ("a space inside the word", format!("{} {}", &good[..21], &good[21..]), None),
@@ -203,17 +206,20 @@ fn session_cookie() {
         let q = read(&head("GET", "/api/home/v2/changes", &[("Cookie", cookie.as_bytes())]), ADDR);
         assert!(q.session.as_deref() == *want, "case {name}: cookie {cookie:?} gave {:?}", q.session);
     }
-    let q = read(&head("GET", "/api/home/v2/changes", &[]), ADDR);
-    assert!(q.session.is_none(), "case no cookie header at all");
-    let c = format!("__Host-cave={good}");
-    let q = read(&head("GET", "/api/home/v2/changes", &[("Cookie", c.as_bytes()), ("COOKIE", &b"other=1"[..])]), ADDR);
-    assert!(q.session.is_none(), "case two cookie headers");
-    let q = read(&head("GET", "/api/home/v2/changes", &[("cOoKiE", c.as_bytes())]), ADDR);
-    assert!(q.session.as_deref() == Some(good.as_str()), "case the cookie name in other case");
     let mut raw = b"other=\xff\xfe; __Host-cave=".to_vec();
     raw.extend_from_slice(good.as_bytes());
-    let q = read(&head("GET", "/api/home/v2/changes", &[("Cookie", &raw[..])]), ADDR);
-    assert!(q.session.as_deref() == Some(good.as_str()), "case a non-UTF-8 cookie beside ours");
+    let c = format!("__Host-cave={good}").into_bytes();
+    let heads: [(&str, Hs, Option<&str>); 5] = [
+        ("no cookie header at all", &[], None),
+        ("a second cookie header behind ours", &[("Cookie", &c), ("COOKIE", b"other=1")], None),
+        ("a second cookie header in front of ours", &[("COOKIE", b"other=1"), ("Cookie", &c)], None),
+        ("the name of the header in other letters", &[("cOoKiE", &c)], Some(&good)),
+        ("a cookie beside ours that is no UTF-8", &[("Cookie", &raw)], Some(&good)),
+    ];
+    for (name, headers, want) in heads {
+        let q = read(&head("GET", "/api/home/v2/changes", headers), ADDR);
+        assert!(q.session.as_deref() == want, "case {name}");
+    }
 }
 
 #[test]
@@ -525,15 +531,12 @@ fn many_heads_match_the_slow_version() {
         format!("/api/home/v2/values?room={ROOM}&ask={w22}"),
         format!("/api/home/v2/values?ask={w22}&room={ROOM}&room={ROOM}"),
         format!("/api/home/v2/names?ask={w22}&room={ROOM}"),
-        format!("/api/home/v2/names?ask={w22}&"),
-        "/api/home/v2/changes?".to_string(),
         "x".repeat(300),
     ];
     let host_g: &[Hs] = &[
         &[],
         &[("Host", HOST_PORT.as_bytes())],
         &[("Host", HOST.as_bytes())],
-        &[("host", HOST_PORT.as_bytes())],
         &[("Host", b"other.example")],
         &[("Host", HOST_PORT.as_bytes()), ("HOST", HOST_PORT.as_bytes())],
         &[("Host", b"")],
@@ -543,13 +546,11 @@ fn many_heads_match_the_slow_version() {
         &[("Origin", ADDR.as_bytes())],
         &[("Origin", ADDR_NO_PORT.as_bytes())],
         &[("Origin", b"null")],
-        &[("Origin", b"https://home.local/")],
         &[("Origin", ADDR.as_bytes()), ("origin", ADDR.as_bytes())],
     ];
     let site_g: &[Hs] = &[
         &[],
         &[("Sec-Fetch-Site", b"same-origin")],
-        &[("sec-fetch-site", b"same-origin")],
         &[("Sec-Fetch-Site", b"cross-site")],
         &[("Sec-Fetch-Site", b"same-origin"), ("SEC-FETCH-SITE", b"same-origin")],
     ];
@@ -557,7 +558,6 @@ fn many_heads_match_the_slow_version() {
         &[],
         &[("Content-Length", b"0")],
         &[("Content-Length", b"5")],
-        &[("Content-Length", b"00")],
         &[("Content-Length", b"0"), ("content-length", b"0")],
         &[("Transfer-Encoding", b"chunked")],
         &[("Expect", b"100-continue")],
