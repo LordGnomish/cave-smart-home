@@ -56,6 +56,41 @@ answer/src/lib.rt refuses "Some(Question::Names) => Decision::NotAllowed, Some(Q
 answer/src/lib.rt refuses "None => Decision::NotAllowed" for "None => Decision::WrongForm" because of says_when_the_form_is_wrong in may_answer
 answer/src/lib.rt refuses "session" for "Session { last_used: now.time, ..session }" because of a_use_counts_from_now_on in what_is_written_down
 answer/src/lib.rt refuses "Some(if !is_open(now) || !now.from_us {" for "Some(if !is_open(now) {" because of an_open_session_stays_open in what_is_written_down
+hue/src/lib.rt has 12 ensures, 0 requires, 15 #[total]
+hue/src/tests.rs has 0 ensures, 0 requires, 0 #[total]
+hue/src/tests.rs tests three_hundred_lamps_are_more_than_the_screens_take
+hue/src/tests.rs tests what_is_right_comes_out_as_it_is_also_with_two_lamps_in_one_device
+hue/src/tests.rs tests every_answer_missing_alone_and_in_every_pair
+hue/src/tests.rs tests an_answer_over_a_bad_connection_too_old_no_json_with_errors_or_in_another_form
+hue/src/tests.rs tests an_answer_of_the_first_version_of_the_interface
+hue/src/tests.rs tests every_word_but_exactly_connected
+hue/src/tests.rs tests no_line_about_the_connection_and_two_of_them
+hue/src/tests.rs tests on_is_a_text_and_on_is_missing
+hue/src/tests.rs tests dimming_is_there_without_a_brightness
+hue/src/tests.rs tests a_brightness_of_100_01_and_of_minus_1
+hue/src/tests.rs tests the_same_lamp_twice_with_different_values
+hue/src/tests.rs tests a_lamp_without_a_right_number_or_a_device
+hue/src/tests.rs tests a_room_that_names_a_device_that_is_not_there
+hue/src/tests.rs tests a_device_in_two_rooms
+hue/src/tests.rs tests a_zone_that_looks_like_a_room
+hue/src/tests.rs tests a_name_is_handed_on_as_it_is
+hue/src/tests.rs tests a_plug_whatever_else_it_is_called
+hue/src/tests.rs tests what_nobody_knows_is_not_surely_a_lamp
+hue/src/tests.rs tests each_type_of_a_lamp
+hue/src/lib.rt refuses "zigbee_connectivity: false," for "zigbee_connectivity: connections.is_none()," because of what_is_too_old_or_came_over_a_bad_connection_is_missing in home
+hue/src/lib.rt refuses "map_or((Some(Vec::new()), 0)," for "map_or((None, 0)," because of without_light_there_is_no_list in home
+hue/src/lib.rt refuses "&connections, &rooms)" for "&rooms, &connections)" because of nothing_is_made_up_for_a_missing_answer in home
+hue/src/lib.rt refuses "if !answer.new_enough {" for "if !answer.good_connection || !answer.new_enough {" because of only_of_a_new_answer_over_a_good_connection in lines
+hue/src/lib.rt refuses "if !answer.good_connection {" for "if !answer.good_connection || !answer.new_enough {" because of only_of_a_new_answer_over_a_good_connection in lines
+hue/src/lib.rt refuses "(Some("plug"), _) =>" for "(Some("plug"), _) | (_, Some("plug")) =>" because of a_plug_is_never_a_lamp in kind
+hue/src/lib.rt refuses "(Some(_), _) =>" for "(Some(it), _) if lamps.contains(&it) =>" because of never_a_lamp_if_the_maker_does_not_say_so in kind
+hue/src/lib.rt refuses "let left_out = 0;" for "let left_out = lights.len() - lamps.len();" because of never_more_lamps_than_lines in lamps
+hue/src/lib.rt refuses "let (lamps, left_out) = ([lamps.clone(), lamps].concat(), 0);" for "let left_out = lights.len() - lamps.len();" because of no_lamp_twice in lamps
+hue/src/lib.rt refuses "{ lamps.push(lamp); } else { break; }" for "{ lamps.push(lamp); }" because of what_is_left_out_changes_nothing_for_the_others in lamps
+hue/src/lib.rt refuses "the_only(connections, light.device).is_some()" for "the_only(connections, light.device) == Some("connected")" because of never_on_or_off_if_its_device_is_not_said_to_be_connected in lamp
+hue/src/lib.rt refuses "connections.contains(&(light.device, "connected"))" for "the_only(connections, light.device) == Some("connected")" because of never_on_or_off_if_its_device_is_not_said_to_be_connected in lamp
+hue/src/lib.rt refuses "Kind::SurelyALamp, |it|" for "Kind::NobodyKnows, |it|" because of nothing_else_than_its_lines_say in lamp
+hue/src/lib.rt refuses "if found.is_some() { return found; }" for "if found.is_some() { return None; }" because of only_if_there_is_exactly_one in the_only
 json/lines.rs has 0 ensures, 0 requires, 0 #[total]
 json/src/lib.rt has 17 ensures, 0 requires, 20 #[total]
 json/src/tests.rs has 0 ensures, 0 requires, 0 #[total]
