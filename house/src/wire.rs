@@ -80,7 +80,7 @@ pub struct Pieces<'a> {
 
 impl<'a> Pieces<'a> {
     pub fn of(bytes: &'a [u8]) -> Option<Self> {
-        if bytes.len() > HEAD_LIMIT || head_end(bytes)? != bytes.len() || !has_whole_line_ends(bytes) {
+        if bytes.len() > HEAD_LIMIT || !has_only_whole_lines(bytes) {
             return None;
         }
 
@@ -109,10 +109,13 @@ impl<'a> Pieces<'a> {
     }
 }
 
-/// The library also takes a line that ends with `\n` alone, and we do not. It refuses by itself a line that goes on in the
-/// next one, a space in front of a colon and a header without a name, and gives each value without white space at its ends.
-fn has_whole_line_ends(bytes: &[u8]) -> bool {
-    !bytes.starts_with(b"\n") && !bytes.windows(2).any(|two| two.ends_with(b"\n") && two != b"\r\n")
+/// The library also takes empty lines in front of the question, and a line that ends with `\n` alone. We do not, because a
+/// program in front of the house could read such a head in another way than the house. Everything else that is not right by
+/// the letter the library refuses by itself, and it gives each value without white space at its ends.
+fn has_only_whole_lines(bytes: &[u8]) -> bool {
+    !bytes.starts_with(b"\r")
+        && !bytes.starts_with(b"\n")
+        && !bytes.windows(2).any(|two| two.ends_with(b"\n") && two != b"\r\n")
 }
 
 /// What an answer brings.
@@ -274,16 +277,50 @@ mod tests {
     }
 
     #[test]
-    fn a_head_that_is_too_long_or_has_other_line_ends_is_none() {
+    fn a_head_that_is_too_long_is_none() {
         let of_length = |length| format!("GET / HTTP/1.1\r\nA: {}\r\n\r\n", "x".repeat(length - 23)).into_bytes();
         assert_eq!(of_length(HEAD_LIMIT).len(), HEAD_LIMIT);
         assert!(Pieces::of(&of_length(HEAD_LIMIT)).is_some());
         assert!(Pieces::of(&of_length(HEAD_LIMIT + 1)).is_none());
-        for wrong in
-            ["\nGET / HTTP/1.1\r\n\r\n", "GET / HTTP/1.1\nA: a\r\n\r\n", "GET / HTTP/1.1\r\nA: a\nB: b\r\n\r\n"]
-        {
-            assert!(Pieces::of(wrong.as_bytes()).is_none(), "{wrong:?}");
+    }
+
+    /// What a right head is by the letter of RFC 9112, in its strictest reading, written without the library.
+    fn is_right(head: &[u8]) -> bool {
+        let is_word = |word: &str| {
+            !word.is_empty() && word.chars().all(|c| c.is_ascii_alphanumeric() || "!#$%&'*+-.^_`|~".contains(c))
+        };
+        let is_first = |line: &str| match line.split(' ').collect::<Vec<_>>()[..] {
+            [method, target, "HTTP/1.1"] => is_word(method) && !target.is_empty() && !target.contains(char::is_control),
+            _ => false,
+        };
+        let is_header = |line: &str| {
+            line.split_once(':').is_some_and(|(name, value)| {
+                is_word(name) && !value.contains(|c: char| c.is_ascii_control() && c != '\t')
+            })
+        };
+        let Some(lines) = std::str::from_utf8(head).ok().and_then(|text| text.strip_suffix("\r\n\r\n")) else {
+            return false;
+        };
+        let mut lines = lines.split("\r\n");
+        lines.next().is_some_and(is_first) && lines.all(is_header)
+    }
+
+    #[test]
+    fn whatever_is_a_few_signs_away_from_a_right_head_is_taken_only_by_the_letter() {
+        let signs = ["", "\r", "\n", "\r\n", " ", "\t", ":", "\0", "\u{7f}", "a", "/", "\u{e4}"];
+        let mut taken = 0;
+        for head in ["GET / HTTP/1.1\r\n\r\n", "GET /a?b HTTP/1.1\r\nHost: a.b\r\nB:\r\n\r\n"] {
+            for (start, end) in (0..=head.len()).flat_map(|at| (at..=head.len().min(at + 4)).map(move |end| (at, end)))
+            {
+                for (first, second) in signs.iter().flat_map(|first| signs.iter().map(move |second| (first, second))) {
+                    let other = format!("{}{first}{second}{}", &head[..start], &head[end..]);
+                    let is_taken = Pieces::of(other.as_bytes()).is_some();
+                    assert_eq!(is_taken, is_right(other.as_bytes()), "{other:?}");
+                    taken += usize::from(is_taken);
+                }
+            }
         }
+        assert!(taken > 1000, "only {taken} right ones among them");
     }
 
     #[test]
