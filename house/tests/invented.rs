@@ -95,7 +95,7 @@ fn two_hours_pass_through_heard_with_only_the_planted_doubts() {
         let id = id.to_owned();
         let taken = match said {
             Said::Report(report) => heard.hears(&home, report, at),
-            Said::Doubt { thing, at, why } => heard.doubts(&home, &thing, why, at),
+            Said::Doubt { thing, at, why } => heard.doubts(&home, &thing, why, at, at),
         };
         assert_ne!(taken, Taken::Dropped, "{id} at {at}");
         if id == "lamp-11" {

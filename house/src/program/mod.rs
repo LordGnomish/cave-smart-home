@@ -162,7 +162,7 @@ fn hands_on(inside: &mut Inside, words: Vec<invented::Said>, now: Moment) -> boo
     for word in words {
         is_new |= match word {
             invented::Said::Report(report) => inside.hears(report, now),
-            invented::Said::Doubt { thing, at, why } => inside.doubts(&thing, why, at),
+            invented::Said::Doubt { thing, at, why } => inside.doubts(&thing, why, at, now),
         };
     }
     is_new
