@@ -5,6 +5,7 @@
 mod answer;
 mod files;
 mod proof;
+pub mod rounds;
 #[cfg(test)]
 mod tests;
 pub mod things;
