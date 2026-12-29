@@ -117,22 +117,20 @@ impl Line {
 impl Word {
     /// The word as one line of JSON for the house, with one \n behind it and no white space.
     pub fn line(&self) -> String {
+        // Whatever stands in the name of a thing, it stays one text in one line.
+        let text = |thing: &str| serde_json::Value::from(thing);
         match self {
             Word::Report { thing, at, holds, on, brightness } => {
-                let on = if *on { "true" } else { "false" };
-                let brightness = brightness.map_or(String::from("null"), |it| it.to_string());
+                let (thing, brightness) =
+                    (text(thing), brightness.map_or("null".into(), |it| it.to_string()));
                 format!(
-                    "{{\"word\":\"report\",\"thing\":\"{thing}\",\"at\":{at},\"holds\":{holds},\"on\":{on},\"brightness\":{brightness}}}\n"
-                )
+                    r#"{{"word":"report","thing":{thing},"at":{at},"holds":{holds},"on":{on},"brightness":{brightness}}}"#
+                ) + "\n"
             }
             Word::Doubt { thing, at, why } => {
-                let why = match why {
-                    Why::Silent => "silent",
-                    Why::Unfit => "unfit",
-                };
-                format!(
-                    "{{\"word\":\"doubt\",\"thing\":\"{thing}\",\"at\":{at},\"why\":\"{why}\"}}\n"
-                )
+                let (thing, why) =
+                    (text(thing), if *why == Why::Silent { "silent" } else { "unfit" });
+                format!(r#"{{"word":"doubt","thing":{thing},"at":{at},"why":"{why}"}}"#) + "\n"
             }
         }
     }
@@ -206,7 +204,7 @@ fn right_sign((place, sign): (usize, u8)) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{Things, Word};
+    use super::{Things, Why, Word};
 
     use decisions::hue::{Four, Home, Kind, Lamp, Power};
     use std::time::{Duration, Instant};
@@ -250,6 +248,26 @@ mod tests {
     fn debug_says_only_a_number() {
         let things = Things::read(&list(2)).unwrap();
         assert_eq!(format!("{things:?}"), "2");
+    }
+
+    #[test]
+    fn whatever_stands_in_a_name_is_one_text_in_one_line() {
+        let thing = String::from("a\"},{\n\\ \u{0} é");
+        let words = [
+            Word::Report {
+                thing: thing.clone(),
+                at: u64::MAX,
+                holds: u32::MAX,
+                on: true,
+                brightness: Some(u16::MAX),
+            },
+            Word::Doubt { thing: thing.clone(), at: 0, why: Why::Unfit },
+        ];
+        for line in words.map(|word| word.line()) {
+            assert_eq!(line.find('\n'), Some(line.len() - 1), "{line:?}");
+            let read: serde_json::Value = serde_json::from_str(&line).unwrap();
+            assert_eq!(read["thing"], thing.as_str(), "{line:?}");
+        }
     }
 
     #[test]
