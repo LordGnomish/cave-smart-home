@@ -83,7 +83,7 @@ def python_says(line):
 
 def main(program):
     sys.set_int_max_str_digits(0)
-    large = [[b" " * (1048575 + more) + b"1", ("[" + ",".join([LIST + "]"] * (195 + more)) + "]").encode()] for more in (0, 1)]
+    large = [[b" " * (1048575 + more) + b"1", ("[" + (LIST + "],") * 195 + "0" + ",0" * (123 + more) + "]").encode()] for more in (0, 1)]
     lines = [one for bent in (False, True) for one in [*large[bent], *(line(bent) for _ in range(2498))]]
     done = run_program([str(Path(program).resolve())], input=b"\n".join(lines), capture_output=True, check=True, timeout=600)
     both = list(zip(lines, map(python_says, lines), done.stdout.decode().splitlines(), strict=True))
