@@ -259,6 +259,12 @@ fn not_ours_matches_the_test_user() {
     chown_nobody(&d);
     assert_eq!(Keeper::open(&p).err(), Some(No::NotOurs), "root: folder");
 
+    let upper = make_directory(&folder.path.join("upper"));
+    let p = make_directory(&upper.join("folder")).join("text");
+    write_file(&p, b"old");
+    chown_nobody(&upper);
+    assert_eq!(Keeper::open(&p).err(), Some(No::NotOurs), "root: folder above");
+
     let p = folder.path.join("lock-owner");
     write_file(&p, b"old");
     let lock = beside(&p, ".lock");
