@@ -80,7 +80,7 @@ pub struct Pieces<'a> {
 
 impl<'a> Pieces<'a> {
     pub fn of(bytes: &'a [u8]) -> Option<Self> {
-        if head_end(bytes)? != bytes.len() || !strict_lines(bytes) {
+        if bytes.len() > HEAD_LIMIT || head_end(bytes)? != bytes.len() || !strict_lines(bytes) {
             return None;
         }
 
