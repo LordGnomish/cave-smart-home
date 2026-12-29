@@ -5,6 +5,7 @@ license = "Apache-2.0"
 
 [dependencies]
 decisions = { path = "../decisions" }
+httparse = "1.10.1"
 
 [dev-dependencies]
 serde_json = "1.0.157"
