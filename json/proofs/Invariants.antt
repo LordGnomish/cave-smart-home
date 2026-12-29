@@ -1,0 +1,35 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- What stays true in a loop, and what gets smaller in the recursion.
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.json.crate.given use
+    hundredths-given, take_inside-given, take_inside-size-type, take_text-given, take_value-size-type
+from Rattle.json.specs use fraction
+from RattleGenerated.Prelude use length, true, ℕ, ◌*◌, ◌+◌, ◌≡◌, ◌≤◌, ◌⊎◌
+
+abbrev pub take_value-size {𝓁} : take_value-size-type {𝓁}
+take_value-size _ _ _ _ deep = 2 * deep
+
+abbrev pub take_inside-size {𝓁} : take_inside-size-type {𝓁}
+take_inside-size _ _ _ _ deep = 2 * deep + 1
+
+abbrev pub take_inside {𝓁} : take_inside-given {𝓁, _}
+take_inside = record { loop-object = λ now. length now.args.taken.old ≤ now.limits.values → length now.taken.old ≤ now.limits.values }
+
+abbrev pub take_text {𝓁} : take_text-given {𝓁, _}
+take_text = record { loop-rest = λ now. length now.text ≤ now.most }
+
+-- `digits` and `parts` are what `fraction` has so far. In the last case `thousandths` is the number without its end.
+abbrev pub hundredths {𝓁} : hundredths-given {𝓁, _}
+hundredths = record {
+  loop-byte = λ now. (digits : ℕ) × (parts : ℕ)
+      × (fraction digits parts now.byte-iterator ≡ fraction 0 0 now.number.now) × (now.minus ≡ true → digits ≡ 0)
+      × (((now.worth ≡ 1000) × (parts ≡ 0) × (now.thousandths ≡ 1000 * digits))
+        ⊎ ((now.worth ≡ 100) × (parts ≡ 1) × (now.thousandths ≡ 1000 * digits))
+        ⊎ ((now.worth ≡ 10) × (parts ≡ 10) × (now.thousandths ≡ 100 * digits))
+        ⊎ ((now.worth ≡ 1) × (parts ≡ 100) × (now.thousandths ≡ 10 * digits))
+        ⊎ ((now.worth ≡ 0) × (1 ≤ parts) × (now.thousandths * parts ≤ 1000 * digits)
+          × (1000 * digits + 1000 ≤ now.thousandths * parts + parts)));
+}

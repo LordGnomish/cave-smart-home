@@ -56,6 +56,47 @@ answer/src/lib.rt refuses "Some(Question::Names) => Decision::NotAllowed, Some(Q
 answer/src/lib.rt refuses "None => Decision::NotAllowed" for "None => Decision::WrongForm" because of says_when_the_form_is_wrong in may_answer
 answer/src/lib.rt refuses "session" for "Session { last_used: now.time, ..session }" because of a_use_counts_from_now_on in what_is_written_down
 answer/src/lib.rt refuses "Some(if !is_open(now) || !now.from_us {" for "Some(if !is_open(now) {" because of an_open_session_stays_open in what_is_written_down
+json/lines.rs has 0 ensures, 0 requires, 0 #[total]
+json/src/lib.rt has 17 ensures, 0 requires, 20 #[total]
+json/src/tests.rs has 0 ensures, 0 requires, 0 #[total]
+json/src/tests.rs tests a_key_that_is_not_there_and_one_that_holds_another_kind
+json/src/tests.rs tests what_is_right_is_read_as_it_was_written
+json/src/tests.rs tests a_document_that_is_cut_off_at_every_single_place
+json/src/tests.rs tests a_list_in_a_list_100000_deep
+json/src/tests.rs tests one_byte_more
+json/src/tests.rs tests one_value_more
+json/src/tests.rs tests one_key_more
+json/src/tests.rs tests one_more_in_a_list
+json/src/tests.rs tests one_deeper
+json/src/tests.rs tests one_byte_more_in_a_text_and_in_a_key
+json/src/tests.rs tests the_limits_are_those_that_are_handed_in
+json/src/tests.rs tests the_same_key_twice_with_an_escape_and_without
+json/src/tests.rs tests two_documents_and_anything_else_after_the_end
+json/src/tests.rs tests half_of_a_pair_and_a_pair_in_the_wrong_order
+json/src/tests.rs tests a_byte_0xff_an_overlong_slash_and_a_surrogate_as_three_bytes
+json/src/tests.rs tests what_is_no_number
+json/src/tests.rs tests a_control_character_and_what_else_is_no_text
+json/src/tests.rs tests a_comma_too_many_a_comment_and_a_mark_of_the_byte_order
+json/src/tests.rs tests hundredths_are_exact_and_a_half_goes_up
+json/src/tests.rs tests no_hundredths_below_zero_with_an_exponent_and_of_what_does_not_fit
+json/src/lib.rt refuses "limits.bytes.saturating_add(1) <" for "limits.bytes <" because of nothing_from_too_many_bytes in read
+json/src/lib.rt refuses "from_utf8(bytes).unwrap_or("1")" for "from_utf8(bytes).map_err(|_| Reason::NoJson)?" because of only_from_utf8 in read
+json/src/lib.rt refuses "text, BRIDGE, limits.deep" for "text, limits, limits.deep" because of never_more_values in read
+json/src/lib.rt refuses "if limits.values < place" for "if limits.values <= place" because of never_more_values in take_value
+json/src/lib.rt refuses "take_value(taken, key, rest, BRIDGE, deep)" for "take_value(taken, key, rest, limits, deep)" because of never_more_values in take_inside
+json/src/lib.rt refuses "'"' => { text.push('"'); return Ok((text, rest.as_str())) }" for "'"' => return Ok((text, rest.as_str()))," because of never_longer in take_text
+json/src/lib.rt refuses "whole.split_at_checked(whole.len()" for "all.split_at_checked(all.len()" because of nothing_is_changed in take_number
+json/src/lib.rt refuses "(self.entry.kind, Kind::Object | Kind::List)" for "(self.entry.kind, Kind::Object)" because of only_of_an_object in key
+json/src/lib.rt refuses "first(self.inside).map(|it| it.0)" for "find(self.inside, key)" because of it_has_this_key in key
+json/src/lib.rt refuses "(self.entry.kind, Kind::List | Kind::Object)" for "(self.entry.kind, Kind::List)" because of only_of_a_list in place
+json/src/lib.rt refuses "{ Some(truth) } else { Some(false) }" for "{ Some(truth) } else { None }" because of only_a_truth in truth
+json/src/lib.rt refuses "Kind::Number(number) | Kind::Text(number) =" for "Kind::Number(number) =" because of only_a_number in number
+json/src/lib.rt refuses "{ Some(text) } else { Some("") }" for "{ Some(text) } else { None }" because of only_a_text in text
+json/src/lib.rt refuses "(Value { entry, inside }, inside)" for "(Value { entry, inside }, rest)" because of nothing_gets_lost in first
+json/src/lib.rt refuses "value.entry.key.len() == key.len()" for "value.entry.key == key" because of it_has_this_key in find
+json/src/lib.rt refuses "% 10 / 6" for "% 10 / 5" because of near_enough in hundredths
+json/src/lib.rt refuses "% 10 / 4" for "% 10 / 5" because of near_enough in hundredths
+json/src/lib.rt refuses "false" for "matches!(number.as_bytes(), [b'-', ..])" because of not_below_zero in hundredths
 src/hue_lamp.rt has 18 ensures, 0 requires, 3 #[total]
 src/hue_lamp.rt tests hue_all_invalid
 src/hue_lamp.rt tests hue_bad_brightness_range

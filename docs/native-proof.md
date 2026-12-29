@@ -12,6 +12,7 @@ The workflow `native-proof.yml` runs for every pull request and for every commit
   - Without an open session there is one word for everything, "signed out". So nobody learns that way whether a room is there.
   - A session never lasts longer than 30 days after its last use and 180 days in all. Once it was found not open, no use and no clock opens it again, as long as the house stores what it is told to.
   - What a person may not see is in no answer and in no word on the open line, and what he may see is always there. What is only for the owner needs his yes from the last five minutes.
+- Those of `json/src/lib.rt` are about a reader for JSON. Nothing comes out for more bytes or more values than the limit, and a number in hundredths is never further away than half of one. `json/README.md` says what is only tested. After the proof the workflow gives it the same 5000 documents as Python.
 - A function with `#[total]` never stops the program, and it always comes to an end.
 - Each crate says of itself that its proof is complete: nothing is left out, and nothing is only believed.
 - Each test in the list ran. The names are compared, not their number. So a name stands only once in the whole repository.

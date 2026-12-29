@@ -1,0 +1,15 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- The words that the promises in src/lib.rt are written in.
+
+from RattleGenerated.Prelude use List, [], cond, eqb, max, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌∷◌, ◌≤◌
+
+-- A number as one whole number and what that is divided by: 42.5 is 425 and 10. It is called with 0 and 0,
+-- and the second stays 0 until the point comes.
+abbrev pub fraction : (digits parts : ℕ) → List ℕ → ℕ × ℕ
+fraction digits parts [] = (digits, parts)
+fraction digits parts (byte ∷ rest) =
+    cond (eqb byte 46) (fraction digits 1 rest) (fraction (digits * 10 + (byte - 48)) (parts * 10) rest)
+
+-- `it` hundredths are not more than the number and half of a hundredth, and more than the number without that half.
+abbrev pub is_near : ℕ → ℕ × ℕ → Type 0
+is_near it (digits, parts) = let by = max 1 parts in (2 * it * by ≤ 200 * digits + by) × (200 * digits < 2 * it * by + by)

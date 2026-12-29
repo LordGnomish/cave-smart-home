@@ -36,3 +36,5 @@ jobs:
           chmod u+x bazel
       - name: Prove, test, compare the names and plant mistakes
         run: python3 cave-smart-home/scripts/native_tests.py prove bazel proved
+      - name: Give 5000 documents to the reader in json/ and to Python
+        run: python3 cave-smart-home/tests/test_json_like_python.py cave-smart-home/bazel-bin/json/json_lines

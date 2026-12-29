@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: Apache-2.0
+load("@rattle//bazel:rules.bzl", "rattle_binary", "rattle_library", "rattle_test")
+rattle_library(name = "json", deps = ["@rattle//library/std"])
+rattle_test(name = "json_test", size = "small", crate = ":json")
+# The program for tests/test_json_like_python.py.
+rattle_binary(name = "json_lines", root = "lines.rs", srcs = ["lines.rs"], specs = [], proofs = [], deps = [":json", "@rattle//library/std"])
