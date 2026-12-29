@@ -9,7 +9,7 @@ mod proof;
 mod tests;
 
 use proof::Proof;
-use rustls::{ClientConfig, ClientConnection, RootCertStore, StreamOwned};
+use rustls::{ClientConfig, ClientConnection, StreamOwned};
 use rustls_graviola::default_provider;
 use std::io::{self, BufRead, BufReader, ErrorKind, Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpStream};
@@ -32,6 +32,7 @@ pub enum Question {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refusal {
     OldProcessor,
+    BadFolder,
     BadBinding,
     AddressNotPrivate,
     BadAuthority,
@@ -59,11 +60,10 @@ impl Bridge {
     /// Reads ca.pem, ca.sha256, binding.json and app.key out of the folder of the owner.
     pub fn from_folder(folder: &Path) -> Result<Bridge, Refusal> {
         graviola::util::is_cpu_supported().ok_or(Refusal::OldProcessor)?;
+        let folder = &files::open_folder(folder).ok_or(Refusal::BadFolder)?;
         let (ip, port, number) = files::read_binding(folder).ok_or(Refusal::BadBinding)?;
         ip.is_private().ok_or(Refusal::AddressNotPrivate)?;
-        let mut authority = RootCertStore::empty();
-        let der = files::read_authority(folder).ok_or(Refusal::BadAuthority)?;
-        authority.add(der).or(Err(Refusal::BadAuthority))?;
+        let authority = files::read_authority(folder).ok_or(Refusal::BadAuthority)?;
         let key = files::read_key(folder).ok_or(Refusal::BadKey)?;
         let algorithms = default_provider().signature_verification_algorithms;
         let proof = Proof { authority, number, algorithms }.into();
