@@ -96,7 +96,7 @@ class NativeTests(unittest.TestCase):
         (self.repo / file).write_text(text.replace(old, new, 1), encoding="utf-8")
 
     def test_everything_is_right(self):
-        self.assertIn("green: everything is proved, 20 tests ran, and the prover refused 23 planted mistakes\n", self.prove())
+        self.assertIn("green: all crates are proved, 20 tests ran, and the prover refused 23 planted mistakes\n", self.prove())
         query, test, run = self.asked
         self.assertEqual(query, ["query", "--lockfile_mode=error", "--output=streamed_jsonproto", "//..."])
         self.assertEqual(test[1:6], ["--lockfile_mode=error", "--jobs=1", "--keep_going", "--nocache_test_results",
@@ -118,9 +118,9 @@ class NativeTests(unittest.TestCase):
         self.change("#[test]", "#[test]\n#[should_panic(expected = \"x\")]\nfn more() {}\n#[test]")
         self.assert_red("only in the sources: src/hue_lamp.rt tests more$")
 
-    def test_a_test_in_a_file_that_no_crate_reads(self):
-        self.change("#[total]", "#[test]\nfn more() {}\n#[total]", "src/reconciler.rt")
-        self.assert_red("only in the sources: src/reconciler.rt tests more$")
+    def test_a_file_that_no_crate_reads(self):
+        (self.repo / "src/more.rt").write_text("#[test]\nfn more() {}\n")
+        self.assert_red("only in the sources: src/more.rt is not proved\n    only in the sources: src/more.rt tests more$")
 
     def test_a_test_that_stands_in_the_sources_and_does_not_run(self):
         self.ran.remove("hue_on_full")

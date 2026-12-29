@@ -1,4 +1,4 @@
-"""Proves all Rattle code of this repository, runs its tests, and compares them with tests/native.tests.
+"""Proves all crates of this repository, runs their tests, and compares what it finds with tests/native.tests.
 
     python3 scripts/native_tests.py unpack RELEASE       takes the compiler out of the release that was fetched
     python3 scripts/native_tests.py prove BAZEL FOLDER   does everything else. Bazel keeps its work in FOLDER
@@ -110,14 +110,12 @@ def tests_in(text):
 
 def lines_of_the_sources(rules):
     proved = {file for rule in rules.values() for file in sources(rule)}
-    # The tests of a file that no crate reads would never run. So they are looked for too.
-    unread = {str(file.relative_to(ROOT)) for file in ROOT.glob("**/*.rt")} - proved
     lines = []
-    for file in sorted(proved | unread):
+    for file in sorted(proved | {str(file.relative_to(ROOT)) for file in ROOT.glob("**/*.rt")}):
         text = re.sub(r"//.*|/\*(?s:.*?)\*/", "", read(file))
-        if file in proved:
-            numbers = [f"{text.split().count(word)} {word}" for word in ("ensures", "requires", "#[total]")]
-            lines.append(f"{file} has {', '.join(numbers)}")
+        numbers = ", ".join(f"{text.split().count(word)} {word}" for word in ("ensures", "requires", "#[total]"))
+        # A file that no crate reads may look as if it was proved. So the list has to say that it is not.
+        lines.append(f"{file} has {numbers}" if file in proved else f"{file} is not proved")
         lines += [f"{file} tests {name}" for name in tests_in(text)]
     return lines
 
@@ -172,10 +170,10 @@ def prove(bazel, folder):
     done = run_program([*bazel, "test", LOCKED, "--jobs=1", "--keep_going", "--nocache_test_results", "--test_output=errors",
                         *(label for label, rule in rules.items() if rule["kind"] != "_dev")], cwd=str(ROOT), timeout=5 * 3600)
     if done.returncode:
-        red("a proof or a test failed. Bazel says above which one")
+        red("a proof or a test failed. Bazel says above what it was")
     compare(names, names_that_ran(rules), "the run")
     plant(bazel, rules, mistakes)
-    print(f"green: everything is proved, {len(names)} tests ran, and the prover refused {len(mistakes)} planted mistakes")
+    print(f"green: all crates are proved, {len(names)} tests ran, and the prover refused {len(mistakes)} planted mistakes")
 
 
 if __name__ == "__main__":

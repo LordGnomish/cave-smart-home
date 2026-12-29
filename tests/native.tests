@@ -1,5 +1,5 @@
 # What has to be there. scripts/native_tests.py compares it with the sources and with what ran, line by line.
-# FILE has: how many contracts stand in a file.
+# FILE has: how many contracts stand in a file. FILE is not proved: no crate reads it.
 # FILE tests NAME: a function after #[test].
 # FILE refuses WRONG for RIGHT because of CONTRACT: a mistake that is planted, and that the prover has to refuse.
 
@@ -49,3 +49,5 @@ src/hue_lamp.rt refuses "< 10000;" for "<= 10000;" because of never_held_back_if
 src/hue_lamp.rt refuses "== 2 &&" for "!= 0 &&" because of never_held_back_if_all_is_right
 
 src/hue_lamp_main.rt has 0 ensures, 0 requires, 0 #[total]
+src/hue_observation.rt is not proved
+src/reconciler.rt is not proved

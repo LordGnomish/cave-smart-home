@@ -1,5 +1,5 @@
 name: Native proof
-# Proves all Rattle code, runs its tests and plants mistakes in it. docs/native-proof.md says what green means.
+# Proves all crates in Rattle, runs their tests and plants mistakes. docs/native-proof.md says what green means.
 on:
   pull_request:
   push:

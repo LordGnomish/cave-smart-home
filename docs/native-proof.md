@@ -1,6 +1,6 @@
 # What a green native proof means
 
-The workflow `native-proof.yml` runs for every pull request and for every commit on `main`. It proves all code in Rattle, runs its tests, and compares what it finds with `tests/native.tests`.
+The workflow `native-proof.yml` runs for every pull request and for every commit on `main`. It proves all crates in Rattle, runs their tests, and compares what it finds with the list `tests/native.tests`. A crate is one library or one program that a BUILD file names.
 
 ## What green means
 
@@ -14,10 +14,11 @@ The workflow `native-proof.yml` runs for every pull request and for every commit
 
 ## What green does not mean
 
-- **It does not mean that this is for production.** The authors of Rattle say so themselves: it is a research preview, nobody has audited its security, and it should not be deployed. Nothing in a house may depend on it.
+- **It does not mean that this is for production.** The authors of [Rattle](https://github.com/anthropics/rattle) say so themselves: it is a research preview, nobody has audited its security, and it should not be deployed. Nothing in a house should depend on it.
 - It does not mean that a real lamp was asked. The functions get yes or no to the question whether the connection, the bridge, the time and the identity are right. Nobody has proved who gives these answers.
 - It does not mean that the contracts are the right ones. People have to read each change of a contract, also in `specs/`.
-- It says nothing about `src/hue_observation.rt` and `src/reconciler.rt`. No BUILD file names them, so nobody proves them.
+- It does not mean that the program `src/hue_lamp_main.rt` is right. It cannot break the memory, but it has no contract and no test.
+- It says nothing about a file that the list calls "not proved". Today these are `src/hue_observation.rt` and `src/reconciler.rt`.
 - It trusts the compiler, the proof checker, Bazel and the machine at GitHub.
 
 ## If you change something
