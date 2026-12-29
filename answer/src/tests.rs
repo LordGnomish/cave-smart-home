@@ -73,7 +73,7 @@ examples! {
         // A yes from a moment that is still to come does not count.
         three_ways(OnlyForTheOwner, Moment { last_yes: Some(NOW.time + 1), ..owner(0) }) =>
             (NotAllowed, false, LeaveOut);
-    a_clock_near_the_largest_number:
+    a_clock_that_is_near_the_largest_number:
         asks(at(u64::MAX)) => SignedOut,
         [0, 1].map(|ago| {
             let new = Session { began: u64::MAX - ago, last_used: u64::MAX - ago, closed: false };

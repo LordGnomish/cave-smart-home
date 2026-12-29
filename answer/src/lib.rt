@@ -175,7 +175,8 @@ pub fn what_is_written_down(now: Moment) -> Option<Session>
 
 #[total]
 fn is_open(now: Moment) -> bool
-    ensures { result ≡ true ↔ specs.is_open now }
+    ensures never_longer { result ≡ true → specs.is_open now }
+    ensures not_shorter { specs.is_open now → result ≡ true }
 {
     let Some(it) = now.session else {
         return false;
@@ -190,7 +191,8 @@ fn is_open(now: Moment) -> bool
 
 #[total]
 fn may_see(right: Right, now: Moment) -> bool
-    ensures { result ≡ true ↔ specs.may_see right now }
+    ensures never_too_much { result ≡ true → specs.may_see right now }
+    ensures never_too_little { specs.may_see right now → result ≡ true }
 {
     match right {
         Right::NotThere | Right::MayNotSee => false,
@@ -201,7 +203,8 @@ fn may_see(right: Right, now: Moment) -> bool
 
 #[total]
 fn is_surely_the_owner(now: Moment) -> bool
-    ensures { result ≡ true ↔ specs.is_surely_the_owner now }
+    ensures nobody_else { result ≡ true → specs.is_surely_the_owner now }
+    ensures the_owner_himself { specs.is_surely_the_owner now → result ≡ true }
 {
     let Some(yes) = now.last_yes else {
         return false;
