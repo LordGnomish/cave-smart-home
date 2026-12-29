@@ -4,6 +4,7 @@
 //! what it needs is handed in. Only `wire` has a connection, and only `keep` has a file. The program around them comes
 //! later.
 
+pub mod book;
 pub mod heard;
 pub mod home;
 pub mod keep;
