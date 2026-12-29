@@ -1,11 +1,12 @@
-//! The tests of the book, written by Mistral from the description alone and without seeing the program. The architect has
-//! made tables of the longer ones. Every case has a word, and the word names the case when the test fails.
+//! The tests of the book. Every case has a word, and the word names the case when the test fails.
 
-use decisions::answer::{self, Decision, Question, Right, Session};
-use house::book::Book;
+use decisions::answer::{Decision, OnTheLine, Question, Right};
+use house::book::{Book, Found};
 
 const MAX: u64 = 9_007_199_254_740_991;
 const DAY: u64 = 24 * 60 * 60 * 1000;
+// Far enough ahead that thirty days and a hundred eighty days can have passed.
+const FAR: u64 = 100_000_000_000_000;
 const MARK_A: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 const MARK_B: &str = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
 const MARK_C: &str = "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff";
@@ -66,8 +67,33 @@ fn refused(word: &str, text: &str, place: &str) -> String {
     sentence
 }
 
-fn state(book: &Book) -> Session {
-    book.moment(Some(MARK_A), true).session.unwrap()
+/// What the text of the book says about the session with this mark.
+fn stored(book: &Book, mark: &str) -> serde_json::Value {
+    let text: serde_json::Value = serde_json::from_str(&book.write()).unwrap();
+    let sessions = text["sessions"].as_array().unwrap();
+    sessions.iter().find(|session| session["mark"] == mark).expect("the session is there").clone()
+}
+
+/// What a question about the whole home gets now with this mark.
+fn about_home(book: &Book, mark: &str) -> Decision {
+    book.may_answer(&book.finds(Some(mark), true), Some(Question::Home))
+}
+
+/// What an old Found, or one without a session, gets: a no to everything, also with a right from before, no write-down,
+/// no change in the text.
+fn gets_nothing(book: &mut Book, found: &Found, word: &str) {
+    for right in [Right::MaySee, Right::OnlyForTheOwner, Right::MayNotSee, Right::NotThere] {
+        assert!(book.may_say(found, right) == OnTheLine::EndTheLine, "{word}: the line ends");
+        assert!(book.may_answer(found, Some(Question::Room(right))) == Decision::SignedOut, "{word}: 401 for a room");
+    }
+    for question in [None, Some(Question::Home), Some(Question::Names), Some(Question::Line)] {
+        assert!(book.may_answer(found, question) == Decision::SignedOut, "{word}: 401");
+    }
+    assert!(!book.sees(found, "room-1", true), "{word}: no room is in an answer");
+    assert!(book.right(found, "room-1", true) == Right::MayNotSee, "{word}: no right for a room that is there");
+    let before = book.write();
+    assert!(!book.writes_down(found), "{word}: writes_down says false");
+    assert_eq!(before, book.write(), "{word}: the text stands still");
 }
 
 #[test]
@@ -253,9 +279,9 @@ fn write_read_write_is_the_same_text() {
     check(&mut book);
     book.time(Some(1_798_560_000_000));
     check(&mut book);
-    let now = book.moment(Some(MARK_A), true);
-    let written = answer::what_is_written_down(now).unwrap();
-    book.writes_down(MARK_A, written);
+    let (found, before) = (book.finds(Some(MARK_A), true), book.write());
+    book.writes_down(&found);
+    assert!(before != book.write(), "an open session has something to write down");
     check(&mut book);
     book.the_owner_says_it_is(1_798_555_000_000);
     check(&mut book);
@@ -285,7 +311,7 @@ fn what_the_clock_is_worth() {
 #[test]
 fn no_session_while_the_book_believes_no_clock() {
     let mut book = Book::read(&small_book()).unwrap();
-    let is_there = |book: &Book| book.moment(Some(MARK_A), true).session.is_some();
+    let is_there = |book: &Book| about_home(book, MARK_A) == Decision::Answer;
     assert!(!is_there(&book), "nobody has looked at the clock yet");
     for (word, machine, there) in [
         ("a right clock", Some(1000), true),
@@ -298,9 +324,8 @@ fn no_session_while_the_book_believes_no_clock() {
         assert_eq!(is_there(&book), there, "{word}");
     }
     book.the_owner_says_it_is(400_000);
-    assert!(!is_there(&book), "the owner has spoken, and nobody has looked at the clock since");
-    book.time(Some(400_000));
-    assert!(is_there(&book), "and now somebody has");
+    let found = book.finds(Some(MARK_A), true);
+    gets_nothing(&mut book, &found, "the owner has spoken, and nobody has looked at the clock since");
 }
 
 #[test]
@@ -319,18 +344,13 @@ fn when_the_owner_says_it_is_right() {
     assert!(text.contains("1600"), "the new latest is written: {text}");
     assert_eq!(text, taken(&text).write(), "write, read, write after the owner");
     assert_eq!(book.time(Some(1599)), Some(1600), "latest is the moment of the owner");
-    for mark in [MARK_A, MARK_B] {
-        let now = book.moment(Some(mark), true);
-        let s = now.session.unwrap();
-        assert!(s.closed, "every session is closed");
-        assert!(s.began <= 1600 && s.last_used <= 1600, "nothing lies in the future");
-        assert!(answer::may_answer(Some(Question::Home), now) == Decision::SignedOut, "the next question gets 401");
+    for (mark, began, last_yes) in [(MARK_A, 1000, Some(1600)), (MARK_B, 1600, None)] {
+        let session = stored(&book, mark);
+        assert_eq!(session["closed"], true, "every session is closed");
+        assert_eq!((&session["began"], &session["last_used"]), (&began.into(), &1600.into()), "nothing in the future");
+        assert_eq!(session["last_yes"], serde_json::json!(last_yes), "the yes is clamped to the moment of the owner");
+        assert!(about_home(&book, mark) == Decision::SignedOut, "the next question gets 401");
     }
-    let now = book.moment(Some(MARK_A), true);
-    assert!(now.last_yes == Some(1600) && now.session.unwrap().last_used == 1600, "clamped to the moment of the owner");
-    let now = book.moment(Some(MARK_B), true);
-    let s = now.session.unwrap();
-    assert!(s.began == 1600 && s.last_used == 1600 && s.closed, "began was clamped too");
 
     let before = book.write();
     book.the_owner_says_it_is(MAX + 1);
@@ -340,43 +360,80 @@ fn when_the_owner_says_it_is_right() {
 #[test]
 fn when_the_key_was_taken_away() {
     for (word, key, want) in [
-        ("one before the beginning", 999, false),
-        ("at the beginning", 1000, true),
-        ("one after the beginning", 1001, true),
+        ("one before the beginning", 999, Decision::Answer),
+        ("at the beginning", 1000, Decision::SignedOut),
+        ("one after the beginning", 1001, Decision::SignedOut),
     ] {
         let people = vec![person("person-1", false, "null", Some(key))];
         let sessions = vec![session(MARK_A, "person-1", 1000, 1000, false, None)];
         let book = taken(&book_of(2000, &people, &sessions));
-        let now = book.moment(Some(MARK_A), true);
-        assert!(now.key_taken_away == want, "{word}");
+        assert!(about_home(&book, MARK_A) == want, "{word}");
     }
-    let people = vec![person("person-1", false, "null", Some(500))];
-    let book = taken(&book_of(2000, &people, &[]));
-    assert!(!book.moment(None, true).key_taken_away, "without a session there is no key moment");
 }
 
 #[test]
-fn what_a_moment_puts_together() {
-    let people = vec![person("person-1", true, "null", None), person("person-2", false, "[\"room-1\"]", None)];
-    let sessions = vec![session(MARK_A, "person-1", 1000, 1500, false, Some(1200))];
-    let book = taken(&book_of(2000, &people, &sessions));
-    let now = book.moment(Some(MARK_A), true);
-    assert!(now.time == 2000 && now.from_us, "the time is the one that the book believes, and from_us is handed on");
-    assert!(now.session == Some(Session { began: 1000, last_used: 1500, closed: false }), "the session of the mark");
-    assert!(now.is_owner, "the person of the session is the owner");
-    assert!(now.last_yes == Some(1200), "last_yes comes from the session");
-    assert!(!now.key_taken_away, "no key was taken away");
-    assert!(!book.moment(Some(MARK_A), false).from_us, "from_us is handed on");
-    let none = book.moment(None, true);
-    assert!(
-        none.session.is_none() && !none.is_owner && none.last_yes.is_none() && !none.key_taken_away,
-        "without a mark"
-    );
-    let unknown = book.moment(Some(MARK_B), true);
-    assert!(unknown.session.is_none() && !unknown.is_owner && unknown.last_yes.is_none(), "a mark that is not there");
-    let sessions2 = vec![session(MARK_B, "person-2", 1000, 1000, false, None)];
-    let book = taken(&book_of(2000, &people, &sessions2));
-    assert!(!book.moment(Some(MARK_B), true).is_owner, "person-2 is not the owner");
+fn what_a_decision_puts_together() {
+    let minutes = |count: u64| count * 60_000;
+    let people = [person("person-1", true, "null", None), person("person-2", false, "[\"room-1\"]", None)];
+    let sessions = [
+        session(MARK_A, "person-1", 1000, 1500, false, Some(1200)),
+        session(MARK_B, "person-2", 1000, 1000, false, Some(1200)),
+        session(MARK_C, "person-1", 1000, 1500, false, None),
+    ];
+    let mut book = taken(&book_of(2000, &people, &sessions));
+    // Something that is only for the owner needs a yes of the last five minutes, so the time and the yes count in it.
+    for (word, time, mark, from_us, home, room, owner) in [
+        ("the owner", 2000, Some(MARK_A), true, Decision::Answer, Decision::Answer, Decision::Answer),
+        ("not from us", 2000, Some(MARK_A), false, Decision::NotAllowed, Decision::NotAllowed, Decision::NotAllowed),
+        ("somebody else", 2000, Some(MARK_B), true, Decision::Answer, Decision::Answer, Decision::NotAllowed),
+        ("the owner without a yes", 2000, Some(MARK_C), true, Decision::Answer, Decision::Answer, Decision::NotAllowed),
+        ("no mark", 2000, None, true, Decision::SignedOut, Decision::SignedOut, Decision::SignedOut),
+        (
+            "a mark that is not there",
+            2000,
+            Some(MARK_D),
+            true,
+            Decision::SignedOut,
+            Decision::SignedOut,
+            Decision::SignedOut,
+        ),
+        (
+            "a yes of five minutes",
+            1200 + minutes(5),
+            Some(MARK_A),
+            true,
+            Decision::Answer,
+            Decision::Answer,
+            Decision::Answer,
+        ),
+        (
+            "an older yes",
+            1201 + minutes(5),
+            Some(MARK_A),
+            true,
+            Decision::Answer,
+            Decision::Answer,
+            Decision::NotAllowed,
+        ),
+    ] {
+        assert_eq!(book.time(Some(time)), Some(time), "{word}");
+        let found = book.finds(mark, from_us);
+        assert!(book.may_answer(&found, Some(Question::Home)) == home, "{word}: the whole home");
+        let right = book.right(&found, "room-1", true);
+        assert!(book.may_answer(&found, Some(Question::Room(right))) == room, "{word}: his room");
+        assert_eq!(book.sees(&found, "room-1", true), room == Decision::Answer, "{word}: his room among all rooms");
+        assert!(!book.sees(&found, "room-1", false), "{word}: a room that is not there");
+        assert!(book.may_answer(&found, Some(Question::Room(Right::OnlyForTheOwner))) == owner, "{word}: the owner's");
+        let on_the_line = match room {
+            Decision::Answer => OnTheLine::Say,
+            Decision::SignedOut => OnTheLine::EndTheLine,
+            _ => OnTheLine::LeaveOut,
+        };
+        assert!(book.may_say(&found, right) == on_the_line, "{word}: a word on the line");
+        if home == Decision::Answer {
+            assert!(book.may_answer(&found, None) == Decision::WrongForm, "{word}: a wrong form");
+        }
+    }
 }
 
 #[test]
@@ -385,36 +442,40 @@ fn what_writes_down_takes() {
     let sessions = vec![session(MARK_A, "person-1", 100, 500, false, None)];
     let mut book = taken(&book_of(1000, &people, &sessions));
 
-    assert!(!book.writes_down(MARK_A, Session { began: 100, last_used: 400, closed: false }), "nothing was closed");
-    assert!(state(&book).last_used == 500, "a younger use is not taken");
+    // A use from our own page: the moment of the look is written down, nothing is closed.
+    let found = book.finds(Some(MARK_A), true);
+    assert!(!book.writes_down(&found), "an open session is not closed by a use");
+    assert_eq!(stored(&book, MARK_A)["last_used"], 1000, "the use is the moment of the look");
 
-    assert!(!book.writes_down(MARK_A, Session { began: 900, last_used: 600, closed: false }), "nothing was closed");
-    let s = state(&book);
-    assert!(s.began == 100 && s.last_used == 600, "another beginning is not taken, a later use is");
+    // A question that is not from us writes nothing down.
+    let found = book.finds(Some(MARK_A), false);
+    assert!(!book.writes_down(&found), "a question that is not from us");
+    assert_eq!(stored(&book, MARK_A)["last_used"], 1000, "the use stands");
 
-    assert!(!book.writes_down(MARK_A, Session { began: 100, last_used: 99_999, closed: false }), "nothing was closed");
-    assert!(state(&book).last_used == 1000, "a use in the future is not taken past latest");
-
+    // The clock moves on, and the next use is the new moment. The same Found twice changes nothing.
     assert_eq!(book.time(Some(5000)), Some(5000), "the clock moved on");
-    assert!(!book.writes_down(MARK_A, Session { began: 100, last_used: 99_999, closed: false }), "nothing was closed");
-    assert!(state(&book).last_used == 5000, "now the clock allows it");
+    let found = book.finds(Some(MARK_A), true);
+    assert!(!book.writes_down(&found), "an open session is not closed by a use");
+    assert_eq!(stored(&book, MARK_A)["last_used"], 5000, "the use is the new moment");
+    let text = book.write();
+    assert!(!book.writes_down(&found), "the same Found again says false");
+    assert_eq!(text, book.write(), "the same Found again changes nothing");
 
-    assert!(book.writes_down(MARK_A, Session { began: 100, last_used: 600, closed: true }), "this closed it");
-    assert!(state(&book).closed, "it is closed now");
-    assert!(
-        !book.writes_down(MARK_A, Session { began: 100, last_used: 600, closed: true }),
-        "true comes back only once"
-    );
-    book.writes_down(MARK_A, Session { began: 999, last_used: 400, closed: false });
-    let s = state(&book);
-    assert!(s.closed && s.began == 100, "it does not come back open and began stays");
+    // A session that is over after thirty days without a use is closed by its Found.
+    let sessions = vec![session(MARK_A, "person-1", FAR - 30 * DAY - 2, FAR - 30 * DAY - 1, false, None)];
+    let mut book = taken(&book_of(FAR, &people, &sessions));
+    let found = book.finds(Some(MARK_A), true);
+    assert!(book.writes_down(&found), "this closed it");
+    assert_eq!(stored(&book, MARK_A)["closed"], true, "the text says it is closed");
+    assert!(!book.writes_down(&found), "true comes back only once");
 
-    assert!(
-        !book.writes_down(MARK_B, Session { began: 1, last_used: 2, closed: true }),
-        "a mark that is not there changes nothing"
-    );
-    let s = state(&book);
-    assert!(s.began == 100 && s.last_used == 5000 && s.closed, "nothing changed");
+    // Without a session there is nothing to write down.
+    for (word, mark) in [("no mark", None), ("a mark that is not there", Some(MARK_D))] {
+        let before = book.write();
+        let found = book.finds(mark, true);
+        assert!(!book.writes_down(&found), "{word}: false comes back");
+        assert_eq!(before, book.write(), "{word}: nothing changes");
+    }
 }
 
 #[test]
@@ -441,7 +502,7 @@ fn what_each_session_may_see() {
         ("a mark that is not there", Some(MARK_D), "room-1", true, Right::MayNotSee),
     ];
     for (word, mark, room, is_there, want) in cases {
-        let got = book.right(mark, room, is_there);
+        let got = book.right(&book.finds(mark, true), room, is_there);
         assert!(got == want, "{word}");
     }
 }
@@ -475,16 +536,16 @@ fn ten_thousand_questions_by_a_fixed_chance() {
     let marks = [MARK_A, MARK_B, MARK_C, MARK_D];
     let rooms = ["room-1", "room-2", "room-3", "room-x"];
     let mut chance = Chance(0x9E37_79B9_7F4A_7C15);
-    let mut answers = 0;
-    let mut signed_out = 0;
+    let (mut answers, mut signed_out) = (0, 0);
+    // Now and then a Found is kept and used later, after the clock has been looked at again.
+    let mut kept: Option<Found> = None;
     // A hundred books, because in one book sooner or later every session is closed for good.
     for round in 0..100 {
         let mut book = taken(&book_of(latest, &people, &sessions));
-        let mut machine = latest;
-        let mut house = latest;
+        let (mut machine, mut house_time) = (latest, latest);
         let mut dead = [false; 4];
-        for (i, mk) in marks.iter().enumerate() {
-            dead[i] = book.moment(Some(*mk), true).session.map(|s| s.closed).unwrap_or(false);
+        for (i, mark) in marks.iter().enumerate() {
+            dead[i] = stored(&book, mark)["closed"] == true;
         }
 
         for step in 0..100 {
@@ -496,16 +557,16 @@ fn ten_thousand_questions_by_a_fixed_chance() {
                 _ => machine = machine.saturating_add((r >> 8) % 60_000),
             }
             if let Some(t) = book.time(Some(machine)) {
-                house = t;
+                house_time = t;
             }
             if r % 197 == 0 {
-                book.the_owner_says_it_is(house);
+                book.the_owner_says_it_is(house_time);
             }
 
             let which = ((r >> 20) % 5) as usize;
             let mark: Option<&str> = if which == 4 { None } else { Some(marks[which]) };
             let from_us = ((r >> 25) & 1) == 0;
-            let now = book.moment(mark, from_us);
+            let found = book.finds(mark, from_us);
             let question = match (r >> 30) % 5 {
                 0 => None,
                 1 => Some(Question::Home),
@@ -513,10 +574,10 @@ fn ten_thousand_questions_by_a_fixed_chance() {
                 3 => Some(Question::Line),
                 _ => {
                     let room = rooms[((r >> 35) as usize) % rooms.len()];
-                    Some(Question::Room(book.right(mark, room, room != "room-x")))
+                    Some(Question::Room(book.right(&found, room, room != "room-x")))
                 }
             };
-            let decision = answer::may_answer(question, now);
+            let decision = book.may_answer(&found, question);
             if which < 4 && dead[which] {
                 assert!(
                     decision == Decision::SignedOut,
@@ -529,12 +590,10 @@ fn ten_thousand_questions_by_a_fixed_chance() {
             if decision == Decision::SignedOut {
                 signed_out += 1;
             }
-            if which < 4
-                && let Some(written) = answer::what_is_written_down(now)
-            {
-                let was_closed = now.session.map(|s| s.closed).unwrap_or(false);
-                let said_true = book.writes_down(marks[which], written);
-                let is_closed = book.moment(Some(marks[which]), from_us).session.map(|s| s.closed).unwrap_or(false);
+            if which < 4 {
+                let was_closed = stored(&book, marks[which])["closed"] == true;
+                let said_true = book.writes_down(&found);
+                let is_closed = stored(&book, marks[which])["closed"] == true;
                 assert!(
                     said_true == (!was_closed && is_closed),
                     "book {round}, step {step}: session {which} says true exactly when it closes"
@@ -543,8 +602,99 @@ fn ten_thousand_questions_by_a_fixed_chance() {
                     dead[which] = true;
                 }
             }
+            if r % 53 == 0 {
+                kept = Some(found);
+            } else if let Some(old) = &kept {
+                let room = rooms[((r >> 40) as usize) % rooms.len()];
+                assert!(!book.sees(old, room, true), "book {round}, step {step}: an old Found sees no room");
+                gets_nothing(&mut book, old, &format!("book {round}, step {step}: an old Found"));
+            }
         }
     }
     assert!(answers > 100, "only {answers} questions were answered");
     assert!(signed_out > 100, "only {signed_out} questions met a closed session");
+}
+
+#[test]
+fn a_found_from_before_the_last_look_gets_nothing() {
+    let text = book_of(1_000_000, &[person("p", true, "null", None)], &[session(MARK_A, "p", 100, 500, false, None)]);
+    type Look = fn(&mut Book) -> Option<u64>;
+    let looks: [(&str, Look); 3] = [
+        ("a time that gives a moment", |book| book.time(Some(2_000_000))),
+        ("a time that gives none", |book| book.time(Some(699_999))),
+        ("the owner says it is", |book| {
+            book.the_owner_says_it_is(2_000_000);
+            None
+        }),
+    ];
+    for (word, look) in looks {
+        let mut book = taken(&text);
+        let found = book.finds(Some(MARK_A), true);
+        look(&mut book);
+        gets_nothing(&mut book, &found, word);
+    }
+}
+
+#[test]
+fn a_found_of_another_book_gets_nothing() {
+    let text = book_of(1_000_000, &[person("p", true, "null", None)], &[session(MARK_A, "p", 100, 500, false, None)]);
+    let one = taken(&text);
+    let mut two = taken(&text);
+    let found = one.finds(Some(MARK_A), true);
+    gets_nothing(&mut two, &found, "another book, read from the same text and looked at the same clock");
+}
+
+#[test]
+fn a_found_made_after_a_look_that_gave_none_gets_nothing() {
+    let text = book_of(1_000_000, &[person("p", true, "null", None)], &[session(MARK_A, "p", 100, 500, false, None)]);
+    let mut book = taken(&text);
+    book.time(Some(699_999));
+    let found = book.finds(Some(MARK_A), true);
+    gets_nothing(&mut book, &found, "made after a look that gave none");
+    book.time(Some(1_000_000));
+    gets_nothing(&mut book, &found, "older still after the next look");
+}
+
+#[test]
+fn a_room_the_home_does_not_have_is_not_there() {
+    let people = vec![person("person-1", true, "null", None)];
+    let sessions = vec![session(MARK_A, "person-1", 100, 500, false, None)];
+    let mut book = taken(&book_of(1000, &people, &sessions));
+    let found = book.finds(Some(MARK_A), true);
+    assert!(book.right(&found, "room-x", false) == Right::NotThere, "a fresh Found");
+    book.time(Some(2000));
+    assert!(book.right(&found, "room-x", false) == Right::NotThere, "an old Found");
+    let without = book.finds(None, true);
+    assert!(book.right(&without, "room-x", false) == Right::NotThere, "a Found without a session");
+}
+
+#[test]
+fn right_only_for_an_open_session_from_us() {
+    let one = |began, last_used, closed| session(MARK_A, "person-1", began, last_used, closed, None);
+    let open = one(FAR - 1000, FAR - 1000, false);
+    let cases = [
+        ("the same person with an open session", None, open.clone(), true, true),
+        ("a closed session", None, one(FAR - 1000, FAR - 1000, true), true, false),
+        ("over after 30 days without a use", None, one(FAR - 31 * DAY, FAR - 30 * DAY - 1, false), true, false),
+        ("over after 180 days", None, one(FAR - 180 * DAY - 1, FAR - 1000, false), true, false),
+        ("the key was taken away", Some(FAR - 500), open.clone(), true, false),
+        ("a question that is not from us", None, open, false, false),
+    ];
+    for (word, key, session, from_us, may_see) in cases {
+        let book = taken(&book_of(FAR, &[person("person-1", true, "null", key)], &[session]));
+        let want = if may_see { Right::MaySee } else { Right::MayNotSee };
+        assert!(book.right(&book.finds(Some(MARK_A), from_us), "room-1", true) == want, "{word}");
+    }
+}
+
+#[test]
+fn a_found_without_a_session_gets_nothing() {
+    let people = vec![person("person-1", true, "null", None)];
+    let sessions = vec![session(MARK_A, "person-1", 100, 500, false, None)];
+    let mut book = taken(&book_of(1000, &people, &sessions));
+    for (word, mark) in [("no mark", None), ("a mark that is not there", Some(MARK_D))] {
+        let found = book.finds(mark, true);
+        assert_eq!(format!("{found:?}"), "Found { .. }", "{word}: the Debug says only this");
+        gets_nothing(&mut book, &found, word);
+    }
 }

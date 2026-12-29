@@ -13,6 +13,9 @@ The workflow `native-proof.yml` runs for every pull request and for every commit
   - A session never lasts longer than 30 days after its last use and 180 days in all. Once it was found not open, no use and no clock opens it again, as long as the house stores what it is told to.
   - What a person may not see is in no answer and in no word on the open line, and what he may see is always there. What is only for the owner needs his yes from the last five minutes.
 - Those of `json/src/lib.rt` are about a reader for JSON. Nothing comes out for more bytes or more values than the limit, and a number in hundredths is never further away than half of one. `json/README.md` says what is only tested. After the proof the workflow gives it the same 5000 documents as Python.
+- Those of `hue/src/lib.rt` are about the list of lamps that is made out of the four answers of a bridge:
+  - A lamp is never on or off if its device is not said to be connected, exactly once and with exactly this word. A plug is never called a lamp, and neither is what nobody knows.
+  - Each line of the answer is one lamp or is counted as left out. No lamp comes out twice, and one that is left out changes nothing for the others. An answer that is too old or came over a bad connection is missing, and nothing is made up for it. That the lines of an answer are read as they were meant is only tested.
 - A function with `#[total]` never stops the program, and it always comes to an end.
 - Each crate says of itself that its proof is complete: nothing is left out, and nothing is only believed.
 - Each test in the list ran. The names are compared, not their number. So a name stands only once in the whole repository.

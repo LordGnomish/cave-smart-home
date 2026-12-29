@@ -7,8 +7,11 @@
 pub mod book;
 pub mod heard;
 pub mod home;
+pub mod inside;
+pub mod invented;
 pub mod keep;
 pub mod line;
 pub mod question;
 pub mod says;
+pub mod settings;
 pub mod wire;
