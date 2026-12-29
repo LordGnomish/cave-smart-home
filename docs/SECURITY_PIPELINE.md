@@ -23,7 +23,7 @@ The job `python-scan-coverage` scans two lists. They are in `security/check_repo
 
 The rules for tests and helper scripts:
 
-- Start a program only with `run_program` from `security/run_program.py`. It wants a list that begins with the full path of the program, and a time limit. It uses no shell.
+- Start a program only with `run_program` from `security/run_program.py`. It wants a list that begins with the full path of the program, and a time limit. It uses no shell. It is no sandbox, so it never gets anything that comes from outside.
 - Connect and listen only at `127.0.0.1`, and write this address out. Use `socket` or `http.client`.
 - Do not silence a scanner with a comment. Repair the finding.
 

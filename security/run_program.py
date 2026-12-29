@@ -1,4 +1,9 @@
-"""The one place where tests and helper scripts start a program."""
+"""The one place where tests and helper scripts start a program.
+
+This is no sandbox. It keeps mistakes away, not somebody who means harm: the program may be any one on
+the machine, and it gets the environment as it is. Never give it anything that a person outside, a model,
+a device or a file from somewhere else has said.
+"""
 import os
 import subprocess
 
