@@ -8,6 +8,8 @@ The parts of the house, each in a file of its own. Most of them have no network,
 - `question`: what a question is, which session it names, and whether it comes from our own page or app. It says these three things and decides nothing.
 - `book`: the people, what each of them may see, the sessions, and the latest moment that the house has believed. The time of the house never goes back.
 - `line`: which word goes out on an open line, and when. Before each word the proved decision is asked again. `Places` counts the open lines.
+- `settings`: what the owner has written down for the program: our own address, the port, the file of the book, and which home it is. A refusal names the place and says how it has to look, and never what stands there.
+- `invented`: a home that does not exist, with twelve lamps and three thermometers that speak like real ones. With it two people can try the panel and the app before anything touches a real lamp.
 
 All of them come together in one place, which touches nothing of the machine either:
 

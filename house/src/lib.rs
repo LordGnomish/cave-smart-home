@@ -13,4 +13,5 @@ pub mod keep;
 pub mod line;
 pub mod question;
 pub mod says;
+pub mod settings;
 pub mod wire;
