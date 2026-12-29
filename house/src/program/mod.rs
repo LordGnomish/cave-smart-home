@@ -6,12 +6,14 @@ mod door;
 pub mod log;
 pub mod owner;
 
+use clocks::Clock;
 use door::{Door, Visit};
 use house::heard::Moment;
 use house::inside::{Clocks, Inside, Said};
 use house::invented::{self, Invented};
 use house::line::Next;
 use house::wire::{self, Kind, Pieces, Trouble};
+use log::Log;
 use std::convert::Infallible;
 use std::io::{self, Read};
 use std::net::{Shutdown, TcpListener, TcpStream};
@@ -29,23 +31,22 @@ pub struct House {
     inside: Mutex<Inside>,
     /// All open lines wait here. They wake up when there may be a word for one of them, or an end.
     news: Condvar,
-    /// A test has said that the clock of the machine is set. Otherwise the kernel is asked.
-    clock_is_set: bool,
-    told: log::Told,
+    clock: Clock,
+    log: Log,
     door: Door,
 }
 
 impl House {
-    pub fn new(inside: Inside, clock_is_set: bool) -> &'static House {
-        let (told, door) = (log::Told::default(), Door::default());
-        Box::leak(Box::new(House { inside: Mutex::new(inside), news: Condvar::new(), clock_is_set, told, door }))
+    pub fn new(inside: Inside, clock: Clock) -> io::Result<&'static House> {
+        let (log, door) = (Log::opens(io::stderr())?, Door::default());
+        Ok(Box::leak(Box::new(House { inside: Mutex::new(inside), news: Condvar::new(), clock, log, door })))
     }
 
     /// From here on the house answers. It comes back only when the machine gives no thread for the start.
     pub fn opens(&'static self, listener: &TcpListener) -> io::Result<Infallible> {
         thread::Builder::new().spawn(|| self.hears_the_invented_home())?;
         thread::Builder::new().spawn(|| self.keeps_the_book(Duration::from_secs(60)))?;
-        log::say(&format!("The house answers on port {}. Its home is invented.", listener.local_addr()?.port()));
+        self.log.say(&format!("The house answers on port {}. Its home is invented.", listener.local_addr()?.port()));
         loop {
             let Ok((stream, _)) = listener.accept() else {
                 // The machine has no file left, for example. Then it has none in the next moment either.
@@ -100,7 +101,7 @@ impl House {
     /// What comes on a line. When no word is due it waits here for a while, and then the line has to ask again.
     fn next_word(&self, number: u64) -> Next {
         let mut inside = unbroken(self.inside.lock());
-        let clocks = clocks::look(self.clock_is_set);
+        let clocks = self.clock.look();
         let next = inside.word(number, clocks);
         if let Next::WaitUntil(moment) = next {
             let pause = Duration::from_millis(moment.saturating_sub(clocks.stopwatch)).min(LOOK_EVERY);
@@ -131,15 +132,16 @@ impl House {
     /// moment before the last one. The log can wait, so it is written after the lock.
     fn step<T>(&self, work: impl FnOnce(&mut Inside, Clocks) -> T) -> T {
         let mut inside = unbroken(self.inside.lock());
-        let clocks = clocks::look(self.clock_is_set);
+        let clocks = self.clock.look();
         let result = work(&mut inside, clocks);
         let troubles = inside.troubles();
         drop(inside);
+        self.clock.leaves_a_note();
         if !troubles.is_empty() {
             // When no clock counts or the disk says no, all lines have ended.
             self.news.notify_all();
         }
-        self.told.tell(troubles, clocks.stopwatch);
+        self.log.tell(troubles, clocks.stopwatch);
         result
     }
 }
@@ -233,7 +235,7 @@ mod tests {
     fn the_book_is_kept_again_and_again() {
         let (tells, hears) = mpsc::channel();
         let inside = with_an_empty_book(move |_| tells.send(()).is_ok());
-        thread::spawn(|| House::new(inside, true).keeps_the_book(Duration::from_millis(1)));
+        thread::spawn(|| House::new(inside, Clock::new(true)).unwrap().keeps_the_book(Duration::from_millis(1)));
         for time in 1..=3 {
             assert_eq!(hears.recv_timeout(PATIENCE), Ok(()), "time {time}");
         }

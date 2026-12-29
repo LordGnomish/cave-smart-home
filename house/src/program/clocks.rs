@@ -1,13 +1,44 @@
 //! The two clocks of the machine. No other file looks at a clock of the kernel, and no other file has unsafe code.
 
+use super::log;
 use house::heard::Moment;
 use house::inside::Clocks;
+use std::os::unix::fs::OpenOptionsExt;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::{SystemTime, UNIX_EPOCH};
+use std::{env, fs::File, path::PathBuf};
 
-/// Both clocks now. The machine shows a time only when its clock was set. The kernel knows that, or a test says it.
-pub fn look(a_test_says_it_is_set: bool) -> Clocks {
-    let is_set = a_test_says_it_is_set || kernel_says_it_is_set();
-    Clocks { stopwatch: stopwatch(), machine: time().filter(|_| is_set) }
+/// The clock of the machine. It counts when it was set once since the machine has started. The kernel takes its word back
+/// after some hours without a time service, and a clock that was right does not become wrong by that.
+pub struct Clock {
+    was_set: AtomicBool,
+    /// An empty file that says the same to the next start of this program.
+    note: Option<PathBuf>,
+    has_note: AtomicBool,
+}
+
+impl Clock {
+    pub fn new(a_test_says_it_was_set: bool) -> Clock {
+        // systemd names the folder of the unit here. It is empty after each start of the machine.
+        let folder = env::var_os("RUNTIME_DIRECTORY").map(PathBuf::from).filter(|folder| folder.is_absolute());
+        let note = folder.map(|folder| folder.join("clock-was-set"));
+        let was_set = a_test_says_it_was_set || note.as_ref().is_some_and(|note| note.exists());
+        Clock { was_set: was_set.into(), note, has_note: false.into() }
+    }
+
+    /// Both clocks now. The machine shows a time only when its clock counts.
+    pub fn look(&self) -> Clocks {
+        let was_set = self.was_set.load(Relaxed) || kernel_says_it_is_set();
+        self.was_set.fetch_or(was_set, Relaxed);
+        Clocks { stopwatch: stopwatch(), machine: time().filter(|_| was_set) }
+    }
+
+    /// One thread does this once, and not under the lock, so a slow disk holds up nobody else.
+    pub fn leaves_a_note(&self) {
+        if self.was_set.load(Relaxed) && !self.has_note.swap(true, Relaxed) {
+            self.note.iter().for_each(|note| drop(File::options().write(true).create_new(true).mode(0o600).open(note)));
+        }
+    }
 }
 
 /// Milliseconds since 1970, whoever has set the clock.
@@ -17,10 +48,13 @@ pub fn time() -> Option<u64> {
 }
 
 /// Milliseconds since the machine has started. Nobody can set this clock, and it also counts while the machine sleeps.
+/// Without it nothing would ever be old, so then the program ends. A filter for system calls can take it away.
 pub fn stopwatch() -> Moment {
     let mut time = libc::timespec { tv_sec: 0, tv_nsec: 0 };
-    // SAFETY: the kernel writes into `time` and nowhere else. Every Linux since 2011 has this clock, so it never fails.
-    unsafe { libc::clock_gettime(libc::CLOCK_BOOTTIME, &mut time) };
+    // SAFETY: the kernel writes into `time` and nowhere else.
+    if unsafe { libc::clock_gettime(libc::CLOCK_BOOTTIME, &mut time) } != 0 {
+        log::ends("clock: the kernel gives no stopwatch.");
+    }
     time.tv_sec as u64 * 1_000 + time.tv_nsec as u64 / 1_000_000
 }
 

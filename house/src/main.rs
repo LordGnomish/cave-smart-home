@@ -13,38 +13,40 @@ use house::inside::Inside;
 use house::invented;
 use house::keep::Keeper;
 use house::settings::{Settings, Which};
+use program::clocks::{self, Clock};
 use program::{House, log, owner};
 use std::ffi::{OsStr, OsString};
 use std::io::{self, Read};
 use std::net::{Ipv4Addr, TcpListener};
 use std::os::unix::fs::OpenOptionsExt;
-use std::process::ExitCode;
 use std::{env, fs::File};
 
 #[cfg(not(any(test, panic = "abort")))]
 compile_error!("a thread that stops in the middle has to end the whole program, see Cargo.toml");
 
-fn main() -> ExitCode {
-    let Err(sentence) = does(env::args_os().skip(1).collect()) else { return ExitCode::SUCCESS };
-    log::say(&sentence);
-    ExitCode::from(1)
+fn main() {
+    if let Err(sentence) = does(env::args_os().skip(1).collect()) {
+        log::ends(&sentence);
+    }
 }
 
 fn does(mut arguments: Vec<OsString>) -> Result<(), String> {
     // Only a program that was built for its tests knows this word.
-    let clock_is_set = cfg!(debug_assertions) && arguments.pop_if(|word| word == "clock-is-set").is_some();
+    let clock = Clock::new(cfg!(debug_assertions) && arguments.pop_if(|word| word == "clock-is-set").is_some());
     match &arguments[..] {
-        [command, settings] if command == "run" => runs(settings, clock_is_set),
+        [command, settings] if command == "run" => runs(settings, clock),
         [command, settings] if command == "the-clock-is-right" => {
             let (keeper, book) = opens_the_book(&reads_the_settings(settings)?)?;
-            owner::says_that_the_clock_is_right(keeper, book, clock_is_set)
+            owner::says_that_the_clock_is_right(keeper, book, &clock)
         }
         _ => Err("Say: house run SETTINGS, or house the-clock-is-right SETTINGS.".to_owned()),
     }
 }
 
 /// There is no orderly end. Whoever wants this program to end kills it, and may do so at every moment.
-fn runs(settings: &OsStr, clock_is_set: bool) -> Result<(), String> {
+fn runs(settings: &OsStr, clock: Clock) -> Result<(), String> {
+    // Without a stopwatch the program ends here, before it has opened anything.
+    clocks::stopwatch();
     let settings = reads_the_settings(settings)?;
     let (mut keeper, book) = opens_the_book(&settings)?;
     let home = match settings.home() {
@@ -54,7 +56,7 @@ fn runs(settings: &OsStr, clock_is_set: bool) -> Result<(), String> {
     let inside = Inside::new(settings.address().clone(), home, book, keep);
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, settings.port()))
         .map_err(|error| format!("port: {}.", error.kind()))?;
-    let Err(error) = House::new(inside, clock_is_set).opens(&listener);
+    let Err(error) = House::new(inside, clock).and_then(|house| house.opens(&listener));
     Err(format!("start: {}.", error.kind()))
 }
 
