@@ -1,0 +1,27 @@
+# What nobody writes by hand, and the pull requests that may have more than 600 lines written by hand.
+# The shared check for the size reads the file of `main` and never the one of the pull request. So an entry comes first.
+
+[[not_written_by_hand]]
+path = "decisions/src/answer.rs"
+reason = "scripts/plain_rust.py makes it out of answer/src/lib.rt, and a check compares the two"
+
+[[not_written_by_hand]]
+path = "decisions/src/answer/"
+reason = "scripts/plain_rust.py makes it out of answer/src/tests.rs, and a check compares the two"
+
+[[not_written_by_hand]]
+path = "decisions/src/hue_lamp.rs"
+reason = "scripts/plain_rust.py makes it out of src/hue_lamp.rt, and a check compares the two"
+
+[[not_written_by_hand]]
+path = "decisions/src/json.rs"
+reason = "scripts/plain_rust.py makes it out of json/src/lib.rt, and a check compares the two"
+
+[[not_written_by_hand]]
+path = "decisions/src/json/"
+reason = "scripts/plain_rust.py makes it out of json/src/tests.rs, and a check compares the two"
+
+[[pull_request]]
+number = 34
+limit = 1260
+reason = "It holds two cards of two builders who did not see each other's work: C4-12, a program with 573 lines, and C4-15, its tests with 584. Each is below 600, and neither may be on main without the other."
