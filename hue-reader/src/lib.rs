@@ -7,6 +7,7 @@ mod files;
 mod proof;
 #[cfg(test)]
 mod tests;
+pub mod things;
 
 use proof::Proof;
 use rustls::{ClientConfig, ClientConnection, StreamOwned};

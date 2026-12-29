@@ -1,0 +1,287 @@
+// SPDX-License-Identifier: Apache-2.0
+//! What of the lamps of a bridge goes to the house: one word for each thing of the list of the owner.
+
+use decisions::hue::{Home, Kind, Power};
+use decisions::json;
+use std::fmt;
+
+/// What the reader of JSON takes of the list of the owner.
+const LIMITS: json::Limits =
+    json::Limits { bytes: 65_536, deep: 4, values: 2_048, in_a_list: 256, keys: 8, in_a_text: 128 };
+
+/// How long a report holds.
+const HOLDS: u32 = 90;
+
+/// The line that the reader sends when it has nothing else to say.
+pub const HERE: &str = "{\"word\":\"here\"}\n";
+
+/// One word for one thing of the home.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Word {
+    Report { thing: String, at: u64, holds: u32, on: bool, brightness: Option<u16> },
+    Doubt { thing: String, at: u64, why: Why },
+}
+
+/// Why a thing has no report.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Why {
+    Silent,
+    Unfit,
+}
+
+/// The list of the owner: which lamp at the bridge is which thing of the home.
+pub struct Things {
+    lines: Vec<Line>,
+}
+
+/// One line of the list of the owner.
+struct Line {
+    thing: String,
+    lamp: String,
+}
+
+impl fmt::Debug for Things {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.lines.len())
+    }
+}
+
+impl Things {
+    /// Reads the list of the owner: one object with the field `things`, a list of entries.
+    pub fn read(text: &str) -> Result<Things, String> {
+        let document = json::read(text.as_bytes(), LIMITS).map_err(no_document)?;
+        let Some((whole, _)) = json::first(&document) else {
+            return Err(no_document(json::Reason::NoJson));
+        };
+        let right = matches!(whole.entry.kind, json::Kind::Object) && children(whole.inside) == 1;
+        if !right {
+            return Err(no_things_field());
+        }
+        let things = whole.key("things").ok_or_else(no_things_field)?;
+        if !matches!(things.entry.kind, json::Kind::List) || things.inside.is_empty() {
+            return Err(String::from("things: the field things is no list of 1 to 256 entries"));
+        }
+        let mut lines: Vec<Line> = Vec::new();
+        let mut rest = things.inside;
+        while let Some((entry, after)) = json::first(rest) {
+            let place = lines.len();
+            let (thing, lamp) = read_entry(entry, place)?;
+            for line in &lines {
+                if line.thing == thing || line.lamp == lamp {
+                    return Err(format!("things[{place}]: a thing or a lamp stands there twice"));
+                }
+            }
+            lines.push(Line { thing, lamp });
+            rest = after;
+        }
+        Ok(Things { lines })
+    }
+
+    /// One word for each thing, in the order of the list; `at` is the moment of the question to the bridge.
+    pub fn says(&self, home: &Home, at: u64) -> Vec<Word> {
+        self.lines.iter().map(|line| line.word(home, at)).collect()
+    }
+
+    /// How many things no lamp at the bridge has, 0 when it has said nothing about its lamps.
+    pub fn not_there(&self, home: &Home) -> usize {
+        let lamps = match &home.lamps {
+            Some(lamps) => lamps,
+            None => return 0,
+        };
+        self.lines.iter().filter(|line| !lamps.iter().any(|lamp| lamp.number == line.lamp)).count()
+    }
+}
+
+impl Line {
+    fn word(&self, home: &Home, at: u64) -> Word {
+        let found = match &home.lamps {
+            None => None,
+            Some(lamps) => lamps.iter().find(|lamp| lamp.number == self.lamp),
+        };
+        let doubt = |why| Word::Doubt { thing: self.thing.clone(), at, why };
+        match found {
+            None => doubt(Why::Silent),
+            Some(lamp) if lamp.kind == Kind::Plug => doubt(Why::Unfit),
+            Some(lamp) if lamp.power == Power::Unknown => doubt(Why::Silent),
+            Some(lamp) => Word::Report {
+                thing: self.thing.clone(),
+                at,
+                holds: HOLDS,
+                on: lamp.power == Power::On,
+                brightness: lamp.brightness,
+            },
+        }
+    }
+}
+
+impl Word {
+    /// The word as one line of JSON for the house, with one \n behind it and no white space.
+    pub fn line(&self) -> String {
+        match self {
+            Word::Report { thing, at, holds, on, brightness } => {
+                let on = if *on { "true" } else { "false" };
+                let brightness = brightness.map_or(String::from("null"), |it| it.to_string());
+                format!(
+                    "{{\"word\":\"report\",\"thing\":\"{thing}\",\"at\":{at},\"holds\":{holds},\"on\":{on},\"brightness\":{brightness}}}\n"
+                )
+            }
+            Word::Doubt { thing, at, why } => {
+                let why = match why {
+                    Why::Silent => "silent",
+                    Why::Unfit => "unfit",
+                };
+                format!(
+                    "{{\"word\":\"doubt\",\"thing\":\"{thing}\",\"at\":{at},\"why\":\"{why}\"}}\n"
+                )
+            }
+        }
+    }
+}
+
+/// The sentence when the reader of JSON gives no document.
+fn no_document(reason: json::Reason) -> String {
+    let why = match reason {
+        json::Reason::NoJson => "it is no right JSON",
+        json::Reason::TooMuch => "it is more than this reader takes",
+        json::Reason::KeyTwice => "a key stands twice",
+    };
+    format!("things: {why}")
+}
+
+fn no_things_field() -> String {
+    String::from("things: it is no object with only the field things")
+}
+
+/// One entry of the list: an object with exactly the fields `thing` and `lamp`, both right.
+fn read_entry(entry: json::Value<'_>, place: usize) -> Result<(String, String), String> {
+    let at = format!("things[{place}]");
+    if !matches!(entry.entry.kind, json::Kind::Object) || children(entry.inside) != 2 {
+        return Err(format!("{at}: it is no object with only the fields thing and lamp"));
+    }
+    let thing = entry.key("thing").and_then(json::Value::text);
+    let lamp = entry.key("lamp").and_then(json::Value::text);
+    let Some(id) = thing.filter(|id| is_thing_id(id)) else {
+        return Err(format!("{at}: thing is no id of the contract"));
+    };
+    let Some(num) = lamp.filter(|n| is_lamp_number(n)) else {
+        return Err(format!("{at}: lamp is no number of a lamp at the bridge"));
+    };
+    Ok((String::from(id), String::from(num)))
+}
+
+fn children(inside: &[json::Entry]) -> usize {
+    let mut count = 0;
+    let mut rest = inside;
+    while let Some((_, after)) = json::first(rest) {
+        count += 1;
+        rest = after;
+    }
+    count
+}
+
+fn is_thing_id(id: &str) -> bool {
+    let long_enough = (1..=64).contains(&id.len());
+    long_enough && id.chars().all(is_sign) && id.chars().next().is_some_and(is_first)
+}
+
+fn is_sign(sign: char) -> bool {
+    matches!(sign, 'a'..='z' | '0'..='9' | '.' | '_' | '-')
+}
+
+fn is_first(sign: char) -> bool {
+    matches!(sign, 'a'..='z' | '0'..='9')
+}
+
+fn is_lamp_number(number: &str) -> bool {
+    number.len() == 36 && number.bytes().enumerate().all(right_sign)
+}
+
+fn right_sign((place, sign): (usize, u8)) -> bool {
+    if matches!(place, 8 | 13 | 18 | 23) {
+        sign == b'-'
+    } else {
+        matches!(sign, b'0'..=b'9' | b'a'..=b'f')
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Things, Word};
+
+    use decisions::hue::{Four, Home, Kind, Lamp, Power};
+    use std::time::{Duration, Instant};
+
+    fn number(place: usize) -> String {
+        format!("{place:08x}-0000-4000-8000-{place:012x}")
+    }
+
+    fn lamp(place: usize) -> Lamp {
+        Lamp {
+            number: number(place),
+            device: String::from("device-1"),
+            room: None,
+            name: None,
+            kind: Kind::SurelyALamp,
+            dimmable: true,
+            lowest: None,
+            power: if place % 2 == 0 { Power::On } else { Power::Off },
+            brightness: Some(place as u16),
+        }
+    }
+
+    fn home() -> Home {
+        let lamps: Vec<Lamp> = (0..256).rev().map(lamp).collect();
+        Home {
+            missing: Four { light: false, device: false, room: false, zigbee_connectivity: false },
+            lamps: Some(lamps),
+            left_out: 0,
+            more_than_the_screens_take: false,
+        }
+    }
+
+    fn list(places: usize) -> String {
+        let entries: Vec<String> = (0..places)
+            .map(|place| format!("{{\"thing\":\"t{place}\",\"lamp\":\"{}\"}}", number(place)))
+            .collect();
+        format!("{{\"things\":[{}]}}", entries.join(","))
+    }
+
+    #[test]
+    fn debug_says_only_a_number() {
+        let things = Things::read(&list(2)).unwrap();
+        assert_eq!(format!("{things:?}"), "2");
+    }
+
+    #[test]
+    fn read_says_no_right_json() {
+        assert_eq!(Things::read("{\"things\": [").unwrap_err(), "things: it is no right JSON");
+    }
+
+    #[test]
+    fn read_says_more_than_the_reader_takes() {
+        let text = format!("{{\"things\":[{}]}}", vec!["{}"; 257].join(","));
+        assert_eq!(Things::read(&text).unwrap_err(), "things: it is more than this reader takes");
+    }
+
+    #[test]
+    fn read_says_a_key_stands_twice() {
+        let answer = Things::read("{\"things\":1,\"things\":2}");
+        assert_eq!(answer.unwrap_err(), "things: a key stands twice");
+    }
+
+    #[test]
+    fn words_of_256_things_come_in_the_order_of_the_list() {
+        let things = Things::read(&list(256)).unwrap();
+        let start = Instant::now();
+        let words = things.says(&home(), 1_200);
+        assert!(start.elapsed() < Duration::from_secs(1) && words.len() == 256);
+        for (place, word) in words.iter().enumerate() {
+            let (thing, brightness) = match word {
+                Word::Report { thing, brightness, .. } => (thing, brightness),
+                _ => panic!("a doubt"),
+            };
+            assert_eq!(thing, &format!("t{place}"));
+            assert_eq!(*brightness, Some(place as u16));
+        }
+    }
+}
