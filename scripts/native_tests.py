@@ -31,13 +31,14 @@ RIGHT = {
     "MODULE.bazel": "16400942e2fbd61b578720c439411ab0831232900e0df5d0620d7c6d55aabbc6",
     "MODULE.bazel.lock": "d27c0baad0207070a6e24a86d7eca7ea514d02cc7938c37bd2981ca037b10665",
 }
-LOCKED = "--lockfile_mode=error"
-# What Bazel says of a crate with a complete proof. Shims are for foreign code, which the prover can only believe.
+# What a crate with a complete proof says of itself. Shims are for foreign code, which the prover can only believe.
 COMPLETE = {"proved": True, "proves_on_build": True, "unproved": None, "axioms": None, "shims": None}
 
 
-def red(reason, lines=()):
-    raise SystemExit("\n    ".join([f"red: {reason}", *lines]))
+def red_if(wrong, reason):
+    """Ends everything if something is wrong, and shows it if it is a list of lines."""
+    if wrong:
+        raise SystemExit("\n    ".join([f"red: {reason}", *(wrong if type(wrong) is list else [])]))
 
 
 def checksum(file):
@@ -49,8 +50,7 @@ def read(file):
 
 
 def unpack(release):
-    if checksum(release) != RELEASE:
-        red("this is another release of the compiler")
+    red_if(checksum(release) != RELEASE, "this is another release of the compiler")
     with tarfile.open(release) as files:
         content = files.extractfile("rattle-0.2.0-linux-x86_64/rattle/build/rattle").read()
     COMPILER.parent.mkdir(exist_ok=True)
@@ -58,33 +58,30 @@ def unpack(release):
     COMPILER.chmod(0o700)
 
 
-def answer(command, folder):
-    """What a program says. It is red if the program fails."""
-    done = run_program(command, cwd=str(folder), capture_output=True, text=True, timeout=1800)
-    if done.returncode:
-        red(f"{' '.join(command)} failed", done.stderr.splitlines())
-    return done.stdout
-
-
 def check_tools(bazel):
-    git = shutil.which("git")
+    git = [shutil.which("git"), "-C", str(RATTLE)]
+    commit, changes = (run_program([*git, *words], check=True, capture_output=True, text=True, timeout=60).stdout
+                       for words in (["rev-parse", "HEAD"], ["status", "--porcelain"]))
     here = {
-        # The commit, and each file that somebody has changed since.
-        "Rattle": (answer([git, "rev-parse", "HEAD"], RATTLE) + answer([git, "status", "--porcelain"], RATTLE)).strip(),
+        "Rattle": (commit + changes).strip(),
         "compiler": checksum(COMPILER),
         "Bazel": checksum(bazel),
         "MODULE.bazel": checksum(ROOT / "MODULE.bazel"),
         "MODULE.bazel.lock": checksum(ROOT / "MODULE.bazel.lock"),
     }
-    others = [f"another {name}: {here[name]}" for name in RIGHT if here[name] != RIGHT[name]]
-    if others:
-        red("nothing starts", others)
+    red_if([f"another {name}: {here[name]}" for name in RIGHT if here[name] != RIGHT[name]], "nothing starts")
+
+
+def start(bazel, way, *words, folder=None, **options):
+    done = run_program([*bazel, way, "--lockfile_mode=error", *words], cwd=str(folder or ROOT), timeout=4 * 3600, **options)
+    red_if(done.returncode, f"bazel {way} failed, so a proof, a test or a BUILD file is wrong\n{done.stderr or ''}")
+    return done.stdout
 
 
 def ask_for_rules(bazel):
     """Everything that the BUILD files declare, also what is tagged manual: each label with its facts."""
     rules = {}
-    for line in answer([*bazel, "query", LOCKED, "--output=streamed_jsonproto", "//..."], ROOT).splitlines():
+    for line in start(bazel, "query", "--output=streamed_jsonproto", "//...", capture_output=True, text=True).splitlines():
         rule = json.loads(line)["rule"]
         facts = {it["name"]: it.get("stringListValue", it.get("booleanValue", it.get("stringValue"))) for it in rule["attribute"]}
         rules[rule["name"]] = {**facts, "kind": rule["ruleClass"]}
@@ -129,48 +126,54 @@ def compare(listed, found, where):
     """Both have to be the same, name by name. An equal number is not enough."""
     wrong = [f"only in tests/native.tests: {it}" for it in (Counter(listed) - Counter(found)).elements()]
     wrong += [f"only in {where}: {it}" for it in (Counter(found) - Counter(listed)).elements()]
-    if wrong:
-        red(f"tests/native.tests and {where} are not the same", wrong)
+    red_if(wrong, f"tests/native.tests and {where} are not the same")
+
+
+def look(program):
+    """Whether the prover ends without an error, and the names of the goals that it leaves open."""
+    done = run_program([program], capture_output=True, text=True, timeout=1800)
+    return done.returncode == 0, re.findall(r"^ +goal ([^\s,]+)(?:, line \d+)? : ", done.stdout + done.stderr, re.M)
 
 
 def plant(bazel, rules, mistakes):
     """Plants one mistake after the other in a copy of the repository. The prover has to refuse each of them."""
     with tempfile.TemporaryDirectory() as folder:
-        copy, look, crate = Path(folder, "copy"), str(Path(folder, "look")), None
-        shutil.copytree(ROOT, copy, ignore=shutil.ignore_patterns(".git", "bazel-*"))
+        copy, program, ready = Path(folder, "copy"), str(Path(folder, "look")), None
         Path(folder, "rattle").symlink_to(RATTLE)
         for line in mistakes:
             file, wrong, right, contract = re.fullmatch(r'(\S+) refuses "(.*)" for "(.+)" because of (\w+)', line).groups()
-            if crate is None or file not in sources(rules[crate]):
-                # Bazel writes a program that has the prover look at one crate. That takes seconds, not hours.
+            if file != ready:
+                shutil.copytree(ROOT, copy, ignore=shutil.ignore_patterns(".git", "bazel-*"), dirs_exist_ok=True)
+                # Bazel writes a program that has the prover look at one crate. That takes seconds, a proof takes minutes.
                 crate = next(label for label, rule in rules.items() if rule["kind"] == "_dev" and file in sources(rule))
-                answer([*bazel, "run", LOCKED, f"--script_path={look}", crate], copy)
+                start(bazel, "run", f"--script_path={program}", crate, folder=copy, capture_output=True, text=True)
+                red_if(look(program) != (True, []), f"the prover refuses {file} before a mistake is planted")
+                ready = file
             (copy / file).write_text(read(file).replace(right, wrong), encoding="utf-8")
-            done = run_program([look], capture_output=True, text=True, timeout=1800)
-            (copy / file).write_text(read(file), encoding="utf-8")
-            if f"-clause-{contract}," not in done.stdout + done.stderr:
-                red("the prover does not refuse this mistake because of this contract", [line])
+            fine, goals = look(program)
+            refused = not fine and any(goal.endswith(f"-clause-{contract}") for goal in goals)
+            red_if(not refused, f"the prover does not refuse this mistake because of this contract\n    {line}")
 
 
-def prove(bazel, folder):
-    check_tools(bazel)
-    bazel = [str(bazel), "--batch", "--ignore_all_rc_files", f"--output_base={folder}"]
+def prove(program, folder):
+    check_tools(program)
+    bazel = [str(program), "--batch", "--ignore_all_rc_files", f"--output_base={folder}"]
     rules = ask_for_rules(bazel)
-    incomplete = [label for label, rule in rules.items() if any(rule.get(fact, it) != it for fact, it in COMPLETE.items())]
-    if incomplete:
-        red("the proof of these would not be complete", incomplete)
+    # A crate has to say each of these facts itself. One that is missing is as red as a wrong one.
+    incomplete = [label for label, rule in rules.items()
+                  if any(rule.get(fact, "missing" if "root" in rule else it) != it for fact, it in COMPLETE.items())]
+    red_if(incomplete, "the proof of these would not be complete")
 
     lines = [line for line in read("tests/native.tests").splitlines() if line and not line.startswith("#")]
     mistakes = [line for line in lines if " refuses " in line]
     listed = [line for line in lines if line not in mistakes]
     names = [line.split()[-1] for line in listed if " tests " in line]
     compare(listed, lines_of_the_sources(rules), "the sources")
+    red_if([name for name in names if names.count(name) > 1], "the name of a test stands only once in the whole repository")
 
     # One step at a time: a proof of Rattle's own library needs most of the memory of a machine.
-    done = run_program([*bazel, "test", LOCKED, "--jobs=1", "--keep_going", "--nocache_test_results", "--test_output=errors",
-                        *(label for label, rule in rules.items() if rule["kind"] != "_dev")], cwd=str(ROOT), timeout=5 * 3600)
-    if done.returncode:
-        red("a proof or a test failed. Bazel says above what it was")
+    start(bazel, "test", "--jobs=1", "--keep_going", "--nocache_test_results", "--test_output=errors",
+          *(label for label, rule in rules.items() if rule["kind"] != "_dev"))
     compare(names, names_that_ran(rules), "the run")
     plant(bazel, rules, mistakes)
     print(f"green: all crates are proved, {len(names)} tests ran, and the prover refused {len(mistakes)} planted mistakes")
