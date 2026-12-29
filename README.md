@@ -8,7 +8,7 @@ Web and iOS clients consume versioned fixture contracts; they are not device
 writers.
 
 **Maturity: research; no hardware support or production control claim.**
-The default branch is an executable Python reference, with three small libraries
+The default branch is an executable Python reference, with four small libraries
 in Rattle that are proved. The rest of the Rattle native implementation is on
 [draft #21](https://github.com/LordGnomish/cave-smart-home/pull/21). Existing local/manual device controllers remain
 authoritative. No account, external service, home network or private
@@ -83,9 +83,10 @@ Connectivity to a private home endpoint is not provided by this prototype.
 
 ## Rattle status
 
-Three libraries on main are proved for every pull request: what a lamp says, who
-gets an answer, and a reader for JSON. [What a green native proof means](docs/native-proof.md)
-says what that is worth, and what it is not.
+Four libraries on main are proved for every pull request: what a lamp says, who
+gets an answer, a reader for JSON, and which lamps a bridge knows.
+[What a green native proof means](docs/native-proof.md) says what that is worth,
+and what it is not.
 The separately reviewed draft #21 adds Bazel targets, bounded native fixtures,
 read-only CLI and conditional foreign-function targets. Native synthetic
 results now exist on the draft. Python reference tests are not a substitute
