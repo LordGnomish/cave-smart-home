@@ -45,7 +45,6 @@ pub fn read_key(folder: &File) -> Option<String> {
     is_right.then_some(key)
 }
 
-/// Reads a file out of the open folder.
 fn read_file(folder: &File, name: &str, closed: u32) -> Option<String> {
     let path = format!("/proc/self/fd/{}/{name}", folder.as_raw_fd());
     let file = open(path.as_ref(), 0, closed)?;

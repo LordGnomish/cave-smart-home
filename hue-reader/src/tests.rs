@@ -54,9 +54,7 @@ fn load(maker: &Owner, change: impl Fn(&Path)) -> Result<Bridge, Refusal> {
     write(at.join("app.key"), KEY.to_owned() + "\n").unwrap();
     set_permissions(at.join("app.key"), Permissions::from_mode(0o600)).unwrap();
     change(&at);
-    let ((tell, bridge), path) = (mpsc::channel(), at.clone());
-    thread::spawn(move || tell.send(Bridge::from_folder(&path)));
-    let bridge = bridge.recv_timeout(Duration::from_secs(5)).expect("no file can hold the reader");
+    let bridge = Bridge::from_folder(&at);
     remove_dir_all(at).unwrap();
     bridge
 }
@@ -138,8 +136,13 @@ fn find(pattern: &str) -> String {
     String::from_utf8(Command::new("grep").args(how).arg(built).output().unwrap().stdout).unwrap()
 }
 
+/// Makes a test of each line. A test that takes too long has failed as well.
 macro_rules! tests {
-    ($($name:ident: $got:expr => $want:expr;)*) => { $(#[test] fn $name() { assert_eq!($got, $want); })* };
+    ($($name:ident: $got:expr => $want:expr;)*) => { $(#[test] fn $name() {
+        let (tell, end) = mpsc::channel();
+        thread::spawn(move || (assert_eq!($got, $want), tell.send(())));
+        end.recv_timeout(Duration::from_secs(30)).expect("it is right, and it does not hang");
+    })* };
 }
 
 tests! {
@@ -173,11 +176,11 @@ tests! {
     a_folder_or_a_file_of_another_user: ["", "ca.pem", "ca.sha256", "binding.json", "app.key"].map(|name| refused(name, |it| drop(chown(it, Some(1), None)))) => [BadFolder, BadAuthority, BadAuthority, BadBinding, BadKey].map(|why| (metadata("/proc/self").unwrap().uid() == 0).then_some(why));
     a_link_or_a_file_instead_of_the_folder: refused("link", |it| { symlink(".", it).unwrap(); assert_eq!([it.into(), it.join(""), it.join("."), it.with_file_name("ca.pem")].map(|path| Bridge::from_folder(&path).err()), [Some(BadFolder); 4]) }) => None;
     another_folder_in_its_place_in_between: refused("", |it| { let (folder, old) = (files::open_folder(it).unwrap(), it.with_extension("old")); rename(it, &old).unwrap(); create_dir(it).unwrap(); assert_eq!(files::read_key(&folder).unwrap(), KEY); remove_dir(it).unwrap(); rename(old, it).unwrap() }) => None;
-    a_pipe_instead_of_the_key: refused("app.key", |it| { remove_file(it).unwrap(); Command::new("mkfifo").arg("-m600").arg(it).status().unwrap(); }) => Some(BadKey);
+    // Nobody writes into this pipe any more, but it still has the right key in it, because we keep it open.
+    a_pipe_instead_of_the_key: refused("app.key", |it| { remove_file(it).unwrap(); Command::new("mkfifo").arg("-m600").arg(it).status().unwrap(); let mut pipe = File::options().read(true).append(true).open(it).unwrap(); pipe.write_all(KEY.as_bytes()).unwrap(); std::mem::forget(File::open(it).unwrap()) }) => Some(BadKey);
     a_file_of_64_kib_and_one_byte: [65536, 65537].map(|size| refused("ca.pem", |it| { let text = read_to_string(it).unwrap(); write(it, "\n".repeat(size - text.len()) + &text).unwrap() })) => [None, Some(BadAuthority)];
     a_key_of_257_signs_an_empty_one_and_one_with_a_line_end_inside: ["k".repeat(256), "k".repeat(257), "".into(), "in\nside".into()].map(|key| edited("app.key", KEY, &key)) => [None, Some(BadKey), Some(BadKey), Some(BadKey)];
-    an_address_that_is_not_private: ["192.0.2.1", "127.0.0.1", "172.32.0.1", "169.254.0.1"].map(|ip| edited("binding.json", "192.168.0.2", ip)) => [Some(AddressNotPrivate); 4];
-    a_name_instead_of_an_address: edited("binding.json", "192.168.0.2", "bridge.example.com") => Some(BadBinding);
+    an_address_that_is_not_private_and_a_name_instead_of_one: ["192.0.2.1", "127.0.0.1", "172.32.0.1", "169.254.0.1", "bridge.example.com"].map(|ip| edited("binding.json", "192.168.0.2", ip)) => [AddressNotPrivate, AddressNotPrivate, AddressNotPrivate, AddressNotPrivate, BadBinding].map(Some);
     a_port_that_is_not_there_or_cannot_be: ["null", "0", "65536"].map(|port| edited("binding.json", "443", port)) => [Some(BadBinding); 3];
     a_number_that_is_not_one: ["", "ecb5fafffe00000", "ecb5fafffe0000011", "ecb5fafffe00000g"].map(|number| edited("binding.json", NUMBER, number)) => [Some(BadBinding); 4];
     one_field_more_and_one_twice: [r#", "id": 1}"#, r#", "port": 443}"#].map(|end| edited("binding.json", "}", end)) => [Some(BadBinding); 2];
@@ -200,7 +203,7 @@ tests! {
     more_than_a_mebibyte_with_a_length_and_in_chunks: [read(": 2", ": 1048577"), read(GOOD[1], &format!("Transfer-Encoding: chunked\r\n\r\n100000\r\n{}\r\n1\r\n", " ".repeat(0x100000)))] => [const { Err(TooLong) }; 2];
     cut_off_with_a_length_and_in_chunks: [read(": 2", ": 3"), read(GOOD[1], "Transfer-Encoding: chunked\r\n\r\n2\r\n[]\r\n")] => [const { Err(CutOff) }; 2];
     a_chunk_with_a_wrong_size_and_without_one: ["1\r\n12\r\n0", "3\r\n[]\r\n0", "2\r\n[]\r\n"].map(|body| read(GOOD[1], &format!("Transfer-Encoding: chunked\r\n\r\n{body}\r\n\r\n"))) => [const { Err(BadAnswer) }; 3];
-    not_json: read("[]", "[}") => Err(BadAnswer);
+    not_json_and_bytes_between_the_head_and_the_body: [read("[]", "[}"), read("\r\n\r\n", "\r\n\n[]\r\n\r\n")] => [const { Err(BadAnswer) }; 2];
     bytes_after_the_end: ask(|maker| chain(&[&sign(NUMBER, BRIDGE, Some(maker), |_| {})]), &[GOOD[0], GOOD[1], " "], 50) => Err(BadAnswer);
     a_bridge_that_does_not_hang_up: ask(|maker| chain(&[&sign(NUMBER, BRIDGE, Some(maker), |_| {})]), &[GOOD[0], GOOD[1], "", "", ""], 1500) => Ok(b"[]".into());
     one_byte_each_second: ask(|maker| chain(&[&sign(NUMBER, BRIDGE, Some(maker), |_| {})]), &HEAD.split("").collect::<Vec<_>>(), 1000) => Err(TooLate);

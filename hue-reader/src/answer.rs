@@ -25,7 +25,6 @@ fn read_line(stream: &mut impl BufRead) -> Result<Vec<u8>, Refusal> {
     line.ends_with(b"\n").ok_or(Refusal::CutOff).map(|()| line)
 }
 
-/// Adds so many bytes to the body.
 fn read_piece(stream: &mut impl BufRead, size: u64, body: &mut Vec<u8>) -> Result<(), Refusal> {
     let start = body.len();
     (size <= (1024 * 1024 - start) as u64).ok_or(Refusal::TooLong)?;

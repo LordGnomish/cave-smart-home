@@ -124,7 +124,6 @@ impl fmt::Debug for Bridge {
     }
 }
 
-/// Our word for what went wrong on the connection.
 impl From<io::Error> for Refusal {
     fn from(error: io::Error) -> Refusal {
         match error.kind() {
