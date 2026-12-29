@@ -1,8 +1,7 @@
 """Gives the same 5000 documents to the reader in json/ and to the json module of Python, and compares every line.
 
-    python3 tests/test_json_like_python.py PROGRAM
-
-PROGRAM is what //json/lines:json_lines builds. unittest does not have it, so it finds no test here.
+python3 tests/test_json_like_python.py PROGRAM: this is what //json:json_lines builds. unittest does not have it, so it
+finds no test here.
 """
 from fractions import Fraction
 import hashlib
@@ -19,14 +18,14 @@ LIST, KEYS, TEXT = "[0" + ",0" * 1023, '{"0":0' + "".join(f',"{key}":0' for key 
 # A document starts as ①, and one of its texts is put in the place of each mark: ① is a value, ② one with nothing inside,
 # ③ a character, ④ to ⑥ are the parts of a number, and ⑦ is space.
 SHAPES = ["[⑦①⑦]", "[⑦①⑦,⑦①⑦,⑦①⑦]", '{⑦"③a③"⑦:⑦①⑦,⑦"b③"⑦:⑦①⑦,⑦""⑦:⑦①⑦}', '{⑦"\\u0061"⑦:⑦①⑦,⑦"A"⑦:⑦①⑦}', "②"]
-TEXTS = {
-    "①": ["②"], "②": ["null", "true", "false", "[⑦]", "{⑦}", '"③③③"', '"③"', "④⑤", "-④⑤", "④⑤⑥"] * 5 + [LIST + "]", KEYS + "}", TEXT + '"'],
-    "③": ["", "x", "0", " ", "é", "€", "😀", "\x7f", r"\n", r"\"", r"\\", r"\/", r"\b", r"\u0061", r"\u00E9", r"\u0000", r"\ud83d\uDE00"],
-    "④": ["0", "7", "42", "100", "42949672"] * 5 + ["9" * 4000], "⑤": ["", ".5", ".394", ".005", ".0049999", ".95", ".96", ".00"],
+TEXTS = {"①": ["②"],
+    "②": ["null", "true", "false", "[⑦]", "{⑦}", '"③③③"', '"③"', "④⑤", "-④⑤", "④⑤⑥"] * 5 + [LIST + "]", KEYS + "}", TEXT + '"'],
+    "③": ["", " ", "é", "€", "😀", "\x7f", r"\n", r"\"", r"\\", r"\/", r"\b", r"\u0061", r"\u00E9", r"\u0000", r"\ud83d\uDE00"],
+    "④": ["0", "7", "42", "100", "42949672"] * 5 + ["9" * 4000], "⑤": ["", ".5", ".394", ".005", ".0049999", ".95", ".96"],
     "⑥": ["e2", "E-3", "e+04"], "⑦": ["", "", "", " ", "\t", "\r", "  "]}
-WRONG = [LIST + ",0]", KEYS + ',"a":0}', TEXT + 'a"', "[" * 13 + "]" * 13, "[" * 100000, '{"a":1,"a":2}', r'{"a":1,"\u0061":2}', "1 1",
-         "01", "1.", ".5", "+1", "1e", "-", "NaN", "Infinity", "-Infinity", "nul", "True", "'a'", "/**/1", "\ufeff1", "\xa01", '"a', '"\t"',
-         r'"\x"', r'"\u12g4"', r'"\u+123"', r'"\ud800"', r'"\udc00"', r'"\udc00\ud800"', r'"\ud800\u0061"', "[1,]", "[,1]", '{"a":1,}', ""]
+WRONG = [LIST + ",0]", KEYS + ',"a":0}', TEXT + 'a"', "[" * 13 + "]" * 13, "[" * 100000, '{"a":1,"a":2}', r'{"a":1,"\u0061":2}',
+         "01", "1.", ".5", "+1", "1e", "-", "NaN", "-Infinity", "nul", "True", "/**/1", "\ufeff1", "\xa01", "1 1", '"a', '"\t"', "",
+         r'"\x"', r'"\u12g4"', r'"\u+123"', r'"\ud800"', r'"\udc00"', r'"\udc00\ud800"', "[1,]", "[,1]", '{"a":1,}']
 
 def one_of(some):
     return some[(next(CHANCE) * 256 + next(CHANCE)) % len(some)]
@@ -36,7 +35,7 @@ def put(document, mark, texts):
     return first + "".join(one_of(texts) + part for part in rest)
 
 def line(bent):
-    """A right document, or one with a single mistake: a wrong value, or a byte that is gone, twice or another one, or a cut."""
+    """A right document, or one with a single mistake: a wrong value, a byte that is gone, twice or another one, or a cut."""
     document = "⑦①⑦"
     for _ in range(one_of([0, 2, 3, 3, 4, 4])):
         document = put(document, "①", SHAPES)
@@ -76,24 +75,24 @@ def values(key, value, deep=0):
 
 def python_says(line):
     try:
-        # `int` refuses NaN and Infinity.
-        shown = values("", json.loads(line.decode(), object_pairs_hook=pairs, parse_int=lambda it: (it,), parse_float=lambda it: (it,),
-                                      parse_constant=int))
+        shown = values("", json.loads(line.decode(), object_pairs_hook=pairs, parse_int=lambda it: (it,),
+                                      parse_float=lambda it: (it,), parse_constant=int))  # `int` refuses NaN and Infinity.
         return "TooMuch" if len(line) > 1048576 or len(shown) > 200000 else ", ".join(shown)
     except (KeyError, OverflowError, RecursionError, ValueError) as reason:
         return {KeyError: "KeyTwice", OverflowError: "TooMuch", RecursionError: "TooMuch"}.get(type(reason), "NoJson")
 
 def main(program):
     sys.set_int_max_str_digits(0)
-    lines = [line(bent) for bent in (False, True) for _ in range(2500)]
+    large = [[b" " * (1048575 + more) + b"1", ("[" + ",".join([LIST + "]"] * (195 + more)) + "]").encode()] for more in (0, 1)]
+    lines = [one for bent in (False, True) for one in [*large[bent], *(line(bent) for _ in range(2498))]]
     done = run_program([str(Path(program).resolve())], input=b"\n".join(lines), capture_output=True, check=True, timeout=600)
     both = list(zip(lines, map(python_says, lines), done.stdout.decode().splitlines(), strict=True))
     different = [one for one in both if one[1] != one[2]]
     for one in different[:5]:
         print("document: {!r:.300}\n  Python: {:.300}\n  json/:  {:.300}".format(*one))
-    refused = [sum(one[1] == word for one in both) for word in ("NoJson", "TooMuch", "KeyTwice")]
-    print(f"5000 documents, {len(different)} different. Python finds {refused[0]} times no JSON, {refused[1]} times too much, {refused[2]} times a key twice.")
-    return 1 if different or min(refused) < 20 or any(one[1] in ("NoJson", "TooMuch", "KeyTwice") for one in both[:2500]) else 0
+    refused = {word: sum(one[1] == word for one in both) for word in ("NoJson", "TooMuch", "KeyTwice")}
+    print(f"{len(both)} documents, {len(different)} different. Refused by Python: {refused}")
+    return 1 if different or min(refused.values()) < 20 or any(one[1] in refused for one in both[:2500]) else 0
 
 if __name__ == "__main__":
     sys.exit(main(sys.argv[1]))

@@ -189,7 +189,9 @@ fn take_four_digits(rest: &str) -> Result<(u16, &str), Reason> {
 
 /// Takes a number, which stays the text that it is.
 #[total]
-fn take_number(all: &str) -> Result<(&str, &str), Reason> {
+fn take_number(all: &str) -> Result<(&str, &str), Reason>
+    ensures nothing_is_changed { (it : _) → result ≡ Ok it → all.now ≡ it.0.now ++ it.1.now }
+{
     let whole = all.strip_prefix('-').unwrap_or(all);
     let mut rest = if let Some(rest) = whole.strip_prefix('0') { rest } else { after_digits(whole)? };
     if let Some(part) = rest.strip_prefix('.') { rest = after_digits(part)?; }

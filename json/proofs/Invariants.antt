@@ -21,8 +21,7 @@ take_inside = record { loop-object = λ now. length now.args.taken.old ≤ now.l
 abbrev pub take_text {𝓁} : take_text-given {𝓁, _}
 take_text = record { loop-rest = λ now. length now.text ≤ now.most }
 
--- `digits` and `parts` are what `fraction` has so far. From the third digit behind the point on, `thousandths` is the
--- exact number without its end.
+-- `digits` and `parts` are what `fraction` has so far. In the last case `thousandths` is the number without its end.
 abbrev pub hundredths {𝓁} : hundredths-given {𝓁, _}
 hundredths = record {
   loop-byte = λ now. (digits : ℕ) × (parts : ℕ)

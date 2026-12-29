@@ -8,6 +8,6 @@
 - `hundredths` is never further away from the number than one half of a hundredth. A number below zero has none.
 - `key` finds only what has this key, and only in an object. `place` finds only something in a list. What is no text gives no text, and the same goes for a number and a truth.
 
-**Only tested:** that all of JSON is taken and nothing else, that a key twice is refused, the limits for `deep`, a list and the keys, and that a look-up finds what is there. `json_test` has the examples. `tests/test_json_like_python.py` compares 5000 documents with Python.
+**Only tested:** that all of JSON is taken and nothing else, that texts and numbers come out as they were meant, that a key twice is refused, the limits for `deep`, a list and the keys, and that a look-up finds what is there. `json_test` has the examples. `tests/test_json_like_python.py` compares 5000 documents with Python.
 
 **Limits for a bridge (`BRIDGE`):** 1048576 bytes, 12 lists and objects inside of each other, 200000 values, 1024 in a list, 64 keys in an object, 4096 bytes in a text or a key. A number has no limit of its own.
