@@ -1,0 +1,16 @@
+[package]
+name = "house"
+edition = "2024"
+license = "Apache-2.0"
+
+[dependencies]
+decisions = { path = "../decisions" }
+
+[dev-dependencies]
+serde_json = "1.0.157"
+
+[profile.dev]
+overflow-checks = true
+
+[profile.release]
+overflow-checks = true
