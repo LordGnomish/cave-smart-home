@@ -33,10 +33,9 @@ LEAST = {
     # Each question by hand that has to be refused, once. What counts is that it was asked and judged: a no that gets
     # lost on the way has a sentence of its own.
     "noes": 24,
-    # Only two things are news in this time: the house hears its things 0.2 seconds after the start, and air-2 after 45
-    # seconds. Ben does not see air-2. Nobody switches a lamp in the first two minutes.
-    "words changed for ada": 2,
-    "words changed for ben": 1,
+    # Air-2 is heard after 45 seconds, and only ada sees it. All other news comes 0.2 seconds after the start. A line that
+    # opens a moment later misses it on a slow machine, and that is right, so nothing here counts on it.
+    "words changed for ada": 1,
 }
 
 

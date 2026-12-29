@@ -1,9 +1,11 @@
+import hashlib
 import json
+from pathlib import Path
 import unittest
 from unittest import mock
 
 import watch
-from watch import HERE, KIND, ROOMS, SEES, Watch
+from watch import HERE, KIND, ROOMS, SEES, Watch, home_2
 
 ASK = "a" * 22
 A_NO = b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n"
@@ -86,6 +88,13 @@ def fifty_seconds():
     return story
 
 
+class TheContract(unittest.TestCase):
+    def test_the_page_is_the_one_that_the_panel_and_the_app_keep(self):
+        """They have it byte for byte. Whoever wants something else writes version 3."""
+        page = Path(home_2.__file__).with_name("home-2.md").read_bytes()
+        self.assertEqual("5492a820787167a70363b1b339ee1ad38b237f800317feda3d8e0fb1e0642b91", hashlib.sha256(page).hexdigest())
+
+
 class WatchTests(unittest.TestCase):
     def assert_wrong(self, sentences, story):
         """These sentences and no others, in any order. Each one is given by a part of it."""
@@ -101,20 +110,20 @@ class WatchTests(unittest.TestCase):
         self.assertEqual("answers=107 words=11 noes=24", story.watch.seen())
 
     def test_less_than_a_right_run_is_red(self):
-        more = {"answers": 108, "noes": 25, "words changed for ada": 3, "words changed for ben": 2}
+        more = {"answers": 108, "noes": 25, "words changed for ada": 3}
         for what, least in more.items():
             with self.subTest(what=what), mock.patch.dict(watch.LEAST, {what: least}):
                 story = fifty_seconds()
                 story.watch.ends(50)
                 self.assert_wrong([f"only {least - 1} {what}, and a right run has at least {least}"], story)
-        self.assertEqual([90, 24, 2, 1], list(watch.LEAST.values()))
+        self.assertEqual([90, 24, 1], list(watch.LEAST.values()))
 
     def test_whoever_hears_nothing_says_so(self):
         story = Story()
         story.watch.ends(50)
         self.assert_wrong([*(f"{person}: no word came" for person in SEES), "only 0 answers", "only 0 noes",
                            *(f"{person}: no right answer about the whole home" for person in SEES),
-                           *(f"only 0 words changed for {person}" for person in SEES),
+                           "only 0 words changed for ada",
                            "never heard: " + ", ".join(sorted(KIND))], story)
 
     def test_ben_must_not_see_what_is_not_his(self):
