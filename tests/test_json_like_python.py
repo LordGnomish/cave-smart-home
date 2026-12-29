@@ -7,6 +7,7 @@ from fractions import Fraction
 import hashlib
 import json
 from pathlib import Path
+import re
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -23,7 +24,7 @@ TEXTS = {"①": ["②"],
     "③": ["", " ", "é", "€", "😀", "\x7f", r"\n", r"\"", r"\\", r"\/", r"\b", r"\u0061", r"\u00E9", r"\u0000", r"\ud83d\uDE00"],
     "④": ["0", "7", "42", "100", "42949672"] * 5 + ["9" * 4000], "⑤": ["", ".5", ".394", ".005", ".0049999", ".95", ".96"],
     "⑥": ["e2", "E-3", "e+04"], "⑦": ["", "", "", " ", "\t", "\r", "  "]}
-WRONG = [LIST + ",0]", KEYS + ',"a":0}', TEXT + 'a"', "[" * 13 + "]" * 13, "[" * 100000, '{"a":1,"a":2}', r'{"a":1,"\u0061":2}',
+WRONG = [LIST + ",0]", KEYS + ',"a":0}', TEXT + 'a"', "[" * 13 + "]" * 13, "[" * 100000, "[" * 500, '{"a":1,"a":2}', r'{"a":1,"\u0061":2}',
          "01", "1.", ".5", "+1", "1e", "-", "NaN", "-Infinity", "nul", "True", "/**/1", "\ufeff1", "\xa01", "1 1", '"a', '"\t"', "",
          r'"\x"', r'"\u12g4"', r'"\u+123"', r'"\ud800"', r'"\udc00"', r'"\udc00\ud800"', "[1,]", "[,1]", '{"a":1,}']
 
@@ -73,11 +74,22 @@ def values(key, value, deep=0):
     inside = [line for name, one in named for line in values(name, one, deep + 1)]
     return [f"{list(key.encode())}: {kind} {len(inside)}", *inside]
 
+def goes_too_deep(text):
+    """json/ reads from left to right and says the first thing that it finds, and Python says where it has given up. So this
+    looks at the brackets in front of that place. How deep Python itself can go is different in each version of it."""
+    deep, deepest = 0, 0
+    for mark in re.findall(r'"(?:[^"\\]|\\.)*"|[\[{\]}]', text):
+        deep += (mark in "[{") - (mark in "]}")
+        deepest = max(deepest, deep)
+    return deepest > 12
+
 def python_says(line):
     try:
         shown = values("", json.loads(line.decode(), object_pairs_hook=pairs, parse_int=lambda it: (it,),
                                       parse_float=lambda it: (it,), parse_constant=int))  # `int` refuses NaN and Infinity.
         return "TooMuch" if len(line) > 1048576 or len(shown) > 200000 else ", ".join(shown)
+    except json.JSONDecodeError as reason:
+        return "TooMuch" if goes_too_deep(reason.doc[:reason.pos]) else "NoJson"
     except (KeyError, OverflowError, RecursionError, ValueError) as reason:
         return {KeyError: "KeyTwice", OverflowError: "TooMuch", RecursionError: "TooMuch"}.get(type(reason), "NoJson")
 
