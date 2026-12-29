@@ -51,6 +51,16 @@ impl Address {
         (is_host(host) && port.is_none_or(is_port)).then(|| Self(text.to_owned()))
     }
 
+    /// The whole address, as a browser writes it into the header `Origin`.
+    pub fn text(&self) -> &str {
+        &self.0
+    }
+
+    /// Its host without the port. A passkey belongs to this name.
+    pub fn name(&self) -> &str {
+        self.host().split_once(':').map_or(self.host(), |(name, _)| name)
+    }
+
     /// What a browser writes into the header `Host`.
     fn host(&self) -> &str {
         &self.0[SCHEME.len()..]
@@ -204,6 +214,16 @@ mod tests {
     fn with_headers(headers: &[(&str, &[u8])]) -> Question {
         let head = Head { method: "GET", target: "/api/home/v2/changes", headers };
         read(&head, &Address::new(ADDRESS).expect("the address is right"))
+    }
+
+    #[test]
+    fn an_address_gives_its_text_and_its_name_without_the_port() {
+        for (text, name) in
+            [("https://home.example.com", "home.example.com"), ("https://home.example.com:8443", "home.example.com")]
+        {
+            let address = Address::new(text).unwrap();
+            assert_eq!((address.text(), address.name()), (text, name));
+        }
     }
 
     #[test]
