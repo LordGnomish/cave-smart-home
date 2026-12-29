@@ -299,32 +299,20 @@ mod tests {
         assert_eq!(answer["ask"], unusual);
     }
 
+    /// `Heard` takes no report from after its own now. This is for an answer that is made with an earlier moment.
     #[test]
-    fn a_report_from_after_now_is_unfit_until_now_reaches_it() {
+    fn an_answer_for_an_earlier_moment_does_not_look_well() {
         let home = one_room_home();
         let mut heard = Heard::new();
-        let taken = heard.hears(
-            &home,
-            Report {
-                thing: "lamp-1".to_owned(),
-                at: 1_001,
-                holds: 60,
-                values: ReportValues::Lamp { on: Some(true), brightness: Some(4250) },
-            },
-        );
-        assert_eq!(taken, Taken::New);
-        let ask = "0123456789012345678901";
-
-        let future: Value =
-            serde_json::from_slice(&values(&home, &heard, 1_000, None, ask, &|_| true)).expect("right JSON");
-        assert_eq!(future["things"][0]["age"], 0);
-        assert_eq!(future["things"][0]["why"], "unfit");
-        assert_eq!(future["things"][0]["values"]["brightness"], json!(42.5));
-
-        let reached: Value =
-            serde_json::from_slice(&values(&home, &heard, 1_001, None, ask, &|_| true)).expect("right JSON");
-        assert_eq!(reached["things"][0]["age"], 0);
-        assert_eq!(reached["things"][0]["why"], Value::Null);
-        assert_eq!(reached["things"][0]["values"], future["things"][0]["values"]);
+        let values_of_it = ReportValues::Lamp { on: Some(true), brightness: Some(4250) };
+        let report = Report { thing: "lamp-1".to_owned(), at: 1_001, holds: 60, values: values_of_it };
+        assert_eq!(heard.hears(&home, report, 1_001), Taken::New);
+        for (now, why) in [(1_000, json!("unfit")), (1_001, Value::Null)] {
+            let bytes = values(&home, &heard, now, None, "0123456789012345678901", &|_| true);
+            let answer: Value = serde_json::from_slice(&bytes).expect("right JSON");
+            let thing = &answer["things"][0];
+            assert_eq!((&thing["age"], &thing["why"]), (&json!(0), &why), "at {now}");
+            assert_eq!(thing["values"]["brightness"], json!(42.5));
+        }
     }
 }
