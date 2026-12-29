@@ -1,10 +1,10 @@
 load("@rattle//bazel:rules.bzl", "rattle_binary", "rattle_library", "rattle_test")
 
+# It needs nothing of the standard library, so it has no way to a clock, a network, a file or the heap.
 rattle_library(
     name = "hue_lamp",
     root = "src/hue_lamp.rt",
     srcs = ["src/hue_lamp.rt"],
-    deps = ["@rattle//library/std"],
 )
 
 rattle_test(
@@ -13,7 +13,6 @@ rattle_test(
     crate = ":hue_lamp",
 )
 
-# It says what the two functions answer to the values on its command line. It sends nothing to a lamp.
 rattle_binary(
     name = "hue_lamp_main",
     root = "src/hue_lamp_main.rt",

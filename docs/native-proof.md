@@ -1,0 +1,36 @@
+# What a green native proof means
+
+The workflow `native-proof.yml` runs for every pull request and for every commit on `main`. It proves all code in Rattle, runs its tests, and compares what it finds with `tests/native.tests`.
+
+## What green means
+
+- The prover has accepted every contract, for every possible input and not only for examples. The contracts are the lines with `ensures` in the sources. Those of `src/hue_lamp.rt` say:
+  - A lamp is never said to be on or off if the connection, the bridge, the time, the identity or the value itself is missing.
+  - Its brightness is never shown if the lamp says neither on nor off, cannot be dimmed, gives no brightness, or gives more than 10000.
+  - If nothing is missing, what the lamp says is not held back.
+- A function with `#[total]` never stops the program, and it always comes to an end.
+- Each test in the list ran, by its name. None was lost, and none came in without standing in the list.
+- The prover has refused each planted mistake in the list. So no contract with such a mistake is empty.
+
+## What green does not mean
+
+- **It does not mean that this is for production.** The authors of Rattle say so themselves: it is a research preview, nobody has audited its security, and it should not be deployed. Nothing in a house may depend on it.
+- It does not mean that a real lamp was asked. The functions get yes or no to the question whether the connection, the bridge, the time and the identity are right. Nobody has proved who gives these answers.
+- It does not mean that the contracts are the right ones. People have to read each change of a contract, also in `specs/`.
+- It says nothing about `src/hue_observation.rt` and `src/reconciler.rt`. No BUILD file names them, so nobody proves them.
+- It trusts the compiler, the proof checker, Bazel and the machine at GitHub.
+
+## If you change something
+
+- **A test, a contract or a file:** change `tests/native.tests` too. If you forget it, the script says which line is wrong. Give a new contract a planted mistake. If a macro makes the tests, write each name alone in a line, with a colon behind it.
+- **A new folder with a BUILD file:** the script finds it. Only the list gets longer.
+- **Rattle, the compiler, Bazel or `MODULE.bazel`:** change the workflow and the checksums at the top of `scripts/native_tests.py`. `bazel mod deps --lockfile_mode=update` writes the new `MODULE.bazel.lock`.
+
+## On your own machine
+
+You need Linux on x86-64, 16 GB of memory, and Rattle next to this repository in `../rattle`, at the commit in the workflow. RELEASE and BAZEL are the two files that the workflow fetches. FOLDER is where Bazel keeps what is proved. The first run also proves the library of Rattle and takes an hour or two. The next ones take minutes.
+
+```sh
+python3 scripts/native_tests.py unpack RELEASE
+python3 scripts/native_tests.py prove BAZEL FOLDER
+```

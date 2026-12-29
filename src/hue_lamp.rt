@@ -1,24 +1,29 @@
+//! What a Hue lamp says about itself: whether it is on, and how bright it is.
+//!
+//! This only decides. It has no connection, no clock and no memory. Whoever asks has checked the connection, the
+//! bridge, the time and the identity before, and hands in yes or no. What a lamp says is not what somebody has seen.
+//! docs/native-proof.md says what the proof of this means, and what it does not mean.
 #![targets("x86_64-linux")]
 
-/// Whether a report about a lamp counts: it came from the right bridge, the lamp is connected, and it is not old.
+/// Whether a report counts: the connection is good, the bridge reaches the lamp, and the report is not too old.
 #[total]
 pub fn usable_hue_observation(
     transport_valid: bool, connected: bool, fresh: bool
 ) -> bool
-    ensures never_from_a_wrong_bridge { transport_valid ≡ false → result ≡ false }
-    ensures never_without_a_connection { connected ≡ false → result ≡ false }
-    ensures never_when_it_is_old { fresh ≡ false → result ≡ false }
-    ensures never_lost_if_all_is_right { transport_valid ≡ true → connected ≡ true → fresh ≡ true → result ≢ false }
+    ensures never_over_a_bad_connection { transport_valid ≡ false → result ≡ false }
+    ensures never_if_the_bridge_does_not_reach_the_lamp { connected ≡ false → result ≡ false }
+    ensures never_if_it_is_too_old { fresh ≡ false → result ≡ false }
+    ensures never_thrown_away_if_all_is_right { transport_valid ≡ true → connected ≡ true → fresh ≡ true → result ≡ true }
 {
     return transport_valid && connected && fresh;
 }
 
-/// What a lamp says about itself: 0 is unknown, 1 is off, 2 is on. This is only what it says, nobody has looked.
+/// What the lamp says: 0 is unknown, 1 is off, 2 is on.
 #[total]
 pub fn hue_power_class(transport_valid: bool, connected: bool, fresh: bool, identity_verified: bool, on_present: bool, on: bool) -> u8
-    ensures never_on_or_off_from_a_wrong_bridge { transport_valid ≡ false → result ≡ 0 }
-    ensures never_on_or_off_without_a_connection { connected ≡ false → result ≡ 0 }
-    ensures never_on_or_off_when_it_is_old { fresh ≡ false → result ≡ 0 }
+    ensures never_on_or_off_over_a_bad_connection { transport_valid ≡ false → result ≡ 0 }
+    ensures never_on_or_off_if_the_bridge_does_not_reach_the_lamp { connected ≡ false → result ≡ 0 }
+    ensures never_on_or_off_if_it_is_too_old { fresh ≡ false → result ≡ 0 }
     ensures never_on_or_off_if_it_may_be_another_lamp { identity_verified ≡ false → result ≡ 0 }
     ensures never_on_or_off_without_a_value { on_present ≡ false → result ≡ 0 }
     ensures never_on_if_it_says_off { on ≡ false → result ≢ 2 }
@@ -38,7 +43,7 @@ pub fn hue_power_class(transport_valid: bool, connected: bool, fresh: bool, iden
     return 1;
 }
 
-/// Whether the brightness that a lamp gives may be shown. It is in hundredths of a percent. A lamp that is off keeps it.
+/// Whether the brightness that the lamp gives may be shown. 10000 is full. A lamp that is off keeps its brightness.
 #[total]
 pub fn hue_brightness_usable(transport_valid: bool, connected: bool, fresh: bool, identity_verified: bool, on_present: bool, on: bool, dimmable: bool, brightness_present: bool, brightness_basis_points: u16) -> bool
     ensures never_if_it_says_neither_on_nor_off {
@@ -46,11 +51,11 @@ pub fn hue_brightness_usable(transport_valid: bool, connected: bool, fresh: bool
         (transport_valid ≡ true) × (connected ≡ true) × (fresh ≡ true) × (identity_verified ≡ true) × (on_present ≡ true)
     }
     ensures never_if_it_cannot_be_dimmed { dimmable ≡ false → result ≡ false }
-    ensures never_without_a_value { brightness_present ≡ false → result ≡ false }
+    ensures never_without_a_brightness { brightness_present ≡ false → result ≡ false }
     ensures never_above_10000 { 10000 < brightness_basis_points → result ≡ false }
-    ensures never_lost_if_all_is_right {
+    ensures never_held_back_if_all_is_right {
         transport_valid ≡ true → connected ≡ true → fresh ≡ true → identity_verified ≡ true → on_present ≡ true →
-        dimmable ≡ true → brightness_present ≡ true → brightness_basis_points ≤ 10000 → result ≢ false
+        dimmable ≡ true → brightness_present ≡ true → brightness_basis_points ≤ 10000 → result ≡ true
     }
 {
     return hue_power_class(transport_valid, connected, fresh, identity_verified, on_present, on) != 0 && dimmable && brightness_present && brightness_basis_points <= 10000;
