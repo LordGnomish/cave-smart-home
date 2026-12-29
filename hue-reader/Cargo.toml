@@ -1,0 +1,18 @@
+[package]
+name = "hue-reader"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[dependencies] # None of them runs C code in its build.
+graviola = "0.4.6"
+httparse = "1.10.1"
+libc = "0.2.192"
+rustls = { version = "0.23.49", default-features = false, features = ["std", "tls12"] }
+rustls-graviola = "0.4.6"
+serde_json = "1.0.157"
+x509-cert = { version = "0.3.2", default-features = false }
+
+[dev-dependencies]
+rcgen = "0.14.12"
