@@ -69,9 +69,9 @@ fn picture(folder: &Path) -> Vec<String> {
         let path = entry.unwrap().path();
         let about = fs::symlink_metadata(&path).unwrap();
         let body = if about.is_file() { fs::read(&path).unwrap() } else { Vec::new() };
-        let (rights, owner, link) = (about.mode(), about.uid(), fs::read_link(&path).ok());
+        let (rights, owner, link) = (about.mode(), (about.uid(), about.gid()), fs::read_link(&path).ok());
         let file = (about.ino(), about.nlink(), about.mtime(), about.mtime_nsec());
-        all.push(format!("{path:?} {rights:o} {owner} {link:?} {file:?} {body:?}"));
+        all.push(format!("{path:?} {rights:o} {owner:?} {link:?} {file:?} {body:?}"));
         if about.is_dir() {
             all.extend(picture(&path));
         }
