@@ -6,7 +6,7 @@ The workflow `native-proof.yml` runs for every pull request and for every commit
 
 - The prover has accepted every contract, for every possible input and not only for examples. The contracts are the lines with `ensures` in the sources. Those of `src/hue_lamp.rt` say:
   - A lamp is never said to be on or off if the connection, the bridge, the time, the identity or the value itself is missing.
-  - Its brightness is never shown if the lamp says neither on nor off, cannot be dimmed, gives no brightness, or gives more than 10000.
+  - Its brightness is never usable if the lamp says neither on nor off, cannot be dimmed, gives no brightness, or gives more than 10000.
   - If nothing is missing, what the lamp says is not held back.
 - A function with `#[total]` never stops the program, and it always comes to an end.
 - Each test in the list ran, by its name. None was lost, and none came in without standing in the list.

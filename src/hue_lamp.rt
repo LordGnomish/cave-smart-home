@@ -43,7 +43,7 @@ pub fn hue_power_class(transport_valid: bool, connected: bool, fresh: bool, iden
     return 1;
 }
 
-/// Whether the brightness that the lamp gives may be shown. 10000 is full. A lamp that is off keeps its brightness.
+/// Whether the brightness that the lamp gives can be used. 10000 is full. A lamp that is off keeps its brightness.
 #[total]
 pub fn hue_brightness_usable(transport_valid: bool, connected: bool, fresh: bool, identity_verified: bool, on_present: bool, on: bool, dimmable: bool, brightness_present: bool, brightness_basis_points: u16) -> bool
     ensures never_if_it_says_neither_on_nor_off {
