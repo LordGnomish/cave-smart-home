@@ -293,6 +293,8 @@ class PlainRust(unittest.TestCase):
 
     def build(self, repo, entries, files):
         self.write(repo, "decisions/made.list", made_list(*entries))
+        proof = "".join(f"{frm} has 1 ensures, 0 requires, 1 #[total]\n" for frm, _ in entries if frm.endswith(".rt"))
+        self.write(repo, "tests/native.tests", proof)
         for rel, text in files.items():
             self.write(repo, rel, text)
 
@@ -411,6 +413,21 @@ class PlainRust(unittest.TestCase):
                     self.assertTrue(p.stdout.startswith("decisions/made.list: "), p.stdout)
                     self.assertEqual(self.made(repo, "decisions/src/lib.rs"), "// by hand\n")
 
+    def test_a_file_that_the_prover_does_not_read_is_refused(self):
+        rt = "#[total]\nfn f() -> bool\n{\n    true\n}\n"
+        for proof in ("", "src/a.rt is not proved\n", "src/a.rt has 0 ensures, 0 requires, 1 #[total]\n",
+                      "src/a.rt has 1 ensures, 1 requires, 1 #[total]\n", "other/src/a.rt has 1 ensures, 0 requires, 1 #[total]\n",
+                      "src/aXrt has 1 ensures, 0 requires, 1 #[total]\n", None):
+            with self.subTest(proof=proof):
+                repo = self.new_repo()
+                self.build(repo, [("src/a.rt", "decisions/src/a.rs")], {"src/a.rt": rt} | ({} if proof is None else {"tests/native.tests": proof}))
+                if proof is None:
+                    (repo / "tests/native.tests").unlink()
+                p = self.script(repo, "make")
+                self.assertEqual((p.returncode, len(p.stdout.splitlines())), (1, 1), p.stdout)
+                self.assertTrue(p.stdout.startswith("decisions/made.list: tests/native.tests "), p.stdout)
+                self.assertEqual(self.files_under(repo, "decisions/src"), [])
+
     def test_when_one_file_cannot_be_written_all_stay_as_they_were(self):
         rt = "#[total]\nfn f() -> bool\n{\n    true\n}\n"
         entries = [("src/a.rt", "decisions/src/a.rs"), ("src/b.rt", "decisions/src/b.rs"), ("src/c.rt", "decisions/src/c/c.rs")]
@@ -490,6 +507,7 @@ class PlainRust(unittest.TestCase):
                  "answer/src/lib.rt": "#[cfg(test)]\nmod tests;\n",
                  "answer/src/tests.rs": "#[test]\nfn three() { }\n",
                  "tests/native.tests": "src/a.rt has 1 ensures, 0 requires, 1 #[total]\n"
+                                       "answer/src/lib.rt has 1 ensures, 0 requires, 1 #[total]\n"
                                        "src/a.rt tests one\n"
                                        "src/a.rt tests two\n"
                                        "answer/src/tests.rs tests three\n"

@@ -14,6 +14,7 @@ import os
 import pathlib
 import re
 import sys
+import tempfile
 from dataclasses import dataclass
 
 
@@ -374,6 +375,15 @@ def load_list(root):
     if len({entry.from_name for entry in entries}) != len(entries) or len({entry.to_name for entry in entries}) != len(entries):
         raise ListError("the same from or the same to is named twice")
 
+    # tests/native.tests is the list of the proof. scripts/native_tests.py holds it against what the prover has really read.
+    try:
+        proof = (root / "tests" / "native.tests").read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        raise ListError("tests/native.tests cannot be read") from None
+    for entry in entries:
+        if entry.from_name.endswith(".rt") and not re.search(rf"(?m)^{re.escape(entry.from_name)} has [1-9]\d* ensures, 0 requires,", proof):
+            raise ListError("tests/native.tests does not say that from is proved")
+
     # A proved file may go to any place below decisions/src/, but not over what is written by hand.
     # A .rs file is never proved, so only the tests that stand beside a proved lib.rt may be in the list.
     proved = {entry.from_name: entry.to_name for entry in entries if entry.from_name.endswith(".rt")}
@@ -410,29 +420,28 @@ def render_all(entries):
 
 
 def make_command(entries):
-    """Writes all files or none: first each one beside its place, and only then all of them into their places."""
+    """Writes each file beside its place first, so a file that cannot be written changes nothing. Then it moves them one by
+    one. When that is cut off in the middle, `check` is red, and another `make` repairs it."""
     made = render_all(entries)
     if made is None:
         return 1
-    before, waiting = {}, []
+    waiting = []
     try:
         for entry, content in made:
             entry.target.parent.mkdir(parents=True, exist_ok=True)
-            before[entry.target] = entry.target.read_bytes() if entry.target.exists() else None
-            waiting.append(entry.target.with_name(f".{entry.target.name}.new"))
-            with waiting[-1].open("xb") as stream:
+            handle, name = tempfile.mkstemp(dir=entry.target.parent, prefix=".made-")
+            waiting.append((entry, name))
+            with open(handle, "wb") as stream:
                 stream.write(content)
-        for (entry, _), new in zip(made, waiting, strict=True):
-            os.replace(new, entry.target)
+            os.chmod(name, 0o644)
+        while waiting:
+            entry, name = waiting[0]
+            os.replace(name, entry.target)
+            waiting.pop(0)
     except OSError:
-        for new in waiting:
-            new.unlink(missing_ok=True)
-        for place, content in before.items():
-            if content is None:
-                place.unlink(missing_ok=True)
-            elif place.read_bytes() != content:
-                place.write_bytes(content)
-        print(f"{entry.to_name}: cannot be written, so all files are as they were")
+        for _, name in waiting:
+            pathlib.Path(name).unlink(missing_ok=True)
+        print(f"{entry.to_name}: cannot be written")
         return 1
     for entry, _ in made:
         print(f"{entry.to_name} from {entry.from_name}")
