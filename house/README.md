@@ -9,6 +9,10 @@ The parts of the house, each in a file of its own. Most of them have no network,
 - `book`: the people, what each of them may see, the sessions, and the latest moment that the house has believed. The time of the house never goes back.
 - `line`: which word goes out on an open line, and when. Before each word the proved decision is asked again. `Places` counts the open lines.
 
+All of them come together in one place, which touches nothing of the machine either:
+
+- `inside`: all that the house knows, and one step for each question. It looks at the clock, the session and the right, writes down what becomes of the session, and only then it answers.
+
 Two parts touch the machine, and each one only one thing of it:
 
 - `wire`: one question and one answer over one connection that somebody else has taken, with a bound for everything that comes in.

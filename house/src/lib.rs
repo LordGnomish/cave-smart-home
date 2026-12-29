@@ -7,6 +7,7 @@
 pub mod book;
 pub mod heard;
 pub mod home;
+pub mod inside;
 pub mod keep;
 pub mod line;
 pub mod question;
