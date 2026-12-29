@@ -1,0 +1,241 @@
+//! The program around the parts. It carries bytes and decides nothing: each question is one step of [`Inside`].
+
+#[allow(unsafe_code)] // Two questions to the kernel about its clocks. Everywhere else it is refused.
+pub mod clocks;
+mod door;
+pub mod log;
+pub mod owner;
+
+use door::{Door, Visit};
+use house::heard::Moment;
+use house::inside::{Clocks, Inside, Said};
+use house::invented::{self, Invented};
+use house::line::Next;
+use house::wire::{self, Kind, Pieces, Trouble};
+use std::convert::Infallible;
+use std::io::{self, Read};
+use std::net::{Shutdown, TcpListener, TcpStream};
+use std::sync::{Condvar, LockResult, Mutex, PoisonError};
+use std::thread;
+use std::time::{Duration, Instant};
+
+/// For a whole head to come in, and for an answer or a word to get through.
+const PATIENCE: Duration = Duration::from_secs(10);
+/// A quiet line looks at least this often whether its client is still there.
+const LOOK_EVERY: Duration = Duration::from_secs(5);
+
+/// What the threads of the program share. It lives as long as the program.
+pub struct House {
+    inside: Mutex<Inside>,
+    /// All open lines wait here. They wake up when there may be a word for one of them, or an end.
+    news: Condvar,
+    /// A test has said that the clock of the machine is set. Otherwise the kernel is asked.
+    clock_is_set: bool,
+    told: log::Told,
+    door: Door,
+}
+
+impl House {
+    pub fn new(inside: Inside, clock_is_set: bool) -> &'static House {
+        let (told, door) = (log::Told::default(), Door::default());
+        Box::leak(Box::new(House { inside: Mutex::new(inside), news: Condvar::new(), clock_is_set, told, door }))
+    }
+
+    /// From here on the house answers. It comes back only when the machine gives no thread for the start.
+    pub fn opens(&'static self, listener: &TcpListener) -> io::Result<Infallible> {
+        thread::Builder::new().spawn(|| self.hears_the_invented_home())?;
+        thread::Builder::new().spawn(|| self.keeps_the_book(Duration::from_secs(60)))?;
+        log::say(&format!("The house answers on port {}. Its home is invented.", listener.local_addr()?.port()));
+        loop {
+            let Ok((stream, _)) = listener.accept() else {
+                // The machine has no file left, for example. Then it has none in the next moment either.
+                thread::sleep(Duration::from_millis(100));
+                continue;
+            };
+            // A connection that finds no place, or no thread, is closed at once.
+            if let Some(visit) = self.door.enter(&stream) {
+                let _ = thread::Builder::new().spawn(move || self.answers(&visit, stream));
+            }
+        }
+    }
+
+    /// One connection from its first byte to its end.
+    fn answers(&self, visit: &Visit<'_>, mut stream: TcpStream) {
+        let head = match wire::read_head(&mut stream, Instant::now() + PATIENCE) {
+            Ok(head) => head,
+            Err(Trouble::TooLong) => Vec::new(), // It is as wrong as an empty one.
+            Err(Trouble::TooLate | Trouble::Gone) => return,
+        };
+        visit.has_its_head();
+        let said = match Pieces::of(&head) {
+            Some(pieces) => self.step(|inside, clocks| inside.asked(&pieces.head(), clocks)),
+            None => Said::Whole { status: 400, kind: Kind::Nothing, body: Vec::new() },
+        };
+        match said {
+            Said::Line(number) => self.stays_on_the_line(number, &mut stream),
+            Said::Whole { status, kind, body } => {
+                if status == 401 {
+                    // A session may have ended here, and its lines have to end with it.
+                    self.news.notify_all();
+                }
+                sends(&mut stream, &wire::answer(status, kind, &body));
+            }
+        }
+        visit.has_its_answer(&stream);
+        closes(stream);
+    }
+
+    fn stays_on_the_line(&self, number: u64, stream: &mut TcpStream) {
+        let _open = OpenLine { house: self, number };
+        let mut goes_on = sends(stream, &wire::answer(200, Kind::Line, b""));
+        while goes_on {
+            goes_on = match self.next_word(number) {
+                Next::Say(word) => sends(stream, word.as_bytes()),
+                Next::WaitUntil(_) => !wire::is_gone(stream),
+                Next::End => false,
+            };
+        }
+    }
+
+    /// What comes on a line. When no word is due it waits here for a while, and then the line has to ask again.
+    fn next_word(&self, number: u64) -> Next {
+        let mut inside = unbroken(self.inside.lock());
+        let clocks = clocks::look(self.clock_is_set);
+        let next = inside.word(number, clocks);
+        if let Next::WaitUntil(moment) = next {
+            let pause = Duration::from_millis(moment.saturating_sub(clocks.stopwatch)).min(LOOK_EVERY);
+            // This lets go of the lock and waits in one, so no news can slip through in between.
+            drop(self.news.wait_timeout(inside, pause));
+        }
+        next
+    }
+
+    fn hears_the_invented_home(&self) {
+        let mut home = Invented::new(clocks::time().unwrap_or_default(), clocks::stopwatch());
+        loop {
+            thread::sleep(Duration::from_millis(200));
+            if self.step(|inside, clocks| hands_on(inside, home.until(clocks.stopwatch), clocks.stopwatch)) {
+                self.news.notify_all();
+            }
+        }
+    }
+
+    fn keeps_the_book(&self, every: Duration) {
+        loop {
+            thread::sleep(every);
+            self.step(|inside, clocks| inside.keeps(clocks));
+        }
+    }
+
+    /// Everything that happens to the house is such a step. It reads the clocks under the lock, so no step comes from a
+    /// moment before the last one. The log can wait, so it is written after the lock.
+    fn step<T>(&self, work: impl FnOnce(&mut Inside, Clocks) -> T) -> T {
+        let mut inside = unbroken(self.inside.lock());
+        let clocks = clocks::look(self.clock_is_set);
+        let result = work(&mut inside, clocks);
+        let troubles = inside.troubles();
+        drop(inside);
+        if !troubles.is_empty() {
+            // When no clock counts or the disk says no, all lines have ended.
+            self.news.notify_all();
+        }
+        self.told.tell(troubles, clocks.stopwatch);
+        result
+    }
+}
+
+/// However a line ends, its place is free again when this is dropped.
+struct OpenLine<'a> {
+    house: &'a House,
+    number: u64,
+}
+
+impl Drop for OpenLine<'_> {
+    fn drop(&mut self) {
+        self.house.step(|inside, clocks| inside.ends(self.number, clocks));
+    }
+}
+
+/// Hands on every word of the home, and says whether one of them was new.
+fn hands_on(inside: &mut Inside, words: Vec<invented::Said>, now: Moment) -> bool {
+    let mut is_new = false;
+    for word in words {
+        is_new |= match word {
+            invented::Said::Report(report) => inside.hears(report, now),
+            invented::Said::Doubt { thing, at, why } => inside.doubts(&thing, why, at),
+        };
+    }
+    is_new
+}
+
+/// Whether all of it got through in time.
+fn sends(stream: &mut TcpStream, bytes: &[u8]) -> bool {
+    wire::send(stream, bytes, Instant::now() + PATIENCE).is_ok()
+}
+
+/// In two steps, as RFC 9112 wants it in 9.6. When a socket closes with unread bytes in it, the kernel sends a reset, and
+/// the client can lose its answer. So the rest is thrown away until the client closes too, for one second at most.
+fn closes(mut stream: TcpStream) {
+    let (until, mut waste) = (Instant::now() + Duration::from_secs(1), [0; 1024]);
+    let _ = stream.shutdown(Shutdown::Write);
+    // A time limit of zero is refused, and that is the end of the second.
+    while stream.set_read_timeout(Some(until.saturating_duration_since(Instant::now()))).is_ok()
+        && matches!(stream.read(&mut waste), Ok(1..))
+    {}
+}
+
+/// A thread that stops in the middle ends the whole program, so nobody ever finds a lock that was left broken.
+fn unbroken<T>(lock: LockResult<T>) -> T {
+    lock.unwrap_or_else(PoisonError::into_inner)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use house::book::Book;
+    use house::heard::{Report, Values, Why};
+    use house::home::Home;
+    use house::question::Address;
+    use std::sync::mpsc;
+
+    fn with_an_empty_book(keep: impl FnMut(&str) -> bool + Send + 'static) -> Inside {
+        let book = Book::read(r#"{"form":"house-book-1","latest":0,"people":[],"sessions":[]}"#).unwrap();
+        let (address, home) = (Address::new("https://house.test").unwrap(), Home::read(invented::HOME).unwrap());
+        Inside::new(address, home, book, Box::new(keep))
+    }
+
+    #[test]
+    fn every_word_of_the_home_is_handed_on() {
+        let mut inside = with_an_empty_book(|_| true);
+        let lamp = |thing: &str| {
+            let values = Values::Lamp { on: Some(true), brightness: None };
+            invented::Said::Report(Report { thing: thing.to_owned(), at: 5, holds: 60, values })
+        };
+        let silent = |thing: &str| invented::Said::Doubt { thing: thing.to_owned(), at: 5, why: Why::Silent };
+        assert!(hands_on(&mut inside, vec![silent("lamp-1")], 5), "a doubt is news too");
+        assert!(hands_on(&mut inside, vec![lamp("lamp-2"), lamp("lamp-3"), silent("lamp-1")], 5));
+        for word in [silent("lamp-1"), lamp("lamp-2"), lamp("lamp-3")] {
+            assert!(!hands_on(&mut inside, vec![word], 5), "the house has not heard it before");
+        }
+    }
+
+    #[test]
+    fn what_does_not_get_through_in_ten_seconds_is_given_up() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let _takes_nothing = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (mut stream, _) = listener.accept().unwrap();
+        let start = Instant::now();
+        assert!(!sends(&mut stream, &vec![b' '; 50_000_000]));
+        assert!((10..12).contains(&start.elapsed().as_secs()), "{:?}", start.elapsed());
+    }
+
+    #[test]
+    fn the_book_is_kept_again_and_again() {
+        let (tells, hears) = mpsc::channel();
+        let inside = with_an_empty_book(move |_| tells.send(()).is_ok());
+        thread::spawn(|| House::new(inside, true).keeps_the_book(Duration::from_millis(1)));
+        for time in 1..=3 {
+            assert_eq!(hears.recv_timeout(PATIENCE), Ok(()), "time {time}");
+        }
+    }
+}

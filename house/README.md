@@ -1,6 +1,6 @@
 # house
 
-The parts of the house, each in a file of its own. Most of them have no network, no clock, no file and no log: what they need is handed in, so each one can be tested by itself. The program around them comes later.
+The parts of the house, each in a file of its own. Most of them have no network, no clock, no file and no log: what they need is handed in, so each one can be tested by itself. The program around them stands below.
 
 - `home`: the rooms and the things, as the owner has written them down. It is read with our own proved reader (`decisions::json`), so its size, its depth and keys that stand twice are settled first. A mistake is refused with its place, such as `things[17]`, and never with a name.
 - `heard`: the last report of each thing, and every doubt about it. An older word changes nothing, and what cannot be true is a doubt that only a newer report takes away.
@@ -20,4 +20,19 @@ Two parts touch the machine, and each one only one thing of it:
 - `wire`: one question and one answer over one connection that somebody else has taken, with a bound for everything that comes in.
 - `keep`: one text in one file. After a crash at any moment the old text is there or the new one, whole, and only one program holds it.
 
-Each part was written by one of two developers, and its tests in `tests/` by the other one, from the same description and without seeing the program.
+## The program
+
+`house run SETTINGS` answers on 127.0.0.1 and nowhere else. The encrypted connection stands in front of it. It carries bytes and decides nothing: each question is one step of `inside`, under one lock. `SETTINGS` is the way to a file with one JSON object. `address` is what a browser sees, and `port` is where the program listens. `book` is the whole way to the book. It belongs to the user of the program, and nobody else may read it or write into its folder.
+
+```json
+{"address": "https://home.example.com", "port": 8080, "book": "/srv/house/book.json", "home": "invented"}
+```
+
+- **What comes in is bounded.** 64 connections are open at the same time. A head has ten seconds to come in, and an answer has ten to get through. When all places are taken, the connection that has waited longest without a whole head is closed for a new one. It needs up to 140 open files for that. After its answer, a connection waits for its client to close too, for one second at most.
+- **It needs a clock that was set.** Only the kernel can say so, and it does while a time service such as `chrony` or `systemd-timesyncd` runs. Until then every question gets 503. For its tests, a debug build takes the word `clock-is-set` behind `SETTINGS` instead.
+- **Whoever wants it to end kills it,** at any moment. The book on the disk is always whole, and everything else is known anew after the start.
+- **Its log is the standard error:** one line for the start, and at most one in a minute for each kind of trouble. No name, no id and nothing from outside gets into it. When it cannot start, it says one sentence and ends with a 1.
+
+`house the-clock-is-right SETTINGS` is for the owner at the machine itself, while the program does not run. He needs it when the house has once believed a time that was too late, because its time never goes back. It shows the time of the machine. Only the word `yes` changes the book, and then everybody has to sign in again.
+
+The program and its tests have one author. Each part was written by one of two developers, and its tests in `tests/` by the other one, from the same description and without seeing the program.
