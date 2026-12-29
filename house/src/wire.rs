@@ -80,7 +80,7 @@ pub struct Pieces<'a> {
 
 impl<'a> Pieces<'a> {
     pub fn of(bytes: &'a [u8]) -> Option<Self> {
-        if bytes.len() > HEAD_LIMIT || head_end(bytes)? != bytes.len() || !strict_lines(bytes) {
+        if bytes.len() > HEAD_LIMIT || head_end(bytes)? != bytes.len() || !has_whole_line_ends(bytes) {
             return None;
         }
 
@@ -100,11 +100,7 @@ impl<'a> Pieces<'a> {
             return None;
         }
 
-        let mut headers = Vec::with_capacity(request.headers.len());
-        for header in request.headers.iter() {
-            headers.push((header.name, trim_value(header.value)));
-        }
-
+        let headers = request.headers.iter().map(|header| (header.name, header.value)).collect();
         Some(Self { method, target, headers })
     }
 
@@ -113,55 +109,10 @@ impl<'a> Pieces<'a> {
     }
 }
 
-/// What the library lets through and we do not: a line without a `\r`, one that goes on in the next one, and a space in
-/// front of a colon.
-fn strict_lines(bytes: &[u8]) -> bool {
-    let Some(end) = bytes.len().checked_sub(2) else {
-        return false;
-    };
-    let Some(head) = bytes.get(..end) else {
-        return false;
-    };
-    let mut lines = head.split(|byte| *byte == b'\n');
-    let Some(request) = lines.next() else {
-        return false;
-    };
-    if !request.ends_with(b"\r") {
-        return false;
-    }
-
-    while let Some(line) = lines.next() {
-        if line.is_empty() {
-            return lines.next().is_none();
-        }
-        let Some(line) = line.strip_suffix(b"\r") else {
-            return false;
-        };
-        if line.first().is_some_and(|byte| horizontal_space(*byte)) {
-            return false;
-        }
-        let Some(colon) = line.iter().position(|byte| *byte == b':') else {
-            return false;
-        };
-        if colon == 0 || line.get(colon - 1).is_some_and(|byte| horizontal_space(*byte)) {
-            return false;
-        }
-    }
-    true
-}
-
-fn horizontal_space(byte: u8) -> bool {
-    matches!(byte, b' ' | b'\t')
-}
-
-fn trim_value(mut value: &[u8]) -> &[u8] {
-    while value.first().is_some_and(|byte| horizontal_space(*byte)) {
-        value = &value[1..];
-    }
-    while value.last().is_some_and(|byte| horizontal_space(*byte)) {
-        value = &value[..value.len() - 1];
-    }
-    value
+/// The library also takes a line that ends with `\n` alone, and we do not. It refuses by itself a line that goes on in the
+/// next one, a space in front of a colon and a header without a name, and gives each value without white space at its ends.
+fn has_whole_line_ends(bytes: &[u8]) -> bool {
+    !bytes.starts_with(b"\n") && !bytes.windows(2).any(|two| two.ends_with(b"\n") && two != b"\r\n")
 }
 
 /// What an answer brings.
@@ -267,7 +218,7 @@ pub fn is_gone(from: &TcpStream) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{Kind, Trouble, answer, read_head, send};
+    use super::{HEAD_LIMIT, Kind, Pieces, Trouble, answer, read_head, send};
     use std::io::Write;
     use std::net::{TcpListener, TcpStream};
     use std::thread;
@@ -302,6 +253,35 @@ mod tests {
         assert_eq!(result, Err(Trouble::TooLate));
         assert!(finished >= until);
         assert!(finished < until + Duration::from_secs(1));
+    }
+
+    #[test]
+    fn the_empty_line_is_found_when_it_comes_in_two_pieces() {
+        let head = b"GET / HTTP/1.1\r\nHost: a\r\n\r\n";
+        for behind in 1..=3 {
+            let (mut server, mut client) = pair();
+            let (first, second) = head.split_at(head.len() - behind);
+            client.write_all(first).unwrap();
+            let writer = thread::spawn(move || {
+                thread::sleep(Duration::from_millis(50));
+                client.write_all(second).unwrap();
+                client
+            });
+            let until = Instant::now() + Duration::from_secs(2);
+            assert_eq!(read_head(&mut server, until).as_deref(), Ok(&head[..]), "the last {behind} come later");
+            writer.join().unwrap();
+        }
+    }
+
+    #[test]
+    fn a_head_that_is_too_long_or_has_other_line_ends_is_none() {
+        let of_length = |length| format!("GET / HTTP/1.1\r\nA: {}\r\n\r\n", "x".repeat(length - 23)).into_bytes();
+        assert_eq!(of_length(HEAD_LIMIT).len(), HEAD_LIMIT);
+        assert!(Pieces::of(&of_length(HEAD_LIMIT)).is_some());
+        assert!(Pieces::of(&of_length(HEAD_LIMIT + 1)).is_none());
+        for wrong in ["GET / HTTP/1.1\nHost: a\r\n\r\n", "GET / HTTP/1.1\r\nHost: a\nB: b\r\n\r\n"] {
+            assert!(Pieces::of(wrong.as_bytes()).is_none(), "{wrong:?}");
+        }
     }
 
     #[test]
