@@ -106,7 +106,7 @@ fn example_with_reordered_fields_and_space_is_read() {
 
     let cloned = settings.clone();
     assert!(settings == cloned, "a clone differs from its original");
-    let _debug = format!("{settings:?} {:?}", settings.home());
+    assert_eq!(format!("{settings:?}"), "Settings { port: 8080, home: Invented, .. }", "nothing about the home");
 }
 
 #[test]

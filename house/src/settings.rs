@@ -2,6 +2,7 @@
 
 use crate::question::Address;
 use decisions::json::{self, Kind, Reason, Value};
+use std::fmt;
 use std::path::{Path, PathBuf};
 
 /// One object and nothing inside of it.
@@ -25,12 +26,19 @@ pub enum Which {
     Invented,
 }
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Settings {
     address: Address,
     port: u16,
     book: PathBuf,
     home: Which,
+}
+
+/// Without the address and the way to the book, because they say something about the home.
+impl fmt::Debug for Settings {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.debug_struct("Settings").field("port", &self.port).field("home", &self.home).finish_non_exhaustive()
+    }
 }
 
 impl Settings {
