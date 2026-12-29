@@ -90,7 +90,8 @@ impl Inside {
         }
     }
 
-    /// One question. Whatever becomes of the session is on the disk before anybody hears of it.
+    /// One question. When it finds a session that is over, that is on the disk before anybody hears of it. When a session
+    /// was last used goes there once a minute. What gets lost of that after a crash only makes a session shorter.
     pub fn asked(&mut self, head: &Head<'_>, clocks: Clocks) -> Said {
         if !self.read_clock(clocks) {
             return empty(503);
@@ -126,17 +127,12 @@ impl Inside {
         }
     }
 
-    /// What comes on an open line now. Before each word the decision is asked anew.
+    /// What comes on an open line now. Before each word the decision is asked anew. All lines end at the moment at which no
+    /// clock counts or the disk says no, whoever has noticed it, and none of them comes back.
     pub fn word(&mut self, number: u64, clocks: Clocks) -> Next {
-        if !self.read_clock(clocks) {
-            self.end_line(number, false);
+        if !self.read_clock(clocks) || (self.behind && !self.keep_book()) {
             return Next::End;
         }
-        if self.behind && !self.keep_book() {
-            self.end_line(number, true);
-            return Next::End;
-        }
-
         let Some(open) = self.lines.get_mut(&number) else {
             return Next::End;
         };
@@ -153,15 +149,15 @@ impl Inside {
         };
         let next = open.line.next(clocks.stopwatch, &may);
         if next == Next::End {
-            self.end_line(number, true);
+            self.end_line(number);
         }
         next
     }
 
     /// The client of a line is gone.
     pub fn ends(&mut self, number: u64, clocks: Clocks) {
-        let counts = self.read_clock(clocks);
-        self.end_line(number, counts);
+        self.read_clock(clocks);
+        self.end_line(number);
     }
 
     /// A word of a device. After `true` the open lines have something to say.
@@ -222,14 +218,13 @@ impl Inside {
         Said::Line(number)
     }
 
-    fn end_line(&mut self, number: u64, counts: bool) {
+    /// The end of a line is a use of its session, too.
+    fn end_line(&mut self, number: u64) {
         let Some(open) = self.lines.remove(&number) else {
             return;
         };
-        if counts {
-            let moment = self.book.moment(Some(&open.mark), true);
-            self.write_down(Some(&open.mark), moment);
-        }
+        let moment = self.book.moment(Some(&open.mark), true);
+        self.write_down(Some(&open.mark), moment);
     }
 
     fn write_down(&mut self, mark: Option<&str>, moment: answer::Moment) -> bool {
@@ -261,6 +256,7 @@ impl Inside {
         self.behind = !kept;
         if !kept {
             self.troubles.insert(Trouble::NotKept);
+            self.lines.clear();
         }
         kept
     }
@@ -269,6 +265,7 @@ impl Inside {
         let counts = self.book.time(clocks.machine).is_some();
         if !counts {
             self.troubles.insert(Trouble::NoClock);
+            self.lines.clear();
         }
         counts
     }
