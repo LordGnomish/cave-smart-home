@@ -165,7 +165,8 @@ fn is_session_word(word: &[u8]) -> bool {
     word.len() == 43 && word.iter().all(|byte| byte.is_ascii_alphanumeric() || *byte == b'-' || *byte == b'_')
 }
 
-fn header_value<'a>(headers: &[(&str, &'a [u8])], name: &str) -> (usize, Option<&'a [u8]>) {
+/// How often a header stands there, and the value that stands there last.
+pub(crate) fn header_value<'a>(headers: &[(&str, &'a [u8])], name: &str) -> (usize, Option<&'a [u8]>) {
     let mut count = 0;
     let mut found = None;
     for (candidate, value) in headers {
