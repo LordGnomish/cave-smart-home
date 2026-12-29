@@ -1,4 +1,4 @@
-# What nobody writes by hand, and the pull requests that may have more than 600 lines written by hand.
+# What nobody writes by hand. A pull request that needs more than 600 lines written by hand gets an entry of its own here.
 # The shared check for the size reads the file of `main` and never the one of the pull request. So an entry comes first.
 
 [[not_written_by_hand]]
@@ -8,6 +8,14 @@ reason = "scripts/plain_rust.py makes it out of answer/src/lib.rt, and a check c
 [[not_written_by_hand]]
 path = "decisions/src/answer/tests.rs"
 reason = "scripts/plain_rust.py makes it out of answer/src/tests.rs, and a check compares the two"
+
+[[not_written_by_hand]]
+path = "decisions/src/hue.rs"
+reason = "scripts/plain_rust.py makes it out of hue/src/lib.rt, and a check compares the two"
+
+[[not_written_by_hand]]
+path = "decisions/src/hue/tests.rs"
+reason = "scripts/plain_rust.py makes it out of hue/src/tests.rs, and a check compares the two"
 
 [[not_written_by_hand]]
 path = "decisions/src/hue_lamp.rs"
@@ -21,9 +29,6 @@ reason = "scripts/plain_rust.py makes it out of json/src/lib.rt, and a check com
 path = "decisions/src/json/tests.rs"
 reason = "scripts/plain_rust.py makes it out of json/src/tests.rs, and a check compares the two"
 
-# One pull request with two cards: one builder wrote a program and another one its tests, from the same description, and
-# neither saw the work of the other. This entry goes out with the first change of this list after the merge.
-[[pull_request]]
-number = 34
-limit = 1260
-reason = "C4-12, the program that makes plain Rust (573 lines by Kimi), and C4-15, its tests (584 lines by Mistral)"
+[[not_written_by_hand]]
+path = "house/Cargo.lock"
+reason = "cargo makes it, and every check of house/ runs with --locked"
