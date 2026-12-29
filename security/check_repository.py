@@ -59,7 +59,7 @@ GUARD_TOOLS = frozenset({'security/check_repository.py', 'security/test_reposito
                          'security/run_program.py', 'security/test_run_program.py',
                          'security/test_two_lists.py', 'scripts/native_tests.py', 'scripts/plain_rust.py'})
 # The check of the whole running house from outside, and the contract that it holds the house to.
-CHECK_OF_THE_HOUSE = frozenset({'contracts/home_2.py'})
+CHECK_OF_THE_HOUSE = frozenset({'contracts/home_2.py', 'house/check/watch.py', 'house/check/test_watch.py'})
 # The scanners get two lists with rules of their own. Those for the references are stricter.
 REFERENCES = frozenset(f'{m}.py' for m in APPLICATION_MODULES)
 HELPERS = REFERENCE_TESTS | GUARD_TOOLS | CHECK_OF_THE_HOUSE

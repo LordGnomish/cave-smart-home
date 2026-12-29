@@ -38,7 +38,7 @@ class Lists(unittest.TestCase):
         self.assertEqual(len(scan.LISTS["references"]), 9)
 
     def test_new_python_file_that_stands_in_no_list_is_red(self):
-        for folder in ("", "tests/", "security/", "scripts/", "contracts/"):
+        for folder in ("", "tests/", "security/", "scripts/", "contracts/", "house/check/"):
             name = folder + "in_no_list.py"
             with self.subTest(name=name), self.assertRaisesRegex(GuardError, "explicit scanner scope"):
                 source_path(name)

@@ -47,3 +47,18 @@ jobs:
           print(f"Discovered: {count}; executed: {result.testsRun}; skipped: {len(result.skipped)}")
           sys.exit(0 if result.wasSuccessful() and not result.skipped and result.testsRun == count else 1)
           PY
+      - name: Run the tests of the check of the house, without the program
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          python - <<'PY'
+          import sys
+          import unittest
+          suite = unittest.defaultTestLoader.discover("house/check")
+          count = suite.countTestCases()
+          if count < 17:
+              raise SystemExit(f"There are too few tests of the check of the house: {count}")
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          print(f"Discovered: {count}; executed: {result.testsRun}; skipped: {len(result.skipped)}")
+          sys.exit(0 if result.wasSuccessful() and not result.skipped and result.testsRun == count else 1)
+          PY
