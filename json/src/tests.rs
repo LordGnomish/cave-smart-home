@@ -47,18 +47,18 @@ examples! {
     one_byte_more_in_a_text_and_in_a_key:
         [4_096, 4_097].map(|bytes| why(&format!("\"{}\"", "a".repeat(bytes)))) => [None, Some(TooMuch)],
         [4_096, 4_097].map(|times| why(&format!("{{\"{}\":0}}", "\\u0061".repeat(times)))) => [None, Some(TooMuch)],
-        [2_048, 2_049].map(|times| why(&format!("\"{}\"", "é".repeat(times)))) => [None, Some(TooMuch)];
+        ["", "a"].map(|more| why(&format!("\"{}{more}\"", "é".repeat(2_048)))) => [None, Some(TooMuch)];
     the_same_key_twice_with_an_escape_and_without:
         [r#"{"a":1,"\u0061":2}"#, r#"{"\u0061":[{}],"b":2,"a":1}"#, r#"[{"a":{"b":1,"b":1}}]"#].map(why) => [Some(KeyTwice); 3],
         [r#"{"a":{"a":1},"b":{"a":1}}"#, r#"[{"a":1},{"a":1}]"#, r#"{"a":1,"A":1}"#].map(why) => [None; 3];
     two_documents_and_anything_else_after_the_end:
         ["{} {}", "1 2", "[][]", "null,", "[]]", "{}x", "true false", "\"\"\""].map(why) => [Some(NoJson); 8];
     half_of_a_pair_and_a_pair_in_the_wrong_order:
-        [r#""\ud800""#, r#""\udc00""#, r#""\udc00\ud800""#, r#""\ud800\u0061""#, r#""\ud800\ud800""#, r#""\ud800\ndc00""#]
+        [r#""\ud800""#, r#""\udc00""#, r#""\udc00\ud800""#, r#""\ud800\u0061""#, r#""\ud800\ud800""#, r#""\ud83dde00""#]
             .map(why) => [Some(NoJson); 6];
     a_byte_0xff_an_overlong_slash_and_a_surrogate_as_three_bytes:
         [&b"\"\xff\""[..], b"\"\xc0\xaf\"", b"\"\xed\xa0\x80\"", b"\xff"].map(|it| read(it, BRIDGE).err()) => [Some(NoJson); 4];
-    what_is_no_number: ["01", "1.", ".5", "+1", "1e", "-", "NaN", "Infinity", "-Infinity", "-01", "1.e1", "1e+", "0x1", "- 1"]
+    what_is_no_number: ["01", "1.", ".5", "+1", "1e", "-", "NaN", "Infinity", "-Infinity", "-01", "1.e1", "1e+", "0x1", "1\u{663}"]
         .map(why) => [Some(NoJson); 14];
     a_control_character_and_what_else_is_no_text:
         ["\"\n\"", "\"\0\"", "\"\u{1f}\"", "\"a", "\"\\", r#""\x""#, r#""\u12""#, r#""\u12g4""#, r#""\u+123""#, "'a'"].map(why)
@@ -72,7 +72,7 @@ examples! {
             .map(hundredths) => [4_250, 39, 10_000, 1, 0, u32::MAX, u32::MAX, 40, 800, 105, 0, 0].map(Some),
         ["0.00", "7.004", "7.005"].map(|it| hundredths(&(it.to_string() + &"9".repeat(3_996)))) => [Some(1), Some(700), Some(701)];
     no_hundredths_below_zero_with_an_exponent_and_of_what_does_not_fit:
-        ["42949672.96", "42949672.955", "429496730", "1e2", "1.2345e1", "0E0", "-1", "-0.001", "-10"].map(hundredths) => [None; 9],
+        ["42949672.96", "42949672.955", "2305843009213693960", "1e2", "1.2345e1", "0E0", "-1", "-0.001", "-10"].map(hundredths) => [None; 9],
         ["", "1.", ".5", "01", "+1", "1.2.3", "1 ", "a", &"1".repeat(4_000)].map(hundredths) => [None; 9];
 }
 
@@ -89,6 +89,6 @@ fn a_key_that_is_not_there_and_one_that_holds_another_kind() {
     assert!([object, truth, empty, list, null].iter().all(|it| it.number().is_none()));
     assert!([object, one, empty, list, null].iter().all(|it| it.truth().is_none()));
     assert!([object, truth, one, empty, null].iter().all(|it| it.place(0).is_none()));
-    assert!([truth, one, empty, list, null].iter().all(|it| it.key("b").is_none()));
+    assert!([truth, one, empty, list, null].iter().all(|it| it.key("").is_none()));
     assert!(whole.key("c").is_none() && object.key("a").is_none() && list.place(3).is_none() && inner.place(usize::MAX).is_none());
 }

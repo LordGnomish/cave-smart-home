@@ -7,10 +7,8 @@ from RattleGenerated.Prelude use List, [], cond, eqb, max, ℕ, ◌*◌, ◌+◌
 -- and the second stays 0 until the point comes.
 abbrev pub fraction : (digits parts : ℕ) → List ℕ → ℕ × ℕ
 fraction digits parts [] = (digits, parts)
-fraction digits parts (byte ∷ rest) =
-    cond (eqb byte 46) (fraction digits 1 rest) (fraction (digits * 10 + (byte - 48)) (parts * 10) rest)
+fraction digits parts (byte ∷ rest) = cond (eqb byte 46) (fraction digits 1 rest) (fraction (digits * 10 + (byte - 48)) (parts * 10) rest)
 
 -- `it` hundredths are not more than the number and half of a hundredth, and more than the number without that half.
 abbrev pub is_near : ℕ → ℕ × ℕ → Type 0
-is_near it (digits, parts) =
-    let by = max 1 parts in (2 * it * by ≤ 200 * digits + by) × (200 * digits < 2 * it * by + by)
+is_near it (digits, parts) = let by = max 1 parts in (2 * it * by ≤ 200 * digits + by) × (200 * digits < 2 * it * by + by)

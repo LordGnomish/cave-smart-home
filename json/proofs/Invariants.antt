@@ -21,19 +21,16 @@ take_inside = record { loop-object = λ now. length now.args.taken.old ≤ now.l
 abbrev pub take_text {𝓁} : take_text-given {𝓁, _}
 take_text = record { loop-rest = λ now. length now.text ≤ now.most }
 
--- How the two numbers of the loop stand to the digits so far, and to what these are divided by. From the third digit
--- behind the point on, `thousandths` is the exact number without its end.
-abbrev pub stands : (thousandths worth digits parts : ℕ) → Type 0
-stands thousandths worth digits parts =
-    ((worth ≡ 1000) × (parts ≡ 0) × (thousandths ≡ 1000 * digits))
-    ⊎ ((worth ≡ 100) × (parts ≡ 1) × (thousandths ≡ 1000 * digits))
-    ⊎ ((worth ≡ 10) × (parts ≡ 10) × (thousandths ≡ 100 * digits))
-    ⊎ ((worth ≡ 1) × (parts ≡ 100) × (thousandths ≡ 10 * digits))
-    ⊎ ((worth ≡ 0) × (1 ≤ parts) × (thousandths * parts ≤ 1000 * digits)
-      × (1000 * digits + 1000 ≤ thousandths * parts + parts))
-
+-- `digits` and `parts` are what `fraction` has so far. From the third digit behind the point on, `thousandths` is the
+-- exact number without its end.
 abbrev pub hundredths {𝓁} : hundredths-given {𝓁, _}
 hundredths = record {
-  loop-byte = λ now. (digits : ℕ) × (parts : ℕ) × stands now.thousandths now.worth digits parts
-      × (fraction digits parts now.byte-iterator ≡ fraction 0 0 now.number.now) × (now.minus ≡ true → digits ≡ 0);
+  loop-byte = λ now. (digits : ℕ) × (parts : ℕ)
+      × (fraction digits parts now.byte-iterator ≡ fraction 0 0 now.number.now) × (now.minus ≡ true → digits ≡ 0)
+      × (((now.worth ≡ 1000) × (parts ≡ 0) × (now.thousandths ≡ 1000 * digits))
+        ⊎ ((now.worth ≡ 100) × (parts ≡ 1) × (now.thousandths ≡ 1000 * digits))
+        ⊎ ((now.worth ≡ 10) × (parts ≡ 10) × (now.thousandths ≡ 100 * digits))
+        ⊎ ((now.worth ≡ 1) × (parts ≡ 100) × (now.thousandths ≡ 10 * digits))
+        ⊎ ((now.worth ≡ 0) × (1 ≤ parts) × (now.thousandths * parts ≤ 1000 * digits)
+          × (1000 * digits + 1000 ≤ now.thousandths * parts + parts)));
 }

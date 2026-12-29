@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Reads documents, one in a line, and prints a line for each: the reason why there is none, or its values in their
-//! order as `key: what it is and how many are inside of it`. A key and a text are shown as the list of their bytes, and
-//! a number is followed by its hundredths.
+//! Reads documents, one in a line, and prints a line for each: why there is none, or its values in their order. A value is
+//! `key: what it is, and how many are inside of it`. Keys and texts are lists of bytes, and a number has its hundredths.
 
 use json::{BRIDGE, Entry, Kind, hundredths, read};
 use std::io::{self, BufRead};

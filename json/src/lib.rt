@@ -56,7 +56,6 @@ impl Drop for Kind {
     #[total]
     fn drop(&mut self) {}
 }
-
 impl Drop for Entry {
     #[total]
     fn drop(&mut self) {}
@@ -127,12 +126,10 @@ fn take_one(rest: &str, most: usize) -> Result<(Kind, &str), Reason> {
     for (word, kind) in words {
         if let Some(rest) = rest.strip_prefix(word) { return Ok((kind, rest)); }
     }
-    if let Some(rest) = rest.strip_prefix('"') {
-        let (text, rest) = take_text(rest, most)?;
-        return Ok((Kind::Text(text), rest));
+    match rest.strip_prefix('"') {
+        Some(rest) => take_text(rest, most).map(|(text, rest)| (Kind::Text(text), rest)),
+        None => take_number(rest).map(|(number, rest)| (Kind::Number(String::from(number)), rest)),
     }
-    let (number, rest) = take_number(rest)?;
-    Ok((Kind::Number(String::from(number)), rest))
 }
 
 /// Takes a text from behind its first quote.
@@ -140,8 +137,7 @@ fn take_one(rest: &str, most: usize) -> Result<(Kind, &str), Reason> {
 fn take_text(rest: &str, most: usize) -> Result<(String, &str), Reason>
     ensures never_longer { (it : _) → result ≡ Ok it → length it.0 ≤ most }
 {
-    let mut text = String::new();
-    let mut rest = rest.chars();
+    let (mut text, mut rest) = (String::new(), rest.chars());
     // Each round adds a byte at least, so the text is too long before the rounds are over.
     for _ in 0..=most {
         match rest.next().ok_or(Reason::NoJson)? {
@@ -223,9 +219,7 @@ impl<'a> Value<'a> {
     pub fn key(self, key: &str) -> Option<Value<'a>>
         ensures only_of_an_object { (it : _) → result ≡ Some it → self.entry.now.kind ≡ types.Object }
         ensures it_has_this_key { (it : _) → result ≡ Some it → it.entry.now.key ≡ key.now }
-    {
-        if matches!(self.entry.kind, Kind::Object) { find(self.inside, key) } else { None }
-    }
+    { if matches!(self.entry.kind, Kind::Object) { find(self.inside, key) } else { None } }
 
     /// What stands in this place of a list. The first place is 0.
     #[total]
@@ -241,23 +235,17 @@ impl<'a> Value<'a> {
     #[total]
     pub fn truth(self) -> Option<bool>
         ensures only_a_truth { (it : _) → result ≡ Some it → self.entry.now.kind ≡ types.Truth it }
-    {
-        if let Kind::Truth(truth) = self.entry.kind { Some(truth) } else { None }
-    }
+    { if let Kind::Truth(truth) = self.entry.kind { Some(truth) } else { None } }
 
     #[total]
     pub fn number(self) -> Option<&'a str>
         ensures only_a_number { (it : _) → result ≡ Some it → self.entry.now.kind ≡ types.Number it.now }
-    {
-        if let Kind::Number(number) = &self.entry.kind { Some(number) } else { None }
-    }
+    { if let Kind::Number(number) = &self.entry.kind { Some(number) } else { None } }
 
     #[total]
     pub fn text(self) -> Option<&'a str>
         ensures only_a_text { (it : _) → result ≡ Some it → self.entry.now.kind ≡ types.Text it.now }
-    {
-        if let Kind::Text(text) = &self.entry.kind { Some(text) } else { None }
-    }
+    { if let Kind::Text(text) = &self.entry.kind { Some(text) } else { None } }
 }
 
 /// The first value with everything inside of it, and what comes after that. The first value of a document is all of it.
@@ -297,10 +285,7 @@ pub fn hundredths(number: &str) -> Option<u32>
     // How much a one is worth in its place. In front of the point each new digit moves the others up by one place.
     let mut worth = 1_000;
     for &byte in number.as_bytes() {
-        if byte == b'.' && worth == 1_000 {
-            worth = 100;
-            continue;
-        }
+        if byte == b'.' && worth == 1_000 { worth = 100; continue; }
         // The minus counts like a 0 in front. With it all digits have to be 0, because only -0 is not below zero.
         if !matches!(byte, b'-' | b'0'..=b'9') || minus && b'0' < byte { return None; }
         if worth == 1_000 { thousandths = thousandths.checked_mul(10)?; }
