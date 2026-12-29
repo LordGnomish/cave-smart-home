@@ -5,6 +5,8 @@ mod program {
 
     #[cfg(debug_assertions)]
     mod book;
+    #[cfg(debug_assertions)]
+    mod connections;
 }
 
 use house::wire::{Kind, answer};
