@@ -2,7 +2,7 @@
 //! A strict and bounded reader for JSON. Bytes come in, and out comes one document or the reason why there is none.
 //!
 //! It takes what RFC 8259 calls JSON and nothing else. It has no clock, no network and no file.
-//! Each function that takes something gets the rest of the document and gives what is left of it then.
+//! Each function that takes something gets what is left of the document, and gives what is left after it.
 
 #[cfg(test)]
 mod tests;
@@ -27,7 +27,7 @@ pub struct Limits {
 pub const BRIDGE: Limits =
     Limits { bytes: 1_048_576, deep: 12, values: 200_000, in_a_list: 1_024, keys: 64, in_a_text: 4_096 };
 
-/// Why there is no document. It is the first reason on the way from the start to the end.
+/// Why there is no document. It is the first reason that was found.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Reason { NoJson, TooMuch, KeyTwice }
 
@@ -47,6 +47,9 @@ pub struct Entry {
 
 /// All values in the order in which they were written. The first one is the whole document.
 pub type Document = Vec<Entry>;
+
+/// What may stand between the parts of a document.
+const SPACE: [char; 4] = [' ', '\t', '\n', '\r'];
 
 // Rattle throws a value away only if its type says that it may.
 impl Drop for Kind {
@@ -77,18 +80,18 @@ pub fn read(bytes: &[u8], limits: Limits) -> Result<Document, Reason>
 fn take_value<'a>(taken: &mut Document, key: String, rest: &'a str, limits: Limits, deep: u8) -> Result<&'a str, Reason>
     ensures never_more_values { length taken.old ≤ limits.values → length taken.new ≤ limits.values }
 {
-    let (kind, rest) = take_one(after_space(rest), limits.in_a_text)?;
-    let object = matches!(kind, Kind::Object);
-    let list = matches!(kind, Kind::List);
+    let (kind, mut rest) = take_one(rest.trim_start_matches(SPACE), limits.in_a_text)?;
+    let (object, list) = (matches!(kind, Kind::Object), matches!(kind, Kind::List));
     let place = taken.len();
     if limits.values <= place { return Err(Reason::TooMuch); }
     taken.push(Entry { key, kind, inside: 0 });
-    if !object && !list { return Ok(after_space(rest)); }
-    let deep = deep.checked_sub(1).ok_or(Reason::TooMuch)?;
-    let rest = take_inside(taken, object, rest, limits, deep)?;
-    let inside = taken.len().saturating_sub(place + 1);
-    if let Some(entry) = taken.get_mut(place) { entry.inside = inside; }
-    Ok(after_space(rest))
+    if object || list {
+        let deep = deep.checked_sub(1).ok_or(Reason::TooMuch)?;
+        rest = take_inside(taken, object, rest, limits, deep)?;
+        let inside = taken.len().saturating_sub(place + 1);
+        if let Some(entry) = taken.get_mut(place) { entry.inside = inside; }
+    }
+    Ok(rest.trim_start_matches(SPACE))
 }
 
 /// Takes what is inside of an object or a list, and its last mark.
@@ -98,14 +101,16 @@ fn take_inside<'a>(taken: &mut Document, object: bool, rest: &'a str, limits: Li
 {
     let (end, most) = if object { ('}', limits.keys) } else { (']', limits.in_a_list) };
     let start = taken.len();
-    let mut rest = after_space(rest);
+    let mut rest = rest.trim_start_matches(SPACE);
     if let Some(rest) = rest.strip_prefix(end) { return Ok(rest); }
     for _ in 0..most {
         let mut key = String::new();
         if object {
-            (key, rest) = take_key(after_space(rest), limits.in_a_text)?;
+            rest = rest.trim_start_matches(SPACE).strip_prefix('"').ok_or(Reason::NoJson)?;
+            (key, rest) = take_text(rest, limits.in_a_text)?;
             let twice = taken.get(start..).and_then(|beside| find(beside, &key)).is_some();
             if twice { return Err(Reason::KeyTwice); }
+            rest = rest.trim_start_matches(SPACE).strip_prefix(':').ok_or(Reason::NoJson)?;
         }
         rest = take_value(taken, key, rest, limits, deep)?;
         if let Some(rest) = rest.strip_prefix(end) { return Ok(rest); }
@@ -114,20 +119,12 @@ fn take_inside<'a>(taken: &mut Document, object: bool, rest: &'a str, limits: Li
     Err(Reason::TooMuch)
 }
 
-/// Takes a key and its colon.
-#[total]
-fn take_key(rest: &str, most: usize) -> Result<(String, &str), Reason> {
-    let (key, rest) = take_text(rest.strip_prefix('"').ok_or(Reason::NoJson)?, most)?;
-    let rest = after_space(rest).strip_prefix(':').ok_or(Reason::NoJson)?;
-    Ok((key, rest))
-}
-
 /// Takes a word, a text, a number, or only the first mark of a list or an object.
 #[total]
 fn take_one(rest: &str, most: usize) -> Result<(Kind, &str), Reason> {
-    let words = [("null", Kind::Null), ("true", Kind::Truth(true)), ("false", Kind::Truth(false))];
-    let marks = [("[", Kind::List), ("{", Kind::Object)];
-    for (word, kind) in words.into_iter().chain(marks) {
+    let words = [("null", Kind::Null), ("true", Kind::Truth(true)), ("false", Kind::Truth(false)),
+        ("[", Kind::List), ("{", Kind::Object)];
+    for (word, kind) in words {
         if let Some(rest) = rest.strip_prefix(word) { return Ok((kind, rest)); }
     }
     if let Some(rest) = rest.strip_prefix('"') {
@@ -145,8 +142,9 @@ fn take_text(rest: &str, most: usize) -> Result<(String, &str), Reason>
 {
     let mut text = String::new();
     let mut rest = rest.chars();
-    while let Some(next) = rest.next() {
-        match next {
+    // Each round adds a byte at least, so the text is too long before the rounds are over.
+    for _ in 0..=most {
+        match rest.next().ok_or(Reason::NoJson)? {
             '"' => return Ok((text, rest.as_str())),
             '\0'..='\u{1f}' => return Err(Reason::NoJson),
             '\\' => {
@@ -154,26 +152,20 @@ fn take_text(rest: &str, most: usize) -> Result<(String, &str), Reason>
                 text.push(meant);
                 rest = after.chars();
             }
-            _ => text.push(next),
+            itself => text.push(itself),
         }
         if most < text.len() { return Err(Reason::TooMuch); }
     }
-    Err(Reason::NoJson)
+    Err(Reason::TooMuch)
 }
 
 /// Takes what stands behind a backslash.
 #[total]
-fn take_escape(rest: &str) -> Result<(char, &str), Reason>
-    ensures always_goes_on { (it : _) → result ≡ Ok it → length it.1.now < length rest.now }
-{
+fn take_escape(rest: &str) -> Result<(char, &str), Reason> {
     let mut rest = rest.chars();
     let meant = match rest.next().ok_or(Reason::NoJson)? {
         itself @ ('"' | '\\' | '/') => itself,
-        'b' => '\u{8}',
-        'f' => '\u{c}',
-        'n' => '\n',
-        'r' => '\r',
-        't' => '\t',
+        'b' => '\u{8}', 'f' => '\u{c}', 'n' => '\n', 'r' => '\r', 't' => '\t',
         'u' => return take_code(rest.as_str()),
         _ => return Err(Reason::NoJson),
     };
@@ -182,38 +174,28 @@ fn take_escape(rest: &str) -> Result<(char, &str), Reason>
 
 /// Takes the digits behind `\u`. Half of a pair needs its other half right behind it.
 #[total]
-fn take_code(rest: &str) -> Result<(char, &str), Reason>
-    ensures always_goes_on { (it : _) → result ≡ Ok it → length it.1.now < length rest.now }
-{
+fn take_code(rest: &str) -> Result<(char, &str), Reason> {
     let (code, rest) = take_four_digits(rest)?;
     if let Some(meant) = char::from_u32(code.into()) { return Ok((meant, rest)); }
     let (other, rest) = take_four_digits(rest.strip_prefix("\\u").ok_or(Reason::NoJson)?)?;
-    match char::decode_utf16([code, other]).next() {
-        Some(Ok(meant)) => Ok((meant, rest)),
-        _ => Err(Reason::NoJson),
-    }
+    let Some(Ok(meant)) = char::decode_utf16([code, other]).next() else { return Err(Reason::NoJson) };
+    Ok((meant, rest))
 }
 
 /// Takes four digits to the base of 16.
 #[total]
-fn take_four_digits(rest: &str) -> Result<(u16, &str), Reason>
-    ensures always_goes_on { (it : _) → result ≡ Ok it → length it.1.now < length rest.now }
-{
+fn take_four_digits(rest: &str) -> Result<(u16, &str), Reason> {
     let (digits, rest) = rest.split_at_checked(4).ok_or(Reason::NoJson)?;
     // `from_str_radix` would take a plus.
     if digits.starts_with('+') { return Err(Reason::NoJson); }
-    let code = u16::from_str_radix(digits, 16).map_err(|_| Reason::NoJson)?;
-    Ok((code, rest))
+    Ok((u16::from_str_radix(digits, 16).map_err(|_| Reason::NoJson)?, rest))
 }
 
 /// Takes a number, which stays the text that it is.
 #[total]
 fn take_number(all: &str) -> Result<(&str, &str), Reason> {
     let whole = all.strip_prefix('-').unwrap_or(all);
-    let mut rest = match whole.strip_prefix('0') {
-        Some(rest) => rest,
-        None => after_digits(whole)?,
-    };
+    let mut rest = if let Some(rest) = whole.strip_prefix('0') { rest } else { after_digits(whole)? };
     if let Some(part) = rest.strip_prefix('.') { rest = after_digits(part)?; }
     if let Some(power) = rest.strip_prefix(['e', 'E']) {
         rest = after_digits(power.strip_prefix(['+', '-']).unwrap_or(power))?;
@@ -228,11 +210,6 @@ fn after_digits(rest: &str) -> Result<&str, Reason> {
     if after.len() < rest.len() { Ok(after) } else { Err(Reason::NoJson) }
 }
 
-#[total]
-fn after_space(rest: &str) -> &str {
-    rest.trim_start_matches([' ', '\t', '\n', '\r'])
-}
-
 /// A value with everything inside of it. What is not there and what is of another kind is `None`.
 #[derive(Clone, Copy)]
 pub struct Value<'a> {
@@ -241,12 +218,6 @@ pub struct Value<'a> {
 }
 
 impl<'a> Value<'a> {
-    /// The whole document as one value.
-    #[total]
-    pub fn of(document: &'a [Entry]) -> Option<Value<'a>> {
-        Some(first(document)?.0)
-    }
-
     /// What stands under this key of an object.
     #[total]
     pub fn key(self, key: &str) -> Option<Value<'a>>
@@ -289,9 +260,9 @@ impl<'a> Value<'a> {
     }
 }
 
-/// The first value with everything inside of it, and what comes after that.
+/// The first value with everything inside of it, and what comes after that. The first value of a document is all of it.
 #[total]
-fn first(entries: &[Entry]) -> Option<(Value<'_>, &[Entry])>
+pub fn first(entries: &[Entry]) -> Option<(Value<'_>, &[Entry])>
     ensures nothing_gets_lost { (it : _) → result ≡ Some it → entries.now ≡ it.0.entry.now ∷ (it.0.inside.now ++ it.1.now) }
 {
     let (entry, rest) = entries.split_first()?;
@@ -305,7 +276,8 @@ fn find<'a>(beside: &'a [Entry], key: &str) -> Option<Value<'a>>
     ensures it_has_this_key { (it : _) → result ≡ Some it → it.entry.now.key ≡ key.now }
 {
     let mut rest = beside;
-    while let Some((value, after)) = first(rest) {
+    for _ in beside {
+        let (value, after) = first(rest)?;
         if value.entry.key == key { return Some(value); }
         rest = after;
     }
@@ -320,24 +292,20 @@ pub fn hundredths(number: &str) -> Option<u32>
     ensures not_below_zero { (it rest : _) → result ≡ Some it → number.now ≡ 45 ∷ rest → (specs.fraction 0 0 rest).0 ≡ 0 }
 {
     let (_, "") = take_number(number).ok()? else { return None };
-    // -0 is not below zero.
-    let (minus, digits) = match number.as_bytes() {
-        [b'-', digits @ ..] => (true, digits),
-        digits => (false, digits),
-    };
+    let minus = matches!(number.as_bytes(), [b'-', ..]);
     let mut thousandths: u64 = 0;
-    // How much a one is worth in its place. Behind the third digit after the point it is nothing.
+    // How much a one is worth in its place. In front of the point each new digit moves the others up by one place.
     let mut worth = 1_000;
-    let mut behind = false;
-    for &byte in digits {
-        if byte == b'.' && !behind {
-            (worth, behind) = (100, true);
+    for &byte in number.as_bytes() {
+        if byte == b'.' && worth == 1_000 {
+            worth = 100;
             continue;
         }
-        if !byte.is_ascii_digit() || minus && byte != b'0' { return None; }
-        if !behind { thousandths = thousandths.checked_mul(10)?; }
-        thousandths = thousandths.checked_add(u64::from(byte - b'0') * worth)?;
-        if behind { worth /= 10; }
+        // The minus counts like a 0 in front. With it all digits have to be 0, because only -0 is not below zero.
+        if !matches!(byte, b'-' | b'0'..=b'9') || minus && b'0' < byte { return None; }
+        if worth == 1_000 { thousandths = thousandths.checked_mul(10)?; }
+        thousandths = thousandths.checked_add(u64::from(byte.saturating_sub(b'0')) * worth)?;
+        if worth < 1_000 { worth /= 10; }
     }
     u32::try_from(thousandths / 10 + thousandths % 10 / 5).ok()
 }

@@ -1,22 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Reads documents, one in a line, with the limits for a bridge. It prints a line for each: the reason why there is
-//! none, or every value in its order as `key: what it is and how many are inside of it`. A key and a text are printed as
-//! the numbers of their bytes to the base of 16, and a number is followed by its hundredths.
+//! Reads documents, one in a line, and prints a line for each: the reason why there is none, or its values in their
+//! order as `key: what it is and how many are inside of it`. A key and a text are shown as the list of their bytes, and
+//! a number is followed by its hundredths.
 
 use json::{BRIDGE, Entry, Kind, hundredths, read};
 use std::io::{self, BufRead};
 
-fn bytes(text: &str) -> String {
-    text.bytes().map(|byte| format!("{byte:02x}")).collect()
-}
-
 fn shown(it: &Entry) -> String {
-    let kind = match &it.kind {
+    let what = match &it.kind {
         Kind::Number(number) => format!("{number} {:?}", hundredths(number)),
-        Kind::Text(text) => format!("Text {}", bytes(text)),
+        Kind::Text(text) => format!("Text {:?}", text.as_bytes()),
         other => format!("{other:?}"),
     };
-    format!("{}: {kind} {}", bytes(&it.key), it.inside)
+    format!("{:?}: {what} {}", it.key.as_bytes(), it.inside)
 }
 
 fn main() -> io::Result<()> {

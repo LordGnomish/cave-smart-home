@@ -1,14 +1,13 @@
 -- SPDX-License-Identifier: Apache-2.0
--- What stays true in each loop, and why each loop and each recursion ends.
+-- What stays true in a loop, and what gets smaller in the recursion.
 
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.json.crate.given use
-    find-given, hundredths-given, take_inside-given, take_inside-size-type, take_text-given,
-    take_value-size-type
+    hundredths-given, take_inside-given, take_inside-size-type, take_text-given, take_value-size-type
 from Rattle.json.specs use fraction
-from RattleGenerated.Prelude use Bool, false, length, true, ℕ, ⊤, ◌*◌, ◌+◌, ◌≡◌, ◌≤◌, ◌⊎◌
+from RattleGenerated.Prelude use length, true, ℕ, ◌*◌, ◌+◌, ◌≡◌, ◌≤◌, ◌⊎◌
 
 abbrev pub take_value-size {𝓁} : take_value-size-type {𝓁}
 take_value-size _ _ _ _ deep = 2 * deep
@@ -17,29 +16,17 @@ abbrev pub take_inside-size {𝓁} : take_inside-size-type {𝓁}
 take_inside-size _ _ _ _ deep = 2 * deep + 1
 
 abbrev pub take_inside {𝓁} : take_inside-given {𝓁, _}
-take_inside = record {
-  loop-object = λ now. length now.args.taken.old ≤ now.limits.values → length now.taken.old ≤ now.limits.values;
-}
+take_inside = record { loop-object = λ now. length now.args.taken.old ≤ now.limits.values → length now.taken.old ≤ now.limits.values }
 
 abbrev pub take_text {𝓁} : take_text-given {𝓁, _}
-take_text = record {
-  loop-rest = λ now. length now.text ≤ now.most;
-  loop-rest-measure = λ now. length now.rest;
-}
+take_text = record { loop-rest = λ now. length now.text ≤ now.most }
 
-abbrev pub find {𝓁} : find-given {𝓁, _}
-find = record {
-  loop-rest = λ _. ⊤;
-  loop-rest-measure = λ now. length now.rest;
-}
-
--- How the numbers of the loop stand to the digits so far, and to what these are divided by. Behind the third
--- digit after the point the rest only says that `thousandths` is the exact number without its end.
-abbrev pub stands : (thousandths worth : ℕ) → Bool → (digits parts : ℕ) → Type 0
-stands thousandths worth false digits parts =
-    (worth ≡ 1000) × (parts ≡ 0) × (thousandths ≡ 1000 * digits)
-stands thousandths worth true digits parts =
-    ((worth ≡ 100) × (parts ≡ 1) × (thousandths ≡ 1000 * digits))
+-- How the two numbers of the loop stand to the digits so far, and to what these are divided by. From the third digit
+-- behind the point on, `thousandths` is the exact number without its end.
+abbrev pub stands : (thousandths worth digits parts : ℕ) → Type 0
+stands thousandths worth digits parts =
+    ((worth ≡ 1000) × (parts ≡ 0) × (thousandths ≡ 1000 * digits))
+    ⊎ ((worth ≡ 100) × (parts ≡ 1) × (thousandths ≡ 1000 * digits))
     ⊎ ((worth ≡ 10) × (parts ≡ 10) × (thousandths ≡ 100 * digits))
     ⊎ ((worth ≡ 1) × (parts ≡ 100) × (thousandths ≡ 10 * digits))
     ⊎ ((worth ≡ 0) × (1 ≤ parts) × (thousandths * parts ≤ 1000 * digits)
@@ -47,8 +34,6 @@ stands thousandths worth true digits parts =
 
 abbrev pub hundredths {𝓁} : hundredths-given {𝓁, _}
 hundredths = record {
-  loop-byte = λ now. (digits : ℕ) × (parts : ℕ)
-      × (fraction digits parts now.byte-iterator ≡ fraction 0 0 now.number.now)
-      × (now.minus ≡ true → digits ≡ 0)
-      × stands now.thousandths now.worth now.behind digits parts;
+  loop-byte = λ now. (digits : ℕ) × (parts : ℕ) × stands now.thousandths now.worth digits parts
+      × (fraction digits parts now.byte-iterator ≡ fraction 0 0 now.number.now) × (now.minus ≡ true → digits ≡ 0);
 }
