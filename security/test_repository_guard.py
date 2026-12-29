@@ -65,6 +65,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "%s"
 """ % ("0a" * 32)
 LOCK = '[[package]]\nname = "hue-reader"\nversion = "0.1.0"\n' + OTHER
+HOUSE_ONLY = '[[package]]\nname = "house"\nversion = "0.0.0"\n' + OTHER
+HOUSE_LOCK = HOUSE_ONLY + '[[package]]\nname = "decisions"\nversion = "0.0.0"\n'
 
 
 class RustTests(unittest.TestCase):
@@ -96,20 +98,56 @@ class RustTests(unittest.TestCase):
         with self.assertRaisesRegex(GuardError, 'crates.io'):
             self.check(LOCK, b'[package]\nname = "another"\n')
 
+    def check_house(self, manifest, lock=HOUSE_LOCK, name='decisions'):
+        """A house that uses the package of another folder here."""
+        files = {'decisions/Cargo.toml': f'[package]\nname = "{name}"\n', 'decisions/Cargo.lock': f'[[package]]\nname = "{name}"\nversion = "0.0.0"\n',
+                 'house/Cargo.toml': manifest if '[package]' in manifest else '[package]\nname = "house"\n' + manifest, 'house/Cargo.lock': lock}
+        check_rust_packages({file: text.encode() for file, text in files.items()})
+
     def test_package_of_another_folder_only_by_a_path_that_leads_to_it(self):
-        def check(wanted, name='decisions', ours='[[package]]\nname = "decisions"\nversion = "0.0.0"\n'):
-            manifests = {'decisions/Cargo.toml': f'[package]\nname = "{name}"\n'.encode(), 'decisions/Cargo.lock': b'package = []\n',
-                         'house/Cargo.toml': f'[package]\nname = "house"\n[dependencies]\ndecisions = {wanted}\n'.encode(),
-                         'house/Cargo.lock': ('[[package]]\nname = "house"\nversion = "0.0.0"\n' + ours).encode()}
-            check_rust_packages(manifests)
-        check('{ path = "../decisions" }')
-        for wanted, name in (('{ path = "../../decisions" }', 'decisions'), ('{ path = "/tmp/decisions" }', 'decisions'),
-                             ('{ path = "../house" }', 'decisions'), ('{ path = "../decisions" }', 'another')):
-            with self.subTest(wanted=wanted, name=name), self.assertRaisesRegex(GuardError, 'a path in a Cargo.toml'):
-                check(wanted, name)
+        self.check_house('[dependencies]\ndecisions = { path = "../decisions" }\n')
+        self.check_house('[dev-dependencies.decisions]\npath = "../decisions"\n')
+        self.check_house('[dependencies.decisions]\npath = "../decisions"\n[dev-dependencies.decisions]\npath = "../decisions"\n')
+        for wanted in ('{ path = "../../decisions" }', '{ path = "/tmp/decisions" }', '{ path = "../house" }',
+                       '{ path = "../decisions", version = "1.0" }', '{ path = "../decisions", package = "other" }'):
+            for table in ('dependencies', 'dev-dependencies'):
+                with self.subTest(wanted=wanted, table=table), self.assertRaisesRegex(GuardError, 'by its own name'):
+                    self.check_house(f'[{table}]\ndecisions = {wanted}\n')
+        with self.assertRaisesRegex(GuardError, 'by its own name'):
+            self.check_house('[dependencies]\nhue = { path = "../hue" }\n')
         # Without the path nobody has said that this package is ours.
         with self.assertRaisesRegex(GuardError, 'crates.io'):
-            check('"1.0"')
+            self.check_house('[dependencies]\ndecisions = "1.0"\n')
+
+    def test_a_package_has_the_name_of_its_folder(self):
+        with self.assertRaisesRegex(GuardError, 'the name of its folder'):
+            self.check_house('[dependencies]\ndecisions = { path = "../decisions" }\n', name='another')
+
+    def test_what_can_bring_packages_or_run_a_program_is_red_until_somebody_has_looked_at_it(self):
+        self.check_house('[dependencies]\nother = { version = "1.0", features = ["std"], default-features = false }\n', HOUSE_ONLY)
+        for table in ('[build-dependencies]\nother = "1.0"', '[target."cfg(unix)".dependencies]\nother = "1.0"',
+                      '[patch.crates-io]\nother = "1.0"', '[replace]\n"other:1.0.0" = "1.0"', '[workspace]',
+                      '[dev_dependencies]\nother = "1.0"', '[package]\nname = "house"\nbuild = "make.rs"',
+                      '[package]\nname = "house"\nworkspace = "../other"', '[package]\nname = "house"\nlinks = "other"'):
+            with self.subTest(table=table), self.assertRaisesRegex(GuardError, 'nobody has looked at it'):
+                self.check_house(table + '\n', HOUSE_ONLY)
+        for path in ('house/build.rs', 'house/src/Build.rs'):
+            with self.subTest(path=path), self.assertRaisesRegex(GuardError, 'while it builds'):
+                source_path(path)
+
+    def test_a_package_from_somewhere_else_is_red_whatever_the_lock_file_says(self):
+        for how in ('git = "https://example.com/other"', 'version = "1.0", registry = "elsewhere"', 'workspace = true',
+                    'version = "1.0", package = "another"', 'version = "1.0", registry-index = "https://example.com"'):
+            for table in ('dependencies', 'dev-dependencies'):
+                with self.subTest(how=how, table=table), self.assertRaisesRegex(GuardError, 'by its own name'):
+                    self.check_house(f'[{table}]\nother = {{ {how} }}\n', HOUSE_ONLY)
+
+    def test_each_package_of_ours_stands_in_the_lock_file_once(self):
+        ours = '[dependencies]\ndecisions = { path = "../decisions" }\n'
+        twice = HOUSE_LOCK + '[[package]]\nname = "decisions"\nversion = "2.0.0"\n'
+        for lock in (twice, HOUSE_ONLY, OTHER):
+            with self.subTest(lock=lock), self.assertRaisesRegex(GuardError, 'not there once'):
+                self.check_house(ours, lock)
 
     def test_whole_repository_with_rust(self):
         project = Path(__file__).resolve().parents[1].joinpath('pyproject.toml').read_text()
