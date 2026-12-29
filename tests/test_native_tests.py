@@ -16,11 +16,12 @@ from scripts import native_tests
 ROOT = Path(__file__).resolve().parents[1]
 LAMP, LIST = "src/hue_lamp.rt", "tests/native.tests"
 SOURCE = (ROOT / LAMP).read_text(encoding="utf-8")
+CONTRACTS = re.findall(r"ensures (\w+) \{", SOURCE)
 MISTAKES = re.findall(r'^(\S+) refuses "(.*)" for "(.+)" because of (\w+)$', (ROOT / LIST).read_text(encoding="utf-8"), re.M)
 
 
-def crate(kind, file, **facts):
-    return {"kind": kind, "root": file, "srcs": [file], "proved": True, "proves_on_build": True, **facts}
+def crate(kind, file):
+    return {"kind": kind, "root": file, "srcs": [file], "proved": True, "proves_on_build": True}
 
 
 class NativeTests(unittest.TestCase):
@@ -28,10 +29,10 @@ class NativeTests(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.repo, self.compiler, self.bazel = (Path(folder.name, name) for name in ("repo", "compiler", "bazel"))
-        for file in (ROOT / "MODULE.bazel", ROOT / "MODULE.bazel.lock", ROOT / LIST, *ROOT.glob("src/*.rt")):
-            copy = self.repo / file.relative_to(ROOT)
-            copy.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy(file, copy)
+        shutil.copytree(ROOT / "src", self.repo / "src")
+        (self.repo / "tests").mkdir()
+        for file in ("MODULE.bazel", "MODULE.bazel.lock", LIST):
+            shutil.copy(ROOT / file, self.repo / file)
         self.compiler.write_text("a made-up compiler")
         self.bazel.write_text("a made-up Bazel")
         self.commit, self.changes = "a1b2c3", ""
@@ -40,11 +41,10 @@ class NativeTests(unittest.TestCase):
             "//:hue_lamp.dev": crate("_dev", "//:" + LAMP),
             "//:hue_lamp_files": {"kind": "filegroup", "srcs": ["//:BUILD.bazel", "//:src/reconciler.rt"]},
             "//:hue_lamp_main": crate("_binary", "//:src/hue_lamp_main.rt"),
-            "//:hue_lamp_test": {"kind": "_crate_test", "tags": ["runs_program"]},
+            "//:hue_lamp_test": {"kind": "_crate_test"},
             "//:hue_lamp_test_harness": crate("_binary", "@rattle//bazel/harness:plain.rt"),
         }
-        self.exit, self.ran = 0, re.findall(r"#\[test\]\nfn (\w+)", SOURCE)
-        self.contracts = re.findall(r"ensures (\w+) \{", SOURCE)
+        self.ran, self.exit, self.refused_by = re.findall(r"#\[test\]\nfn (\w+)", SOURCE), 0, CONTRACTS
         self.asked, self.planted = [], []
         patch = mock.patch.multiple(
             native_tests, ROOT=self.repo, RATTLE=Path(folder.name), COMPILER=self.compiler, run_program=self.run_program,
@@ -58,14 +58,16 @@ class NativeTests(unittest.TestCase):
         said, code = "", 0
         if command[1:] in (["rev-parse", "HEAD"], ["status", "--porcelain"]):
             said = self.commit + "\n" if "HEAD" in command else self.changes
-        elif command[0] == str(self.bazel):
-            way = command[4]
+        elif command[0] != str(self.bazel):
+            self.planted.append((self.copy / LAMP).read_text(encoding="utf-8"))
+            said = "".join(f"goal returns-clause-{contract}, line 9\n" for contract in self.refused_by)
+        else:
             self.asked.append(command[4:])
-            if way == "query":
+            if command[4] == "query":
                 kinds = {list: "stringListValue", bool: "booleanValue", str: "stringValue"}
                 said = "\n".join(json.dumps({"rule": {"name": label, "ruleClass": rule["kind"], "attribute": [
                     {"name": fact, kinds[type(it)]: it} for fact, it in rule.items()]}}) for label, rule in self.rules.items())
-            elif way == "test":
+            elif command[4] == "test":
                 code = self.exit
                 for label in (word for word in command if word.endswith("_test")):
                     log = self.repo / "bazel-testlogs" / label.strip("/:") / "test.log"
@@ -73,9 +75,6 @@ class NativeTests(unittest.TestCase):
                     log.write_text("".join(f"ok      hue_lamp::{name}\n" for name in self.ran) + "ignored hue_lamp::more\n")
             else:
                 self.copy = Path(cwd)
-        else:
-            self.planted.append((self.copy / LAMP).read_text(encoding="utf-8"))
-            said = "".join(f"goal returns-clause-{contract}, line 9\n" for contract in self.contracts)
         return SimpleNamespace(returncode=code, stdout=said, stderr="")
 
     def prove(self):
@@ -98,7 +97,8 @@ class NativeTests(unittest.TestCase):
         self.assertIn("green: everything is proved, 20 tests ran, and the prover refused 23 planted mistakes\n", self.prove())
         query, test, run = self.asked
         self.assertEqual(query, ["query", "--lockfile_mode=error", "--output=streamed_jsonproto", "//..."])
-        self.assertEqual(test[1:6], ["--lockfile_mode=error", "--jobs=1", "--keep_going", "--nocache_test_results", "--test_output=errors"])
+        self.assertEqual(test[1:6], ["--lockfile_mode=error", "--jobs=1", "--keep_going", "--nocache_test_results",
+                                     "--test_output=errors"])
         self.assertEqual(test[6:], [label for label in self.rules if label != "//:hue_lamp.dev"])
         self.assertEqual((run[1], run[3]), ("--lockfile_mode=error", "//:hue_lamp.dev"))
         self.assertEqual(self.planted, [SOURCE.replace(right, wrong) for _, wrong, right, _ in MISTAKES])
@@ -113,8 +113,7 @@ class NativeTests(unittest.TestCase):
         self.assert_red("only in tests/native.tests: .* hue_on_full\n .*only in the sources: .* hue_on_fill$")
 
     def test_one_more_test_that_is_not_in_the_list(self):
-        more = "#[test]\n#[should_panic(expected = \"x\")]\nfn more() {}\n"
-        self.change("#[test]", more + "#[test]")
+        self.change("#[test]", "#[test]\n#[should_panic(expected = \"x\")]\nfn more() {}\n#[test]")
         self.assert_red("only in the sources: src/hue_lamp.rt tests more$")
 
     def test_a_test_in_a_file_that_no_crate_reads(self):
@@ -155,7 +154,7 @@ class NativeTests(unittest.TestCase):
     def test_a_contract_that_is_taken_out(self):
         line = "    ensures never_another_number { result ≤ 2 }\n"
         for old, new, numbers in ((line, "", "17 ensures, 0 requires, 3"), (line, "//" + line, "17 ensures, 0 requires, 3"),
-                                  (line, "/*" + line + "*/", "17 ensures, 0 requires, 3"), ("#[total]\n", "", "18 ensures, 0 requires, 2"),
+                                  (line, f"/*{line}*/", "17 ensures, 0 requires, 3"), ("#[total]\n", "", "18 ensures, 0 requires, 2"),
                                   (line, line + "    requires { ⊥ }\n", "18 ensures, 1 requires, 3")):
             with self.subTest(new=new, numbers=numbers):
                 self.change(old, new)
@@ -163,8 +162,13 @@ class NativeTests(unittest.TestCase):
                 (self.repo / LAMP).write_text(SOURCE, encoding="utf-8")
 
     def test_a_planted_mistake_that_the_prover_accepts(self):
-        self.contracts.remove("never_another_number")
+        self.refused_by = [contract for contract in CONTRACTS if contract != "never_another_number"]
         self.assert_red("not refuse this mistake .* because of never_another_number$", ["query", "test", "run"])
+
+    def test_each_contract_has_a_planted_mistake_that_fits_the_source(self):
+        self.assertEqual({contract for *_, contract in MISTAKES}, set(CONTRACTS))
+        for file, _, right, _ in MISTAKES:
+            self.assertEqual((ROOT / file).read_text(encoding="utf-8").count(right), 1, right)
 
     def test_the_names_that_a_macro_makes(self):
         text = "#[test]\nfn one() {}\nmacro_rules! m { () => { $(#[test]\nfn $name() {})+ } }\nm! {\n    two:\n        a: 1;\n    three:\n}"
@@ -183,19 +187,10 @@ class NativeTests(unittest.TestCase):
         self.assertEqual(self.compiler.read_text(), "a made-up Bazel")
 
 
-class Files(unittest.TestCase):
-    def test_each_contract_has_a_planted_mistake_that_fits_the_source(self):
-        self.assertEqual({contract for *_, contract in MISTAKES}, set(re.findall(r"ensures (\w+) \{", SOURCE)))
-        for file, _, right, _ in MISTAKES:
-            self.assertEqual((ROOT / file).read_text(encoding="utf-8").count(right), 1, right)
-
-    def test_the_workflow_runs_always_and_may_only_read(self):
+class Workflow(unittest.TestCase):
+    def test_it_runs_always_and_may_only_read(self):
         text = (ROOT / ".github/workflows/native-proof.yml").read_text(encoding="utf-8")
         self.assertIn("\non:\n  pull_request:\n  push:\n    branches: [main]\npermissions:\n  contents: read\nconcurrency:\n", text)
         self.assertIn(f"          ref: {native_tests.RIGHT['Rattle']}\n", text)
         self.assertIn("    runs-on: ubuntu-26.04\n", text)
         self.assertNotRegex(text, r"\bif:|continue-on-error|\|\| (true|:)|set \+e|secrets|write")
-
-
-if __name__ == "__main__":
-    unittest.main()

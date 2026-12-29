@@ -1,21 +1,13 @@
 load("@rattle//bazel:rules.bzl", "rattle_binary", "rattle_library", "rattle_test")
 
 # It needs nothing of the standard library, so it has no way to a clock, a network, a file or the heap.
-rattle_library(
-    name = "hue_lamp",
-    root = "src/hue_lamp.rt",
-    srcs = ["src/hue_lamp.rt"],
-)
+rattle_library(name = "hue_lamp", srcs = ["src/hue_lamp.rt"], root = "src/hue_lamp.rt")
 
-rattle_test(
-    name = "hue_lamp_test",
-    size = "small",
-    crate = ":hue_lamp",
-)
+rattle_test(name = "hue_lamp_test", size = "small", crate = ":hue_lamp")
 
 rattle_binary(
     name = "hue_lamp_main",
-    root = "src/hue_lamp_main.rt",
     srcs = ["src/hue_lamp_main.rt"],
+    root = "src/hue_lamp_main.rt",
     deps = [":hue_lamp", "@rattle//library/std"],
 )

@@ -86,10 +86,8 @@ def ask_for_rules(bazel):
     rules = {}
     for line in answer([*bazel, "query", LOCKED, "--output=streamed_jsonproto", "//..."], ROOT).splitlines():
         rule = json.loads(line)["rule"]
-        rules[rule["name"]] = {"kind": rule["ruleClass"]}
-        for fact in rule["attribute"]:
-            value = fact.get("stringListValue", fact.get("booleanValue", fact.get("stringValue")))
-            rules[rule["name"]][fact["name"]] = value
+        facts = {it["name"]: it.get("stringListValue", it.get("booleanValue", it.get("stringValue"))) for it in rule["attribute"]}
+        rules[rule["name"]] = {**facts, "kind": rule["ruleClass"]}
     return rules
 
 
