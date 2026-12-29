@@ -64,7 +64,9 @@ pub struct Keeper {
     /// put in its place, out of a backup for example.
     folder: Folder,
     name: OsString,
-    lock: File, // it holds the lock until this keeper is gone
+    /// It holds the lock until this keeper is gone. A program that this one is just starting would hold it for a moment
+    /// too, but the house starts none.
+    lock: File,
     kept: Option<String>,
 }
 

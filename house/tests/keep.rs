@@ -6,6 +6,7 @@ use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, UNIX_EPOCH};
 
@@ -61,47 +62,29 @@ fn identity(path: &Path) -> (u64, i64, i64) {
     (meta.ino(), meta.mtime(), meta.mtime_nsec())
 }
 
-#[derive(Debug, PartialEq, Eq)]
-struct State {
-    name: String,
-    mode: u32,
-    inode: u64,
-    links: u64,
-    owner: (u32, u32),
-    modified: (i64, i64),
-    body: Vec<u8>,
-}
-
-fn picture(root: &Path) -> Vec<State> {
-    fn walk(root: &Path, directory: &Path, states: &mut Vec<State>) {
-        for entry in fs::read_dir(directory).unwrap() {
-            let path = entry.unwrap().path();
-            let meta = fs::symlink_metadata(&path).unwrap();
-            let body = if meta.is_file() {
-                fs::read(&path).unwrap()
-            } else if meta.file_type().is_symlink() {
-                fs::read_link(&path).unwrap().to_string_lossy().into_owned().into_bytes()
-            } else {
-                Vec::new()
-            };
-            states.push(State {
-                name: path.strip_prefix(root).unwrap().to_string_lossy().into_owned(),
-                mode: meta.mode(),
-                inode: meta.ino(),
-                links: meta.nlink(),
-                owner: (meta.uid(), meta.gid()),
-                modified: (meta.mtime(), meta.mtime_nsec()),
-                body,
-            });
-            if meta.is_dir() {
-                walk(root, &path, states);
-            }
+/// Everything below a folder, one line for each file.
+fn picture(folder: &Path) -> Vec<String> {
+    let mut all = Vec::new();
+    for entry in fs::read_dir(folder).unwrap() {
+        let path = entry.unwrap().path();
+        let about = fs::symlink_metadata(&path).unwrap();
+        let body = if about.is_file() { fs::read(&path).unwrap() } else { Vec::new() };
+        let (rights, owner, link) = (about.mode(), about.uid(), fs::read_link(&path).ok());
+        let file = (about.ino(), about.nlink(), about.mtime(), about.mtime_nsec());
+        all.push(format!("{path:?} {rights:o} {owner} {link:?} {file:?} {body:?}"));
+        if about.is_dir() {
+            all.extend(picture(&path));
         }
     }
-    let mut states = Vec::new();
-    walk(root, root, &mut states);
-    states.sort_by(|a, b| a.name.cmp(&b.name));
-    states
+    all.sort();
+    all
+}
+
+/// A program that is just being started holds everything for a moment that this one has open, also a lock. So no test may
+/// start one while another test looks whether a lock is free again.
+fn alone() -> MutexGuard<'static, ()> {
+    static ONE: Mutex<()> = Mutex::new(());
+    ONE.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 fn failed_without_touching(case: &str, folder: &Folder, path: &Path, wanted: No) {
@@ -241,6 +224,7 @@ fn chown_nobody(path: &Path) {
 
 #[test]
 fn not_ours_matches_the_test_user() {
+    let _alone = alone();
     let folder = Folder::new("not-ours");
     if fs::metadata("/proc/self").unwrap().uid() != 0 {
         assert_eq!(Keeper::open(Path::new("/etc/passwd")).err(), Some(No::NotOurs), "ordinary user: /etc/passwd");
@@ -362,6 +346,7 @@ fn lock_is_held_until_keeper_or_process_ends() {
         }
     }
 
+    let _alone = alone();
     let folder = Folder::new("locking");
     let path = folder.path.join("text");
     let lock = beside(&path, ".lock");
@@ -422,6 +407,7 @@ fn crashes_leave_a_whole_new_enough_text() {
         }
     }
 
+    let _alone = alone();
     let folder = Folder::new("crashes");
     let executable = env::current_exe().unwrap();
     let mut chance = 0x9e37_79b9_7f4a_7c15_u64;
@@ -483,6 +469,7 @@ fn rights_are_600_with_umask_zero() {
         return;
     }
 
+    let _alone = alone();
     let folder = Folder::new("umask");
     let status = Command::new("sh")
         .arg("-c")
@@ -550,6 +537,7 @@ fn folder_can_move_away_and_back() {
 
 #[test]
 fn text_sizes_and_contents() {
+    let _alone = alone();
     let folder = Folder::new("texts");
     let path = folder.path.join("text");
     write_file(&path, b"start");
