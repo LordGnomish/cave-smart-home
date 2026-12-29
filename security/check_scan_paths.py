@@ -49,6 +49,18 @@ def bandit(doc,rc,trusted):
     need(all(set(x)==set(total) for x in per),"BANDIT_METRIC_KEYS")
     need(all(sum(x[k] for x in per)==total[k] for k in total),"BANDIT_METRIC_TOTALS")
     return len(expected)
+# Bandit reports each use of subprocess: B404 for the import and B603 for the call.
+# Both are of low severity and high confidence.
+SHARED_FUNCTION = "security/run_program.py"
+def without_shared_function(doc):
+    """Take the two findings of the shared function out of a Bandit report. There may be no others."""
+    found=sorted((path(x["filename"]),x["test_id"]) for x in doc["results"])
+    need(found==[(SHARED_FUNCTION,"B404"),(SHARED_FUNCTION,"B603")],"HELPER_FINDINGS")
+    doc["results"]=[]
+    for name,counts in doc["metrics"].items():
+        if name=="_totals" or path(name)==SHARED_FUNCTION:
+            counts["SEVERITY.LOW"]-=2; counts["CONFIDENCE.HIGH"]-=2
+    return doc
 def read_json(raw):
     def pairs(xs):
         result={}
@@ -64,7 +76,9 @@ LISTS = {"references": sorted(REFERENCES), "helpers": sorted(HELPERS)}
 EXPECTED = LISTS["references"] + LISTS["helpers"]
 CONFIG = "security/semgrep.yml"
 CONFIG_BLOB = "9bcc8feb11e256ce2c127e94e97c0808bd59ac17"
-def inventory(root, expected=EXPECTED, config_blob=CONFIG_BLOB):
+HELPER_CONFIG = "security/semgrep-helpers.yml"
+CONFIGS = {"references": CONFIG, "helpers": HELPER_CONFIG}
+def inventory(root, expected=(*EXPECTED, HELPER_CONFIG), config_blob=CONFIG_BLOB):
     root=root.resolve(strict=True)
     raw=run_program([GIT,"-C",str(root),"ls-files","--stage","-z"],check=True,capture_output=True,timeout=15).stdout
     need(0<len(raw)<=1024*1024,"TRACKED_METADATA_BOUNDS")
@@ -73,8 +87,8 @@ def inventory(root, expected=EXPECTED, config_blob=CONFIG_BLOB):
         if not row: continue
         meta,name=row.split(b"\t",1); mode,blob,stage=meta.decode("ascii").split()
         name=name.decode("utf-8",errors="strict")
-        if not (name.lower().endswith((".py",".pyi",".pyw")) or name==CONFIG): continue
-        if name!=CONFIG: need(path(name)==name,"TRACKED_CANONICAL")
+        if not (name.lower().endswith((".py",".pyi",".pyw")) or name in CONFIGS.values()): continue
+        if name not in CONFIGS.values(): need(path(name)==name,"TRACKED_CANONICAL")
         need(mode in ("100644","100755") and stage=="0" and re.fullmatch(r"[a-f0-9]{40}",blob) is not None,"TRACKED_MODE")
         need(name not in entries,"TRACKED_DUPLICATE")
         f=root/name
@@ -89,7 +103,9 @@ def inventory(root, expected=EXPECTED, config_blob=CONFIG_BLOB):
     return entries
 
 KNOWN_SEMGREP = ("cave-reference-no-dynamic-code", "cave-reference-no-process-execution",
-                 "cave-reference-no-network-import", "cave-reference-no-unsafe-deserialization")
+                 "cave-reference-no-network-import", "cave-reference-no-unsafe-deserialization",
+                 "cave-helper-no-dynamic-code", "cave-helper-no-subprocess", "cave-helper-no-process-execution",
+                 "cave-helper-no-shell", "cave-helper-no-other-address")
 def diagnostic(doc, tool, trusted):
     """Fixed aggregate only, never raw finding text, file names or unknown rule IDs."""
     summary={"tool":tool,"expected":len(trusted),"findings":None,"errors":None,
@@ -125,19 +141,21 @@ def main(argv):
     root=Path(__file__).resolve().parents[1]
     if argv==["prepare"]:
         print(json.dumps(inventory(root),sort_keys=True,separators=(",",":")))
-    elif len(argv)==2 and argv[0]=="targets":
+    elif len(argv)==3 and argv[0]=="targets":
         before=read_json(Path(argv[1]).read_bytes());need(before==inventory(root),"INVENTORY_DRIFT")
-        sys.stdout.buffer.write(b"".join(("/src/"+n).encode()+b"\x00" for n in EXPECTED))
-    elif len(argv)==6 and argv[0]=="verify":
+        sys.stdout.buffer.write(b"".join(("/src/"+n).encode()+b"\x00" for n in LISTS[argv[2]]))
+    elif len(argv)==7 and argv[0]=="verify":
         before=read_json(Path(argv[1]).read_bytes());need(before==inventory(root),"INVENTORY_DRIFT")
         semgrep_report=read_json(Path(argv[3]).read_bytes())
         bandit_report=read_json(Path(argv[5]).read_bytes())
-        print(json.dumps(diagnostic(semgrep_report,"semgrep",EXPECTED),sort_keys=True))
-        print(json.dumps(diagnostic(bandit_report,"bandit",EXPECTED),sort_keys=True))
-        need(argv[2]=="0" and argv[4]=="0","SCANNER_EXIT")
-        s=semgrep(semgrep_report,0,EXPECTED)
-        b=bandit(bandit_report,0,EXPECTED)
-        print(json.dumps({"scope":len(EXPECTED),"semgrep":s,"bandit":b,"config_sha256":before[CONFIG]["sha256"],"inventory_sha256":hashlib.sha256(json.dumps(before,sort_keys=True,separators=(",",":")).encode()).hexdigest()},sort_keys=True))
+        name=argv[6]; trusted=LISTS[name]; helpers=name=="helpers"
+        print(json.dumps(diagnostic(semgrep_report,"semgrep",trusted),sort_keys=True))
+        print(json.dumps(diagnostic(bandit_report,"bandit",trusted),sort_keys=True))
+        need(argv[2]=="0" and argv[4]==("1" if helpers else "0"),"SCANNER_EXIT")
+        if helpers: bandit_report=without_shared_function(bandit_report)
+        s=semgrep(semgrep_report,0,trusted)
+        b=bandit(bandit_report,0,trusted)
+        print(json.dumps({"list":name,"scope":len(trusted),"semgrep":s,"bandit":b,"config_sha256":before[CONFIGS[name]]["sha256"],"inventory_sha256":hashlib.sha256(json.dumps(before,sort_keys=True,separators=(",",":")).encode()).hexdigest()},sort_keys=True))
     else: raise CoverageError("USAGE")
 
 if __name__=="__main__":

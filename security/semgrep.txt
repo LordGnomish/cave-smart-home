@@ -1,0 +1,12 @@
+# Examples for semgrep.yml. "semgrep scan --test" reads them, nobody runs them.
+# The line below "ruleid:" must be red and the line below "ok:" must not be red.
+
+# A reference module that imports subprocess is red, and so is one that uses shell=True.
+# ruleid: cave-reference-no-process-execution
+import subprocess
+# ruleid: cave-reference-no-process-execution
+from subprocess import run
+# ruleid: cave-reference-no-process-execution
+subprocess.run("ls", shell=True)
+# ok: cave-reference-no-process-execution
+import json

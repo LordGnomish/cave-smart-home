@@ -1,0 +1,88 @@
+# Examples for semgrep-helpers.yml. "semgrep scan --test" reads them, nobody runs them.
+# The line below "ruleid:" must be red and the line below "ok:" must not be red.
+
+# A script that starts a program without the shared function is red.
+# ruleid: cave-helper-no-subprocess
+import subprocess
+# ruleid: cave-helper-no-subprocess
+from subprocess import run
+# ruleid: cave-helper-no-subprocess
+subprocess.run(["/bin/ls"], timeout=5)
+# ruleid: cave-helper-no-process-execution
+asyncio.create_subprocess_exec("/bin/ls")
+# ruleid: cave-helper-no-process-execution
+asyncio.create_subprocess_shell("ls")
+# ruleid: cave-helper-no-process-execution
+pty.spawn("/bin/ls")
+# ruleid: cave-helper-no-process-execution
+os.system("ls")
+# ruleid: cave-helper-no-process-execution
+os.popen("ls")
+# ruleid: cave-helper-no-process-execution
+os.execvpe("ls", ["ls"], {})
+# ruleid: cave-helper-no-process-execution
+os.spawnl(os.P_WAIT, "/bin/ls", "ls")
+# ruleid: cave-helper-no-process-execution
+os.posix_spawnp("ls", ["ls"], {})
+# ok: cave-helper-no-subprocess, cave-helper-no-process-execution
+run_program(["/bin/ls"], timeout=5)
+
+# shell=True is red everywhere.
+# ruleid: cave-helper-no-shell
+start("ls", shell=True)
+# ruleid: cave-helper-no-shell
+start("ls", shell=flag)
+# ruleid: cave-helper-no-shell
+start("ls", **{"shell": True})
+# ok: cave-helper-no-shell
+run_program(["/bin/ls"], timeout=5, text=True)
+
+# A connection to another address than 127.0.0.1 is red.
+# ruleid: cave-helper-no-other-address
+connection.connect(("192.0.2.1", 443))
+# ruleid: cave-helper-no-other-address
+connection.connect(("127.0.0.1.example.com", 443))
+# ruleid: cave-helper-no-other-address
+connection.connect((host, 443))
+# ruleid: cave-helper-no-other-address
+connection.connect_ex(("192.0.2.1", 443))
+# ruleid: cave-helper-no-other-address
+connection.sendto(b"hello", ("192.0.2.1", 53))
+# ruleid: cave-helper-no-other-address
+connection.bind(("0.0.0.0", 0))
+# ruleid: cave-helper-no-other-address
+socket.create_connection(("example.com", 443), timeout=5)
+# ruleid: cave-helper-no-other-address
+socket.create_server(("", 0))
+# ruleid: cave-helper-no-other-address
+asyncio.open_connection("example.com", 443)
+# ruleid: cave-helper-no-other-address
+http.client.HTTPConnection("example.com")
+# ruleid: cave-helper-no-other-address
+http.client.HTTPSConnection("example.com")
+# ruleid: cave-helper-no-other-address
+http.server.ThreadingHTTPServer(("", 0), handler)
+# ruleid: cave-helper-no-other-address
+import httpx
+# ruleid: cave-helper-no-other-address
+from requests import get
+# ruleid: cave-helper-no-other-address
+import smtplib
+# ruleid: cave-helper-no-other-address
+import urllib.request
+# ok: cave-helper-no-other-address
+connection.connect(("127.0.0.1", 443))
+# ok: cave-helper-no-other-address
+connection.sendto(b"hello", ("127.0.0.1", 53))
+# ok: cave-helper-no-other-address
+http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+# ok: cave-helper-no-other-address
+sqlite3.connect("example.sqlite")
+
+# Code from a text or from unsafe data is red, as in the reference modules.
+# ruleid: cave-helper-no-dynamic-code
+importlib.import_module("subprocess")
+# ruleid: cave-helper-no-dynamic-code
+pickle.loads(data)
+# ok: cave-helper-no-dynamic-code
+json.loads(data)

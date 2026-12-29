@@ -32,8 +32,7 @@ DEPENDENCY_FILES = re.compile(
 )
 APPLICATION_MODULES = frozenset({'idm_reference', 'hue_reference', 'goe_reference', 'mcp_reference', 'homeassistant_reference', 'zehnder_reference', 'adapter_envelope', 'sma_reference', 'reconcile'})
 HAS_PYTHON_REFERENCE = True
-# Non-runtime Python fixtures/tooling are explicitly scoped, not part of the nine
-# application modules covered by the workflow's Python SAST lane.
+# Tests and tools are not part of the nine application modules.
 REFERENCE_TESTS = frozenset({
     'tests/admission_support.py', 'tests/test_config_bounds.py',
     'tests/test_goe_decoder_contract.py', 'tests/test_homeassistant_observation_contract.py',
@@ -47,8 +46,9 @@ REFERENCE_TESTS = frozenset({
 })
 GUARD_TOOLS = frozenset({'security/check_repository.py', 'security/test_repository_guard.py',
                          'security/check_scan_paths.py', 'security/test_check_scan_paths.py',
-                         'security/run_program.py', 'security/test_run_program.py'})
-# The scanners get two lists. The nine reference modules have the stricter rules.
+                         'security/run_program.py', 'security/test_run_program.py',
+                         'security/test_two_lists.py'})
+# The scanners get two lists with rules of their own. Those for the references are stricter.
 REFERENCES = frozenset(f'{m}.py' for m in APPLICATION_MODULES)
 HELPERS = REFERENCE_TESTS | GUARD_TOOLS
 APPROVED_PYTHON_PATHS = REFERENCES | HELPERS
@@ -92,6 +92,9 @@ def check_text(path: str, data: bytes) -> list[str]:
     if len(data) > MAX_FILE or b"\x00" in data:
         raise GuardError("oversized or non-text tracked file")
     text = data.decode("utf-8", errors="strict")
+    # A Python file without the ending .py starts with a line that names Python.
+    if re.match("#!.*python", text) and path not in APPROVED_PYTHON_PATHS:
+        raise GuardError("new Python source/tool requires explicit scanner scope")
     findings = [name for name, regex in RULES if regex.search(text)]
     if path.endswith(".py") and "/" not in path:
         tree = ast.parse(text, filename=path)
