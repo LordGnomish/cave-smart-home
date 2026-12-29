@@ -1,7 +1,7 @@
 //! Everything that the house knows, and one step for each question. The program around it has one [`Inside`] under one
 //! lock, so nothing can change between the look at the session and the answer.
 
-use crate::book::Book;
+use crate::book::{Book, Found};
 use crate::heard::{Heard, Moment, Report, Taken, Why};
 use crate::home::Home;
 use crate::line::{Line, Next, Place, Places};
@@ -102,10 +102,10 @@ impl Inside {
 
         let parsed = question::read(head, &self.address);
         let mark = parsed.session.as_deref().map(mark_of);
-        let moment = self.book.moment(mark.as_deref(), parsed.from_us);
-        let shape = self.shape(parsed.asked.as_ref(), mark.as_deref());
-        let decision = answer::may_answer(shape, moment);
-        if !self.write_down(mark.as_deref(), moment) {
+        let found = self.book.finds(mark.as_deref(), parsed.from_us);
+        let shape = self.shape(parsed.asked.as_ref(), &found);
+        let decision = answer::may_answer(shape, found.moment());
+        if !self.write_down(&found) {
             return empty(503);
         }
 
@@ -114,12 +114,12 @@ impl Inside {
             (Decision::NotAllowed, _) => empty(403),
             (Decision::WrongForm, _) => empty(400),
             (Decision::Answer, Some(Asked::Values { ask, room })) => {
-                let may_see = |room: &str| self.sees(mark.as_deref(), room, moment);
+                let may_see = |room: &str| self.sees(&found, room);
                 let body = says::values(&self.home, &self.heard, clocks.stopwatch, room.as_deref(), ask, &may_see);
                 json(body)
             }
             (Decision::Answer, Some(Asked::Names { ask })) => {
-                let may_see = |room: &str| self.sees(mark.as_deref(), room, moment);
+                let may_see = |room: &str| self.sees(&found, room);
                 json(says::names(&self.home, ask, &may_see))
             }
             (Decision::Answer, Some(Asked::Line)) => self.open_line(mark.as_deref(), clocks.stopwatch),
@@ -136,16 +136,15 @@ impl Inside {
         let Some(open) = self.lines.get_mut(&number) else {
             return Next::End;
         };
-        let moment = self.book.moment(Some(&open.mark), true);
+        let found = self.book.finds(Some(&open.mark), true);
         let book = &self.book;
         let home = &self.home;
-        let mark = open.mark.as_str();
         let may = |room: Option<&str>| {
             let right = match room {
                 None => Right::MaySee,
-                Some(room) => book.right(Some(mark), room, home.has_room(room)),
+                Some(room) => book.right(&found, room, home.has_room(room)),
             };
-            answer::may_say(right, moment)
+            answer::may_say(right, found.moment())
         };
         let next = open.line.next(clocks.stopwatch, &may);
         if next == Next::End {
@@ -183,10 +182,10 @@ impl Inside {
         std::mem::take(&mut self.troubles).into_iter().collect()
     }
 
-    fn shape(&self, asked: Option<&Asked>, mark: Option<&str>) -> Option<answer::Question> {
+    fn shape(&self, asked: Option<&Asked>, found: &Found) -> Option<answer::Question> {
         Some(match asked? {
             Asked::Values { room: Some(room), .. } => {
-                let right = self.book.right(mark, room, self.home.has_room(room));
+                let right = self.book.right(found, room, self.home.has_room(room));
                 answer::Question::Room(right)
             }
             Asked::Values { room: None, .. } => answer::Question::Home,
@@ -195,9 +194,9 @@ impl Inside {
         })
     }
 
-    fn sees(&self, mark: Option<&str>, room: &str, moment: answer::Moment) -> bool {
-        let right = self.book.right(mark, room, self.home.has_room(room));
-        answer::what_is_seen(right, moment)
+    fn sees(&self, found: &Found, room: &str) -> bool {
+        let right = self.book.right(found, room, self.home.has_room(room));
+        answer::what_is_seen(right, found.moment())
     }
 
     fn open_line(&mut self, mark: Option<&str>, now: Moment) -> Said {
@@ -223,18 +222,12 @@ impl Inside {
         let Some(open) = self.lines.remove(&number) else {
             return;
         };
-        let moment = self.book.moment(Some(&open.mark), true);
-        self.write_down(Some(&open.mark), moment);
+        let found = self.book.finds(Some(&open.mark), true);
+        self.write_down(&found);
     }
 
-    fn write_down(&mut self, mark: Option<&str>, moment: answer::Moment) -> bool {
-        let Some(session) = answer::what_is_written_down(moment) else {
-            return true;
-        };
-        let Some(mark) = mark else {
-            return true;
-        };
-        if self.book.writes_down(mark, session) { self.keep_book() } else { true }
+    fn write_down(&mut self, found: &Found) -> bool {
+        if self.book.writes_down(found) { self.keep_book() } else { true }
     }
 
     fn tell_lines(&mut self, taken: Taken, thing: &str) -> bool {
