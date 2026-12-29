@@ -96,6 +96,21 @@ class RustTests(unittest.TestCase):
         with self.assertRaisesRegex(GuardError, 'crates.io'):
             self.check(LOCK, b'[package]\nname = "another"\n')
 
+    def test_package_of_another_folder_only_by_a_path_that_leads_to_it(self):
+        def check(wanted, name='decisions', ours='[[package]]\nname = "decisions"\nversion = "0.0.0"\n'):
+            manifests = {'decisions/Cargo.toml': f'[package]\nname = "{name}"\n'.encode(), 'decisions/Cargo.lock': b'package = []\n',
+                         'house/Cargo.toml': f'[package]\nname = "house"\n[dependencies]\ndecisions = {wanted}\n'.encode(),
+                         'house/Cargo.lock': ('[[package]]\nname = "house"\nversion = "0.0.0"\n' + ours).encode()}
+            check_rust_packages(manifests)
+        check('{ path = "../decisions" }')
+        for wanted, name in (('{ path = "../../decisions" }', 'decisions'), ('{ path = "/tmp/decisions" }', 'decisions'),
+                             ('{ path = "../house" }', 'decisions'), ('{ path = "../decisions" }', 'another')):
+            with self.subTest(wanted=wanted, name=name), self.assertRaisesRegex(GuardError, 'a path in a Cargo.toml'):
+                check(wanted, name)
+        # Without the path nobody has said that this package is ours.
+        with self.assertRaisesRegex(GuardError, 'crates.io'):
+            check('"1.0"')
+
     def test_whole_repository_with_rust(self):
         project = Path(__file__).resolve().parents[1].joinpath('pyproject.toml').read_text()
         good = {'pyproject.toml': project, 'hue-reader/Cargo.toml': MANIFEST.decode(), 'hue-reader/Cargo.lock': LOCK}
