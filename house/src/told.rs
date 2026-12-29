@@ -34,33 +34,14 @@ impl Told {
         Told { line: Vec::new(), last: now, things: BTreeSet::new(), broken: false }
     }
 
+    /// The words of all lines that are whole now. After the first wrong line there is never a word again.
     pub fn takes(&mut self, bytes: &[u8], now: Moment) -> Result<Vec<Word>, Broken> {
         if self.broken {
             return Err(Broken);
         }
-        let mut words = Vec::new();
-        for &byte in bytes {
-            if byte == b'\n' {
-                let line = core::mem::take(&mut self.line);
-                let word = match self.takes_line(&line, now) {
-                    Ok(word) => word,
-                    Err(broken) => {
-                        self.broken = true;
-                        return Err(broken);
-                    }
-                };
-                if let Some(word) = word {
-                    words.push(word);
-                }
-            } else {
-                self.line.push(byte);
-                if self.line.len() > MAX_LINE {
-                    self.broken = true;
-                    return Err(Broken);
-                }
-            }
-        }
-        Ok(words)
+        let words = self.take_lines(bytes, now);
+        self.broken = words.is_err();
+        words
     }
 
     pub fn things(&self) -> Vec<String> {
@@ -71,28 +52,38 @@ impl Told {
         now.saturating_sub(self.last) >= 30_000
     }
 
-    fn takes_line(&mut self, line: &[u8], now: Moment) -> Result<Option<Word>, Broken> {
-        let word = line_word(line)?;
-        if let Some(word) = &word {
-            self.remember(word)?;
+    fn take_lines(&mut self, bytes: &[u8], now: Moment) -> Result<Vec<Word>, Broken> {
+        let (mut words, mut things) = (Vec::new(), self.things.clone());
+        for &byte in bytes {
+            if byte != b'\n' {
+                self.line.push(byte);
+                if self.line.len() > MAX_LINE {
+                    return Err(Broken);
+                }
+                continue;
+            }
+            let line = std::mem::take(&mut self.line);
+            if let Some(word) = line_word(&line)? {
+                things.insert(word.thing().to_owned());
+                if things.len() > MAX_THINGS {
+                    return Err(Broken);
+                }
+                words.push(word);
+            }
+            self.last = now;
         }
-        self.last = now;
-        Ok(word)
+        // Only now the words go out. Those before a wrong line are lost, and nothing is known of their things.
+        self.things = things;
+        Ok(words)
     }
+}
 
-    fn remember(&mut self, word: &Word) -> Result<(), Broken> {
-        let thing = match word {
+impl Word {
+    fn thing(&self) -> &str {
+        match self {
             Word::Report(report) => &report.thing,
             Word::Doubt { thing, .. } => thing,
-        };
-        if self.things.contains(thing) {
-            return Ok(());
         }
-        if self.things.len() == MAX_THINGS {
-            return Err(Broken);
-        }
-        self.things.insert(thing.clone());
-        Ok(())
     }
 }
 
