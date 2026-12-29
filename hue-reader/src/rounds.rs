@@ -31,7 +31,8 @@ impl Round {
             Some(last) => Answer {
                 bytes: &last.bytes,
                 good_connection: true,
-                new_enough: now.saturating_sub(last.asked) < fresh_for,
+                // One that says it comes from the future is not new. Nobody knows how old it is.
+                new_enough: now.checked_sub(last.asked).is_some_and(|age| age < fresh_for),
             },
             None => Answer { bytes: &[], good_connection: false, new_enough: false },
         }
@@ -58,7 +59,8 @@ impl Rounds {
         }
     }
 
-    /// What the program does now. It never has two questions open at the same time.
+    /// What the program does now. It does one thing after the other, so it says how a question went before it asks here
+    /// again. Nothing here remembers that a question is out.
     pub fn next(&self, now: u64) -> Step {
         // Of two that are due since the same moment, this is the first one in the order.
         let first = ORDER.into_iter().min_by_key(|question| self.round(*question).due);
@@ -67,7 +69,8 @@ impl Rounds {
         if due <= now { Step::Ask(first) } else { Step::WaitUntil(due) }
     }
 
-    /// How a question went that was asked at this moment. After none there is a pause for all four, because it is the same
+    /// How a question went that was asked at this moment. Some is a whole answer of our bridge that can be read, and
+    /// nothing else: it takes the place of the one before. After none there is a pause for all four, because it is the same
     /// bridge, and it gets longer each time in a row.
     pub fn came(&mut self, question: Question, asked: u64, answer: Option<Vec<u8>>) {
         match answer {
@@ -170,6 +173,16 @@ mod tests {
         rounds.came(Question::Lights, asked, None);
         assert_eq!(rounds.next(asked), Step::WaitUntil(u64::MAX));
         assert_eq!(rounds.next(u64::MAX), Step::Ask(Question::Devices));
+    }
+
+    #[test]
+    fn an_answer_from_the_future_is_not_new_enough() {
+        let mut rounds = Rounds::new();
+        rounds.came(Question::Lights, 40, Some(vec![1]));
+        for (now, new_enough) in [(39, false), (40, true), (41, true)] {
+            let light = rounds.answers(now).light;
+            assert_eq!((light.new_enough, light.bytes), (new_enough, [1].as_slice()), "at {now}");
+        }
     }
 
     #[test]
