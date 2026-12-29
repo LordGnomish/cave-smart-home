@@ -1,0 +1,481 @@
+use decisions::{answer, json};
+use std::fmt;
+
+const MAX_MOMENT: u64 = 9_007_199_254_740_991;
+const LIMITS: json::Limits =
+    json::Limits { bytes: 262_144, deep: 4, values: 8_192, in_a_list: 1_024, keys: 16, in_a_text: 256 };
+
+pub struct Book {
+    latest: u64,
+    people: Vec<Person>,
+    sessions: Vec<Session>,
+}
+
+struct Person {
+    id: String,
+    owner: bool,
+    rooms: Option<Vec<String>>,
+    key_taken_away: Option<u64>,
+}
+
+struct Session {
+    mark: String,
+    person: String,
+    began: u64,
+    last_used: u64,
+    closed: bool,
+    last_yes: Option<u64>,
+}
+
+impl fmt::Debug for Book {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("Book { .. }")
+    }
+}
+
+impl Book {
+    pub fn read(text: &str) -> Result<Book, String> {
+        let entries = json::read(text.as_bytes(), LIMITS).map_err(reader_refusal)?;
+        let Some((root, _)) = json::first(&entries) else {
+            return Err(wrong_form("the book"));
+        };
+        if !has_fields(root, &["form", "latest", "people", "sessions"]) {
+            return Err(wrong_form("the book"));
+        }
+        let (Some("house-book-1"), Some(latest)) =
+            (root.key("form").and_then(json::Value::text), root.key("latest").and_then(as_moment))
+        else {
+            return Err(wrong_form("the book"));
+        };
+        let (people_value, people_count) = list_field(root, "people")?;
+        let (sessions_value, sessions_count) = list_field(root, "sessions")?;
+        if people_count > 16 {
+            return Err(String::from("people has more than 16 people"));
+        }
+        if sessions_count > 256 {
+            return Err(String::from("sessions has more than 256 sessions"));
+        }
+
+        let mut people = Vec::with_capacity(people_count);
+        for (index, value) in children(people_value).enumerate() {
+            let person = read_person(value, index, latest)?;
+            if people.iter().any(|old: &Person| old.id == person.id) {
+                return Err(format!("people[{index}] has an id that stands twice"));
+            }
+            people.push(person);
+        }
+
+        let mut sessions = Vec::with_capacity(sessions_count);
+        for (index, value) in children(sessions_value).enumerate() {
+            let session = read_session(value, index, latest)?;
+            if !people.iter().any(|person| person.id == session.person) {
+                return Err(format!("sessions[{index}] names a person who is not there"));
+            }
+            if sessions.iter().any(|old: &Session| old.mark == session.mark) {
+                return Err(format!("sessions[{index}] has a mark that stands twice"));
+            }
+            sessions.push(session);
+        }
+        Ok(Book { latest, people, sessions })
+    }
+
+    pub fn write(&self) -> String {
+        let people = self.people.iter().map(person_line).collect::<Vec<_>>().join(",\n");
+        let sessions = self.sessions.iter().map(session_line).collect::<Vec<_>>().join(",\n");
+        format!(
+            "{{\"form\":\"house-book-1\",\"latest\":{},\"people\":[\n{people}\n],\"sessions\":[\n{sessions}\n]}}",
+            self.latest
+        )
+    }
+
+    pub fn time(&mut self, machine: Option<u64>) -> Option<u64> {
+        let machine = machine?;
+        if machine > MAX_MOMENT || self.latest.saturating_sub(machine) > 300_000 {
+            return None;
+        }
+        self.latest = self.latest.max(machine);
+        Some(self.latest)
+    }
+
+    pub fn the_owner_says_it_is(&mut self, machine: u64) {
+        if machine > MAX_MOMENT {
+            return;
+        }
+        self.latest = machine;
+        for person in &mut self.people {
+            cap_optional(&mut person.key_taken_away, machine);
+        }
+        for session in &mut self.sessions {
+            session.closed = true;
+            session.began = session.began.min(machine);
+            session.last_used = session.last_used.min(machine);
+            cap_optional(&mut session.last_yes, machine);
+        }
+    }
+
+    pub fn moment(&self, mark: Option<&str>, from_us: bool) -> answer::Moment {
+        let session = self.find_session(mark);
+        let person = session.and_then(|session| self.find_person(&session.person));
+        let key_taken_away = match (session, person) {
+            (Some(session), Some(person)) => person.key_taken_away.is_some_and(|taken| taken >= session.began),
+            _ => false,
+        };
+        answer::Moment {
+            time: self.latest,
+            session: session.map(|session| answer::Session {
+                began: session.began,
+                last_used: session.last_used,
+                closed: session.closed,
+            }),
+            key_taken_away,
+            from_us,
+            is_owner: person.is_some_and(|person| person.owner),
+            last_yes: session.and_then(|session| session.last_yes),
+        }
+    }
+
+    pub fn right(&self, mark: Option<&str>, room: &str, is_there: bool) -> answer::Right {
+        if !is_there {
+            return answer::Right::NotThere;
+        }
+        let Some(session) = self.find_session(mark) else {
+            return answer::Right::MayNotSee;
+        };
+        let Some(person) = self.find_person(&session.person) else {
+            return answer::Right::MayNotSee;
+        };
+        let may_see = match &person.rooms {
+            None => true,
+            Some(rooms) => rooms.iter().any(|known| known.as_str() == room),
+        };
+        if may_see { answer::Right::MaySee } else { answer::Right::MayNotSee }
+    }
+
+    pub fn writes_down(&mut self, mark: &str, session: answer::Session) -> bool {
+        let latest = self.latest;
+        let Some(stored) = self.sessions.iter_mut().find(|stored| stored.mark == mark) else {
+            return false;
+        };
+        stored.last_used = session.last_used.max(stored.last_used).min(latest);
+        let just_closed = !stored.closed && session.closed;
+        stored.closed |= session.closed;
+        just_closed
+    }
+
+    fn find_session(&self, mark: Option<&str>) -> Option<&Session> {
+        let mark = mark?;
+        self.sessions.iter().find(|session| session.mark == mark)
+    }
+
+    fn find_person(&self, id: &str) -> Option<&Person> {
+        self.people.iter().find(|person| person.id == id)
+    }
+}
+
+fn read_person(value: json::Value<'_>, index: usize, latest: u64) -> Result<Person, String> {
+    let place = format!("people[{index}]");
+    if !has_fields(value, &["id", "owner", "rooms", "key_taken_away"]) {
+        return Err(wrong_form(&place));
+    }
+    let id = value.key("id").and_then(json::Value::text);
+    let owner = value.key("owner").and_then(json::Value::truth);
+    let taken = value.key("key_taken_away").and_then(optional_moment);
+    let (Some(id), Some(owner), Some(taken)) = (id, owner, taken) else {
+        return Err(wrong_form(&place));
+    };
+    if !valid_id(id) {
+        return Err(wrong_form(&place));
+    }
+    let rooms = read_rooms(value.key("rooms"), &place)?;
+    if taken.is_some_and(|taken| taken > latest) {
+        return Err(format!("{place} has a moment after latest"));
+    }
+    Ok(Person { id: id.to_owned(), owner, rooms, key_taken_away: taken })
+}
+
+fn read_session(value: json::Value<'_>, index: usize, latest: u64) -> Result<Session, String> {
+    let place = format!("sessions[{index}]");
+    if !has_fields(value, &["mark", "person", "began", "last_used", "closed", "last_yes"]) {
+        return Err(wrong_form(&place));
+    }
+    let mark = value.key("mark").and_then(json::Value::text);
+    let person = value.key("person").and_then(json::Value::text);
+    let began = value.key("began").and_then(as_moment);
+    let last_used = value.key("last_used").and_then(as_moment);
+    let closed = value.key("closed").and_then(json::Value::truth);
+    let last_yes = value.key("last_yes").and_then(optional_moment);
+    let (Some(mark), Some(person), Some(began), Some(last_used), Some(closed), Some(last_yes)) =
+        (mark, person, began, last_used, closed, last_yes)
+    else {
+        return Err(wrong_form(&place));
+    };
+    if !valid_mark(mark) || !valid_id(person) {
+        return Err(wrong_form(&place));
+    }
+    if began > latest || last_used > latest || last_yes.is_some_and(|yes| yes > latest) {
+        return Err(format!("{place} has a moment after latest"));
+    }
+    if last_used < began {
+        return Err(format!("{place} has a last_used before began"));
+    }
+    Ok(Session { mark: mark.to_owned(), person: person.to_owned(), began, last_used, closed, last_yes })
+}
+
+fn read_rooms(value: Option<json::Value<'_>>, place: &str) -> Result<Option<Vec<String>>, String> {
+    let Some(value) = value else {
+        return Err(wrong_form(place));
+    };
+    if matches!(value.entry.kind, json::Kind::Null) {
+        return Ok(None);
+    }
+    let Some(length) = list_length(value) else {
+        return Err(wrong_form(place));
+    };
+    if length > 64 {
+        return Err(wrong_form(place));
+    }
+    let mut rooms = Vec::with_capacity(length);
+    for child in children(value) {
+        let Some(room) = child.text().filter(|room| valid_id(room)) else {
+            return Err(wrong_form(place));
+        };
+        if rooms.iter().any(|old: &String| old == room) {
+            return Err(format!("{place} has a room that stands twice"));
+        }
+        rooms.push(room.to_owned());
+    }
+    Ok(Some(rooms))
+}
+
+fn list_field<'a>(root: json::Value<'a>, key: &str) -> Result<(json::Value<'a>, usize), String> {
+    let Some(value) = root.key(key) else {
+        return Err(wrong_form(key));
+    };
+    let Some(length) = list_length(value) else {
+        return Err(wrong_form(key));
+    };
+    Ok((value, length))
+}
+
+fn has_fields(value: json::Value<'_>, fields: &[&str]) -> bool {
+    if !matches!(value.entry.kind, json::Kind::Object) {
+        return false;
+    }
+    let mut count = 0;
+    for child in children(value) {
+        if !fields.contains(&child.entry.key.as_str()) {
+            return false;
+        }
+        count += 1;
+    }
+    count == fields.len() && fields.iter().all(|field| value.key(field).is_some())
+}
+
+fn list_length(value: json::Value<'_>) -> Option<usize> {
+    if !matches!(value.entry.kind, json::Kind::List) {
+        return None;
+    }
+    Some(children(value).count())
+}
+
+struct Children<'a>(&'a [json::Entry]);
+
+impl<'a> Iterator for Children<'a> {
+    type Item = json::Value<'a>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let (value, rest) = json::first(self.0)?;
+        self.0 = rest;
+        Some(value)
+    }
+}
+
+fn children<'a>(value: json::Value<'a>) -> Children<'a> {
+    Children(value.inside)
+}
+
+fn as_moment(value: json::Value<'_>) -> Option<u64> {
+    let number = value.number()?;
+    if !number.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    let moment = number.parse::<u64>().ok()?;
+    (moment <= MAX_MOMENT).then_some(moment)
+}
+
+fn optional_moment(value: json::Value<'_>) -> Option<Option<u64>> {
+    if matches!(value.entry.kind, json::Kind::Null) {
+        return Some(None);
+    }
+    as_moment(value).map(Some)
+}
+
+fn valid_id(id: &str) -> bool {
+    let Some(first) = id.bytes().next() else {
+        return false;
+    };
+    let allowed = |byte: u8| byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'.' | b'_' | b'-');
+    id.len() <= 64 && (first.is_ascii_lowercase() || first.is_ascii_digit()) && id.bytes().all(allowed)
+}
+
+fn valid_mark(mark: &str) -> bool {
+    mark.len() == 64 && mark.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
+
+fn wrong_form(place: &str) -> String {
+    format!("{place} has another form")
+}
+
+fn reader_refusal(reason: json::Reason) -> String {
+    let reason = match reason {
+        json::Reason::NoJson => "NoJson: it is not JSON",
+        json::Reason::TooMuch => "TooMuch: it is too much",
+        json::Reason::KeyTwice => "KeyTwice: a key stands twice",
+    };
+    format!("the reader refused: {reason}")
+}
+
+fn cap_optional(moment: &mut Option<u64>, latest: u64) {
+    if let Some(moment) = moment.as_mut() {
+        *moment = (*moment).min(latest);
+    }
+}
+
+fn optional_number(number: Option<u64>) -> String {
+    number.map_or_else(|| String::from("null"), |number| number.to_string())
+}
+
+fn person_line(person: &Person) -> String {
+    let rooms = match &person.rooms {
+        None => String::from("null"),
+        Some(rooms) if rooms.is_empty() => String::from("[]"),
+        Some(rooms) => format!("[\"{}\"]", rooms.join("\",\"")),
+    };
+    format!(
+        "{{\"id\":\"{}\",\"owner\":{},\"rooms\":{},\"key_taken_away\":{}}}",
+        person.id,
+        person.owner,
+        rooms,
+        optional_number(person.key_taken_away)
+    )
+}
+
+fn session_line(session: &Session) -> String {
+    format!(
+        "{{\"mark\":\"{}\",\"person\":\"{}\",\"began\":{},\"last_used\":{},\"closed\":{},\"last_yes\":{}}}",
+        session.mark,
+        session.person,
+        session.began,
+        session.last_used,
+        session.closed,
+        optional_number(session.last_yes)
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn person(id: String) -> Person {
+        Person { id, owner: true, rooms: None, key_taken_away: None }
+    }
+
+    fn stored_session(mark: String, person: String) -> Session {
+        Session { mark, person, began: 10, last_used: 20, closed: false, last_yes: None }
+    }
+
+    fn sample() -> Book {
+        Book {
+            latest: 100,
+            people: vec![person(String::from("person-1"))],
+            sessions: vec![stored_session("a".repeat(64), String::from("person-1"))],
+        }
+    }
+
+    fn read_ok(text: &str) -> Book {
+        match Book::read(text) {
+            Ok(book) => book,
+            Err(error) => panic!("unexpected refusal: {error}"),
+        }
+    }
+
+    fn changed(change: impl FnOnce(&mut Book)) -> String {
+        let mut book = sample();
+        change(&mut book);
+        book.write()
+    }
+
+    fn refusal(text: &str) -> String {
+        let error = match Book::read(text) {
+            Ok(_) => panic!("a wrong book was accepted"),
+            Err(error) => error,
+        };
+        for id in ["person-1", "person-2", "room-1"] {
+            assert!(!error.contains(id), "{error}");
+        }
+        assert!(!error.contains(&"a".repeat(64)), "{error}");
+        error
+    }
+
+    #[test]
+    fn debug_and_refusals_do_not_contain_ids_or_marks() {
+        let book = sample();
+        assert_eq!(format!("{book:?}"), "Book { .. }");
+        refusal(&book.write().replace("\"owner\":true", "\"owner\":1"));
+        refusal(&changed(|book| {
+            book.people[0].rooms = Some(vec![String::from("room-1"), String::from("room-1")]);
+        }));
+        refusal(&changed(|book| book.sessions[0].person = String::from("person-2")));
+        refusal(&changed(|book| book.sessions[0].began = 30));
+        refusal(&changed(|book| book.people[0].key_taken_away = Some(101)));
+        refusal(&changed(|book| book.people.push(person(String::from("person-1")))));
+        refusal(&changed(|book| {
+            book.sessions.push(stored_session("a".repeat(64), String::from("person-1")));
+        }));
+        refusal(&changed(|book| {
+            book.people = (0..17).map(|index| person(format!("person-{index}"))).collect();
+            book.sessions.clear();
+        }));
+        refusal(&changed(|book| {
+            book.sessions =
+                (0..257).map(|index| stored_session(format!("{index:064x}"), String::from("person-1"))).collect();
+        }));
+        assert!(refusal("{").contains("NoJson"));
+        assert!(refusal(&" ".repeat(LIMITS.bytes + 1)).contains("TooMuch"));
+        assert!(refusal(r#"{"form":"house-book-1","form":0}"#).contains("KeyTwice"));
+    }
+
+    #[test]
+    fn largest_book_stays_within_the_reader_limits() {
+        let people = (0..16)
+            .map(|index| Person {
+                rooms: Some((0..64).map(|room| format!("r{room:063}")).collect()),
+                key_taken_away: Some(MAX_MOMENT),
+                ..person(format!("p{index:063}"))
+            })
+            .collect::<Vec<_>>();
+        let sessions = (0..256)
+            .map(|index| Session {
+                began: 0,
+                last_used: MAX_MOMENT,
+                last_yes: Some(MAX_MOMENT),
+                ..stored_session(format!("{index:064x}"), format!("p{:063}", index % 16))
+            })
+            .collect::<Vec<_>>();
+        let text = Book { latest: MAX_MOMENT, people, sessions }.write();
+        assert!(text.len() < LIMITS.bytes);
+        let written = read_ok(&text).write();
+        assert_eq!(written, text);
+        assert_eq!(read_ok(&written).write(), written);
+    }
+
+    #[test]
+    fn twenty_digits_are_refused_and_the_largest_moment_survives() {
+        let too_big = r#"{"form":"house-book-1","latest":99999999999999999999,"people":[],"sessions":[]}"#;
+        assert!(Book::read(too_big).is_err());
+        let largest = format!("{{\"form\":\"house-book-1\",\"latest\":{MAX_MOMENT},\"people\":[],\"sessions\":[]}}");
+        let written = read_ok(&largest).write();
+        assert!(written.contains("9007199254740991"));
+        assert_eq!(read_ok(&written).write(), written);
+    }
+}
