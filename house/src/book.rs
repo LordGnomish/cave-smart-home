@@ -1,3 +1,4 @@
+use crate::home::is_id;
 use decisions::{answer, json};
 use std::fmt;
 
@@ -7,6 +8,8 @@ const LIMITS: json::Limits =
 
 pub struct Book {
     latest: u64,
+    /// Whether the last look at the clock gave a moment that counts. Before the first look it did not.
+    is_sure: bool,
     people: Vec<Person>,
     sessions: Vec<Session>,
 }
@@ -76,7 +79,7 @@ impl Book {
             }
             sessions.push(session);
         }
-        Ok(Book { latest, people, sessions })
+        Ok(Book { latest, is_sure: false, people, sessions })
     }
 
     pub fn write(&self) -> String {
@@ -88,20 +91,20 @@ impl Book {
         )
     }
 
+    /// The moment that the house believes, or nothing. It never goes back.
     pub fn time(&mut self, machine: Option<u64>) -> Option<u64> {
-        let machine = machine?;
-        if machine > MAX_MOMENT || self.latest.saturating_sub(machine) > 300_000 {
-            return None;
-        }
-        self.latest = self.latest.max(machine);
+        let right = machine.filter(|machine| *machine <= MAX_MOMENT && self.latest.saturating_sub(*machine) <= 300_000);
+        self.is_sure = right.is_some();
+        self.latest = self.latest.max(right?);
         Some(self.latest)
     }
 
+    /// Everybody signs in again after this, and nothing is left that lies in the future.
     pub fn the_owner_says_it_is(&mut self, machine: u64) {
         if machine > MAX_MOMENT {
             return;
         }
-        self.latest = machine;
+        (self.latest, self.is_sure) = (machine, false);
         for person in &mut self.people {
             cap_optional(&mut person.key_taken_away, machine);
         }
@@ -113,8 +116,10 @@ impl Book {
         }
     }
 
+    /// What the decision has to know, at the moment that the last look at the clock gave. When that look gave none, there
+    /// is no session here, so whoever forgets to look gets a no.
     pub fn moment(&self, mark: Option<&str>, from_us: bool) -> answer::Moment {
-        let session = self.find_session(mark);
+        let session = self.find_session(mark).filter(|_| self.is_sure);
         let person = session.and_then(|session| self.find_person(&session.person));
         let key_taken_away = match (session, person) {
             (Some(session), Some(person)) => person.key_taken_away.is_some_and(|taken| taken >= session.began),
@@ -183,7 +188,7 @@ fn read_person(value: json::Value<'_>, index: usize, latest: u64) -> Result<Pers
     let (Some(id), Some(owner), Some(taken)) = (id, owner, taken) else {
         return Err(wrong_form(&place));
     };
-    if !valid_id(id) {
+    if !is_id(id) {
         return Err(wrong_form(&place));
     }
     let rooms = read_rooms(value.key("rooms"), &place)?;
@@ -209,14 +214,14 @@ fn read_session(value: json::Value<'_>, index: usize, latest: u64) -> Result<Ses
     else {
         return Err(wrong_form(&place));
     };
-    if !valid_mark(mark) || !valid_id(person) {
+    if !valid_mark(mark) || !is_id(person) {
         return Err(wrong_form(&place));
     }
     if began > latest || last_used > latest || last_yes.is_some_and(|yes| yes > latest) {
         return Err(format!("{place} has a moment after latest"));
     }
-    if last_used < began {
-        return Err(format!("{place} has a last_used before began"));
+    if last_used < began || last_yes.is_some_and(|yes| yes < began) {
+        return Err(format!("{place} has a last_used or a last_yes before began"));
     }
     Ok(Session { mark: mark.to_owned(), person: person.to_owned(), began, last_used, closed, last_yes })
 }
@@ -236,7 +241,7 @@ fn read_rooms(value: Option<json::Value<'_>>, place: &str) -> Result<Option<Vec<
     }
     let mut rooms = Vec::with_capacity(length);
     for child in children(value) {
-        let Some(room) = child.text().filter(|room| valid_id(room)) else {
+        let Some(room) = child.text().filter(|room| is_id(room)) else {
             return Err(wrong_form(place));
         };
         if rooms.iter().any(|old: &String| old == room) {
@@ -310,14 +315,6 @@ fn optional_moment(value: json::Value<'_>) -> Option<Option<u64>> {
     as_moment(value).map(Some)
 }
 
-fn valid_id(id: &str) -> bool {
-    let Some(first) = id.bytes().next() else {
-        return false;
-    };
-    let allowed = |byte: u8| byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'.' | b'_' | b'-');
-    id.len() <= 64 && (first.is_ascii_lowercase() || first.is_ascii_digit()) && id.bytes().all(allowed)
-}
-
 fn valid_mark(mark: &str) -> bool {
     mark.len() == 64 && mark.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
@@ -387,6 +384,7 @@ mod tests {
     fn sample() -> Book {
         Book {
             latest: 100,
+            is_sure: false,
             people: vec![person(String::from("person-1"))],
             sessions: vec![stored_session("a".repeat(64), String::from("person-1"))],
         }
@@ -462,7 +460,7 @@ mod tests {
                 ..stored_session(format!("{index:064x}"), format!("p{:063}", index % 16))
             })
             .collect::<Vec<_>>();
-        let text = Book { latest: MAX_MOMENT, people, sessions }.write();
+        let text = Book { latest: MAX_MOMENT, is_sure: false, people, sessions }.write();
         assert!(text.len() < LIMITS.bytes);
         let written = read_ok(&text).write();
         assert_eq!(written, text);
@@ -477,5 +475,33 @@ mod tests {
         let written = read_ok(&largest).write();
         assert!(written.contains("9007199254740991"));
         assert_eq!(read_ok(&written).write(), written);
+    }
+
+    const ONE_SESSION: &str = r#"{"form":"house-book-1","latest":5000,
+        "people":[{"id":"person-1","owner":true,"rooms":null,"key_taken_away":null}],
+        "sessions":[{"mark":"MARK","person":"person-1","began":1000,"last_used":2000,"closed":false,"last_yes":1000}]}"#;
+
+    #[test]
+    fn nobody_is_signed_in_while_the_clock_is_not_sure() {
+        let mark = "a".repeat(64);
+        let mut book = read_ok(&ONE_SESSION.replace("MARK", &mark));
+        let is_there = |book: &Book| book.moment(Some(&mark), true).session.is_some();
+        assert!(!is_there(&book), "nobody has looked at the clock yet");
+        for (machine, sure) in [(Some(6000), true), (None, false), (Some(6000), true), (Some(MAX_MOMENT + 1), false)] {
+            assert_eq!((book.time(machine).is_some(), is_there(&book)), (sure, sure), "{machine:?}");
+        }
+        book.time(Some(1_000_000));
+        assert_eq!((book.time(Some(6000)), is_there(&book)), (None, false), "the clock went back too far");
+        assert_eq!((book.time(Some(1_000_000)), is_there(&book)), (Some(1_000_000), true), "and is right again");
+        book.the_owner_says_it_is(7000);
+        assert!(!is_there(&book), "the owner has said it, and nobody has looked yet");
+    }
+
+    #[test]
+    fn a_yes_from_before_the_session_is_refused() {
+        let text = ONE_SESSION.replace("MARK", &"a".repeat(64));
+        assert!(Book::read(&text).is_ok(), "a yes at the beginning");
+        let sentence = Book::read(&text.replace("\"last_yes\":1000", "\"last_yes\":999")).expect_err("one before it");
+        assert!(sentence.starts_with("sessions[0] "), "{sentence}");
     }
 }
