@@ -41,7 +41,7 @@ REFERENCE_TESTS = frozenset({
     'tests/test_idm_decoder_contract.py', 'tests/test_idm_mcp_projection.py',
     'tests/test_malformed_startup_rejection.py', 'tests/test_mcp_readonly_smoke.py',
     'tests/test_mcp_stdio_framing.py', 'tests/test_planner_safety_guards.py',
-    'tests/test_reference.py', 'tests/test_sma_decoder_contract.py',
+    'tests/test_reference.py', 'tests/test_shared_clock.py', 'tests/test_sma_decoder_contract.py',
     'tests/test_zehnder_decoder_contract.py', 'tests/test_zehnder_mcp_projection.py',
     'tests/test_zehnder_room_humidity_projection.py',
 })
