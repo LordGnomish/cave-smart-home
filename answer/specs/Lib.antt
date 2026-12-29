@@ -1,0 +1,49 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- The words that the promises in src/lib.rt are written in. All moments are in milliseconds.
+
+from Rattle.answer.types use Home, Line, MaySee, Moment, Names, OnlyForTheOwner, Question, Right, Room, Session
+from RattleGenerated.Prelude use None, Option, Some, false, true, ℕ, ◌*◌, ◌+◌, ◌<◌, ◌≡◌, ◌≤◌
+
+abbrev pub minute : ℕ
+minute = 60 * 1000
+
+abbrev pub day : ℕ
+day = 24 * 60 * minute
+
+-- There is one, and this is true of it.
+abbrev pub there_is : {A : Type 0} → Option A → (A → Type 0) → Type 0
+there_is None _ = ⊥
+there_is (Some it) holds = holds it
+
+-- There is a session. It has begun, and neither the 30 days since its last use nor its 180 days are over. Nobody
+-- has closed it, and its person still has the key.
+abbrev pub is_open : Moment → Type 0
+is_open now = there_is now.session (λ it. (it.began ≤ now.time) × (now.time < it.last_used + 30 * day)
+    × (now.time < it.began + 180 * day) × (it.closed ≡ false)) × (now.key_taken_away ≡ false)
+
+-- The session is open, and the question came from our own page or app.
+abbrev pub counts : Moment → Type 0
+counts now = is_open now × (now.from_us ≡ true)
+
+-- He is the owner, and he said yes with his passkey in the last five minutes.
+abbrev pub is_surely_the_owner : Moment → Type 0
+is_surely_the_owner now = (now.is_owner ≡ true)
+    × there_is now.last_yes (λ yes. (yes ≤ now.time) × (now.time ≤ yes + 5 * minute))
+
+abbrev pub may_see : Right → Moment → Type 0
+may_see MaySee _ = Unit
+may_see OnlyForTheOwner now = is_surely_the_owner now
+may_see _ _ = ⊥
+
+-- Each person may ask for the last three. What is then in the answer is what he may see.
+abbrev pub may_ask : Question → Moment → Type 0
+may_ask (Room right) now = may_see right now
+may_ask Home _ = Unit
+may_ask Names _ = Unit
+may_ask Line _ = Unit
+
+-- It is the same session. Only its last use may be another one.
+abbrev pub is_the_same : Option Session → Option Session → Type 0
+is_the_same (Some one) (Some other) = record one { last_used = other.last_used } ≡ other
+is_the_same None None = Unit
+is_the_same _ _ = ⊥
