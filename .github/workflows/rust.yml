@@ -16,3 +16,33 @@ jobs:
       - run: cargo --locked fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
+  decisions:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults: { run: { working-directory: decisions } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: python3 -I ../scripts/plain_rust.py check
+      - run: rustup toolchain install
+      - run: cargo --locked fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+      - run: cargo test --locked --release
+      - name: The tests that ran with the proof run here too, and none is passed over
+        run: |
+          cargo test --locked --lib -- --list > "$RUNNER_TEMP/names"
+          python3 -I ../scripts/plain_rust.py names "$RUNNER_TEMP/names"
+          test -z "$(cargo test --locked --lib -- --list --ignored | grep ': test$')"
+  house:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults: { run: { working-directory: house } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: rustup toolchain install
+      - run: cargo --locked fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+      - run: cargo test --locked --release

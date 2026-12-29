@@ -31,7 +31,7 @@ DEPENDENCY_FILES = re.compile(
     r"(?i)(?:requirements[^/]*\.(?:txt|in|lock)|poetry\.lock|uv\.lock|Pipfile(?:\.lock)?|setup\.py|setup\.cfg|environment\.ya?ml|pdm\.lock|conda-lock\.ya?ml|Cargo\.(?:toml|lock)|package(?:-lock)?\.json|pnpm-lock\.yaml|yarn\.lock|go\.(?:mod|sum)|Package\.(?:swift|resolved)|Gemfile(?:\.lock)?|composer\.(?:json|lock)|blood\.toml|rattle\.toml|Dockerfile(?:\..*)?)\Z"
 )
 # Rust lives only in these folders. Each has a Cargo.toml and its Cargo.lock.
-RUST_FOLDERS = frozenset({'hue-reader'})
+RUST_FOLDERS = frozenset({'decisions', 'house', 'hue-reader'})
 CRATES_IO = "registry+https://github.com/rust-lang/crates.io-index"
 APPLICATION_MODULES = frozenset({'idm_reference', 'hue_reference', 'goe_reference', 'mcp_reference', 'homeassistant_reference', 'zehnder_reference', 'adapter_envelope', 'sma_reference', 'reconcile'})
 HAS_PYTHON_REFERENCE = True
@@ -43,7 +43,8 @@ REFERENCE_TESTS = frozenset({
     'tests/test_idm_decoder_contract.py', 'tests/test_idm_mcp_projection.py',
     'tests/test_json_like_python.py',
     'tests/test_malformed_startup_rejection.py', 'tests/test_mcp_readonly_smoke.py',
-    'tests/test_mcp_stdio_framing.py', 'tests/test_native_tests.py', 'tests/test_planner_safety_guards.py',
+    'tests/test_mcp_stdio_framing.py', 'tests/test_native_tests.py', 'tests/test_plain_rust.py',
+    'tests/test_planner_safety_guards.py',
     'tests/test_reference.py', 'tests/test_shared_clock.py', 'tests/test_sma_decoder_contract.py',
     'tests/test_zehnder_decoder_contract.py', 'tests/test_zehnder_mcp_projection.py',
     'tests/test_zehnder_room_humidity_projection.py',
@@ -51,7 +52,7 @@ REFERENCE_TESTS = frozenset({
 GUARD_TOOLS = frozenset({'security/check_repository.py', 'security/test_repository_guard.py',
                          'security/check_scan_paths.py', 'security/test_check_scan_paths.py',
                          'security/run_program.py', 'security/test_run_program.py',
-                         'security/test_two_lists.py', 'scripts/native_tests.py'})
+                         'security/test_two_lists.py', 'scripts/native_tests.py', 'scripts/plain_rust.py'})
 # The scanners get two lists with rules of their own. Those for the references are stricter.
 REFERENCES = frozenset(f'{m}.py' for m in APPLICATION_MODULES)
 HELPERS = REFERENCE_TESTS | GUARD_TOOLS
@@ -134,13 +135,23 @@ def check_dependency_policy(raw: bytes) -> None:
 
 
 def check_rust_packages(manifests: dict[str, bytes]) -> None:
-    """Every package in a Cargo.lock is our own, or it comes from crates.io and has a checksum."""
+    """Every package in a Cargo.lock is one of ours, or it comes from crates.io and has a checksum."""
+    read = {}
     for folder in {name.rpartition("/")[0] for name in manifests}:
         if not {f"{folder}/Cargo.toml", f"{folder}/Cargo.lock"} <= manifests.keys():
             raise GuardError("Cargo.toml and Cargo.lock belong together")
-        manifest, lock = (tomllib.loads(manifests[f"{folder}/Cargo.{end}"].decode("utf-8")) for end in ("toml", "lock"))
+        read[folder] = [tomllib.loads(manifests[f"{folder}/Cargo.{end}"].decode("utf-8")) for end in ("toml", "lock")]
+    names = {folder: manifest["package"]["name"] for folder, (manifest, _) in read.items()}
+    for folder, (manifest, lock) in read.items():
+        # Its own name, and each folder of this repository that it names with a path.
+        ours = {names[folder]}
+        for name, wanted in manifest.get("dependencies", {}).items():
+            if isinstance(wanted, dict) and "path" in wanted:
+                if wanted["path"] != f"../{name}" or names.get(name) != name:
+                    raise GuardError("a path in a Cargo.toml leads to another Rust folder of this repository, by its name")
+                ours.add(name)
         for package in lock["package"]:
-            if package["name"] == manifest["package"]["name"] and "source" not in package:
+            if package["name"] in ours and "source" not in package:
                 continue
             if package.get("source") != CRATES_IO or not re.fullmatch("[0-9a-f]{64}", package.get("checksum", "")):
                 raise GuardError("a Rust package is not from crates.io or has no checksum")

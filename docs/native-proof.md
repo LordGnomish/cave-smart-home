@@ -29,6 +29,7 @@ The workflow `native-proof.yml` runs for every pull request and for every commit
 ## If you change something
 
 - **A test, a contract or a file:** change `tests/native.tests` too. If you forget it, the script says which line is wrong. A contract needs a name and at least one planted mistake. The list names the contract and its function, so two functions of the same name in one file need different names for their contracts. The text that a mistake replaces has to stand in the file exactly once. If a macro makes the tests, write each name alone in a line, with a colon behind it.
+- **A proved file that stands in `decisions/made.list`:** run `python3 -I scripts/plain_rust.py make` and commit what it writes. The programs of the house are built out of that. `decisions/README.md` says more.
 - **A new folder with a BUILD file:** the script finds it. Only the list gets longer.
 - **Rattle, the compiler, Bazel or `MODULE.bazel`:** change the workflow and the checksums at the top of `scripts/native_tests.py`. `bazel mod deps --lockfile_mode=update` writes the new `MODULE.bazel.lock`.
 

@@ -1,0 +1,13 @@
+[package]
+name = "decisions"
+edition = "2024"
+license = "Apache-2.0"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[profile.dev]
+overflow-checks = true
+
+[profile.release]
+overflow-checks = true
