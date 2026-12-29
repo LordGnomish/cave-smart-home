@@ -144,18 +144,22 @@ def compare(listed, found, where):
 
 
 def look(program):
-    """Whether the prover ends without an error, and what it leaves open: the file, and the contract with its function."""
+    """Whether the prover ends without an error, what it leaves open (the file, and the contract with its function), and all other errors."""
     done = run_program([program], capture_output=True, text=True, timeout=1800)
-    goals, file, function = [], "", ""
+    goals, errors, file, function = [], [], "", ""
     for line in (done.stdout + done.stderr).splitlines():
+        if line.startswith(("error", "warning")):
+            file, function = "", ""  # What stands below belongs to this one, and to nothing above.
         if found := re.match(r"error: `(?:\S+-)?(\w+)` has goals ", line):
             function = found[1]
+        elif line.startswith("error"):
+            errors.append(line)
         elif found := re.match(r" +--> (.+):\d+:\d+$", line):
             file = found[1]
         # The goal of a contract starts with "returns". Any other goal keeps its whole name.
         elif found := re.match(r" +goal (?:returns\S*-clause-)?([^\s,]+)(?:, line \d+)? : ", line):
             goals.append((file, f"{found[1]} in {function}"))
-    return done.returncode == 0, goals
+    return done.returncode == 0, goals, errors
 
 
 def plant(bazel, rules, mistakes):
@@ -170,10 +174,11 @@ def plant(bazel, rules, mistakes):
                 # Bazel writes a program that has the prover look at one crate. That takes seconds, a proof takes minutes.
                 crate = next(label for label, rule in rules.items() if rule["kind"] == "_dev" and file in sources(rule))
                 start(bazel, "run", f"--script_path={program}", crate, folder=copy, capture_output=True, text=True)
-                red_if(look(program) != (True, []), f"the prover refuses {file} before a mistake is planted")
+                red_if(look(program) != (True, [], []), f"the prover refuses {file} before a mistake is planted")
                 ready = file
             (copy / file).write_text(read(file).replace(right, wrong), encoding="utf-8")
-            fine, goals = look(program)
+            fine, goals, errors = look(program)
+            red_if(errors, f"this mistake does not even compile, so it says nothing about the contract\n    {mistake[0]}")
             red_if(fine or (file, contract) not in goals,
                    f"the prover does not refuse this mistake because of this contract\n    {mistake[0]}")
             others = sorted({goal for _, goal in goals} - {contract})

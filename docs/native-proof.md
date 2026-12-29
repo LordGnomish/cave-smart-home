@@ -16,7 +16,7 @@ The workflow `native-proof.yml` runs for every pull request and for every commit
 - A function with `#[total]` never stops the program, and it always comes to an end.
 - Each crate says of itself that its proof is complete: nothing is left out, and nothing is only believed.
 - Each test in the list ran. The names are compared, not their number. So a name stands only once in the whole repository.
-- The prover has refused at least one planted mistake for every contract. Without the mistake it had nothing to say about the file. With it, it ended with an error and named exactly this contract of exactly this function. So no contract is empty. The log also shows what else each mistake breaks. That is not red.
+- The prover has refused at least one planted mistake for every contract. Without the mistake it had nothing to say about the file. With it, it ended with an error and named exactly this contract of exactly this function. A mistake that does not even compile is red, because it says nothing about the contract. So each contract refuses at least one wrong program. That it refuses every wrong one is not claimed. The log also shows what else each mistake breaks. That is not red.
 
 ## What green does not mean
 

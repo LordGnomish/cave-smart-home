@@ -178,6 +178,16 @@ class NativeTests(unittest.TestCase):
                 self.looks["changed"] = looks
                 self.assert_red('not refuse this mistake because of this contract\n    src/hue_lamp.rt refuses "', "query", "test", "run")
 
+    def test_a_planted_mistake_that_does_not_even_compile(self):
+        broken = f"error[E0308]: mismatched types\n  --> {LAMP}:9:1\n"
+        for looks in (broken + GOALS, GOALS + broken, "error: this file cannot be read\n" + GOALS):
+            self.looks["changed"] = looks, 1
+            self.assert_red(r'not even compile, so it says nothing about the contract\n    src/hue_lamp.rt refuses "', "query", "test", "run")
+
+    def test_a_goal_belongs_to_the_error_right_above_it(self):
+        self.looks["changed"] = GOALS.replace("    goal ", f"warning: something else\n  --> {LAMP}:9:1\n    goal "), 1
+        self.assert_red('not refuse this mistake because of this contract\n    src/hue_lamp.rt refuses "', "query", "test", "run")
+
     def test_what_else_stays_open_is_shown_and_not_red(self):
         first, *others = [" in ".join(it) for it in dict.fromkeys(it[3:] for it in MISTAKES if it[0] == LAMP)]
         self.assertIn(f"because of {first}. Also open: {', '.join(sorted(others))}\n", self.prove())
