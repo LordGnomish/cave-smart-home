@@ -4,6 +4,7 @@ edition = "2024"
 license = "Apache-2.0"
 
 [dependencies] # None of them runs C code in its build.
+decisions = { path = "../decisions" }
 graviola = "0.4.6"
 httparse = "1.10.1"
 libc = "0.2.192"
