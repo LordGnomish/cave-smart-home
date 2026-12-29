@@ -5,6 +5,7 @@ import math
 import re
 from pathlib import Path
 
+from adapter_envelope import validated_clock_freshness
 from reconcile import _read_json_file
 
 MAX_FIXTURE_BYTES = 524_288
@@ -129,10 +130,7 @@ def decode_snapshot(snapshot):
     require(type(raw["charger"]) is str
             and re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,62}", raw["charger"]))
     require(type(raw["model"]) is str and raw["model"] in MODEL_FIRMWARES)
-    for key in ("captured_s", "as_of_s", "ttl_s"):
-        integer(raw[key])
-    require(raw["ttl_s"] > 0 and raw["captured_s"] <= raw["as_of_s"])
-    fresh = raw["as_of_s"] - raw["captured_s"] < raw["ttl_s"]
+    fresh = validated_clock_freshness(raw, require)
 
     response = obj(raw["response"])
     require(len(response) <= MAX_RESPONSE_KEYS)

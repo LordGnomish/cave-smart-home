@@ -1,10 +1,10 @@
 """Synthetic IDM Navigator decoded-value contract tests."""
 import copy
 from pathlib import Path
-import subprocess
 import sys
 import unittest
 
+from security.run_program import run_program
 from idm_reference import (
     FIELD_ACCESS, FIELD_ADDRESS, FIELD_TYPE, FIELD_UNIT, SOURCE_REVISION,
     decode_snapshot,
@@ -175,7 +175,7 @@ for raw, quality, value in cases:
     if observation["quality"] != quality or observation["value"] != value:
         raise SystemExit(1)
 '''
-        completed = subprocess.run(
+        completed = run_program(
             [sys.executable, "-O", "-c", program],
             cwd=Path(__file__).resolve().parents[1],
             capture_output=True,

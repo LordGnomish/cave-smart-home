@@ -1,0 +1,66 @@
+# Rules for tests and helper scripts. The nine reference modules have stricter rules: semgrep.yml.
+# Examples for each rule are in semgrep-helpers.txt.
+rules:
+  - id: cave-helper-no-dynamic-code
+    languages: [python]
+    severity: ERROR
+    message: A test or helper script must not run code from a text or from unsafe data.
+    pattern-either:
+      - pattern: eval(...)
+      - pattern: exec(...)
+      - pattern: compile(...)
+      - pattern: __import__(...)
+      - pattern: importlib.import_module(...)
+      - pattern: pickle.load(...)
+      - pattern: pickle.loads(...)
+      - pattern: marshal.load(...)
+      - pattern: marshal.loads(...)
+      - pattern: yaml.unsafe_load(...)
+  - id: cave-helper-no-subprocess
+    languages: [python]
+    severity: ERROR
+    message: Start a program with run_program from security/run_program.py. Only this file may use subprocess.
+    paths:
+      exclude: ["**/security/run_program.py"]
+    pattern-either:
+      - pattern: import subprocess
+      - pattern: subprocess.$NAME(...)
+  - id: cave-helper-no-process-execution
+    languages: [python]
+    severity: ERROR
+    message: Start a program with run_program from security/run_program.py.
+    pattern-either:
+      - pattern: asyncio.create_subprocess_exec
+      - pattern: asyncio.create_subprocess_shell
+      - pattern: pty.spawn
+      - patterns:
+          - pattern: os.$NAME
+          - metavariable-regex:
+              metavariable: $NAME
+              regex: ^(system|popen|(exec|spawn)[lv]p?e?|posix_spawnp?)$
+  - id: cave-helper-no-shell
+    languages: [python]
+    severity: ERROR
+    message: No shell may read a command. Give the arguments as a list.
+    pattern-either:
+      - pattern: $CALL(..., shell=$ANY, ...)
+      - pattern: '{..., "shell": True, ...}'
+  - id: cave-helper-no-other-address
+    languages: [python]
+    severity: ERROR
+    message: Connect and listen only at 127.0.0.1 and write this address out. Use socket or http.client.
+    pattern-either:
+      - patterns:
+          - pattern: $OBJECT.$CALL(...)
+          - metavariable-regex:
+              metavariable: $CALL
+              regex: ^(connect|connect_ex|sendto|create_connection|open_connection|HTTPS?Connection|bind|create_server|\w*HTTPServer)$
+          - pattern-not: $OBJECT.$CALL(("127.0.0.1", $PORT), ...)
+          - pattern-not: $OBJECT.$CALL("127.0.0.1", ...)
+          - pattern-not: $OBJECT.sendto($DATA, ("127.0.0.1", $PORT))
+          - pattern-not: sqlite3.connect(...)
+      # A scanner cannot see where these libraries connect to.
+      - pattern: import httpx
+      - pattern: import requests
+      - pattern: import smtplib
+      - pattern: import urllib.request

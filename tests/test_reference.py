@@ -1,11 +1,11 @@
 import copy
 import json
 from pathlib import Path
-import subprocess
 import tempfile
 import sys
 import unittest
 
+from security.run_program import run_program
 from reconcile import load_config, load_fixture, plan
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -95,7 +95,7 @@ class ExternalConfig(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "deployment.json"
             path.write_text(json.dumps(fixture))
-            cli = subprocess.run(
+            cli = run_program(
                 [sys.executable, str(ROOT / "reconcile.py"), "--config", str(path)],
                 capture_output=True, text=True, check=True, timeout=5)
             self.assertEqual(json.loads(cli.stdout), plan(fixture))
@@ -106,7 +106,7 @@ class ExternalConfig(unittest.TestCase):
                 {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"desired_state"}},
                 {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"reconcile_preview"}},
             ]
-            mcp = subprocess.run(
+            mcp = run_program(
                 [sys.executable, str(ROOT / "mcp_reference.py"), "--config", str(path)],
                 input="\n".join(map(json.dumps, reqs))+"\n", text=True,
                 capture_output=True, check=True, timeout=5)
@@ -129,8 +129,8 @@ class ExternalConfig(unittest.TestCase):
             with self.assertRaises(ValueError):
                 load_config(path)
             for entry in ("reconcile.py", "mcp_reference.py"):
-                run = subprocess.run([sys.executable, str(ROOT / entry), "--config", str(path)],
-                                     input="", text=True, capture_output=True, timeout=5)
+                run = run_program([sys.executable, str(ROOT / entry), "--config", str(path)],
+                                  input="", text=True, capture_output=True, timeout=5)
                 self.assertEqual(run.returncode, 2)
                 self.assertEqual(run.stdout, "")
 
@@ -151,8 +151,8 @@ class ExternalConfig(unittest.TestCase):
                 load_config(path)
 
     def test_explicit_config_required(self):
-        run = subprocess.run([sys.executable, str(ROOT / "reconcile.py")],
-                             text=True, capture_output=True, timeout=5)
+        run = run_program([sys.executable, str(ROOT / "reconcile.py")],
+                          text=True, capture_output=True, timeout=5)
         self.assertEqual(run.returncode, 2)
         self.assertIn("--config", run.stderr)
 
@@ -167,9 +167,9 @@ class Wire(unittest.TestCase):
             {"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "commit", "arguments": {}}},
             {"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "desired_state", "arguments": {"write": True}}},
         ]
-        run = subprocess.run([sys.executable, str(ROOT / "mcp_reference.py"), "--config", str(ROOT / "examples" / "synthetic.json")],
-                             input="\n".join(map(json.dumps, req)) + "\n",
-                             text=True, capture_output=True, check=True, timeout=5)
+        run = run_program([sys.executable, str(ROOT / "mcp_reference.py"), "--config", str(ROOT / "examples" / "synthetic.json")],
+                          input="\n".join(map(json.dumps, req)) + "\n",
+                          text=True, capture_output=True, check=True, timeout=5)
         self.assertEqual(run.stderr, "")
         replies = [json.loads(line) for line in run.stdout.splitlines()]
         self.assertEqual([r["id"] for r in replies], [1, 2, 3, 4, 5])

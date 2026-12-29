@@ -3,13 +3,13 @@ import copy
 import json
 from pathlib import Path
 import stat
-import subprocess
 import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest import mock
 
+from security.run_program import run_program
 from tests.admission_support import assert_fifo_rejected
 from goe_reference import (
     MAX_FIXTURE_BYTES,
@@ -40,6 +40,29 @@ class GoeDecoder(unittest.TestCase):
         snapshot["response"][key] = value
         with self.assertRaises(ValueError):
             self.decoded(snapshot)
+
+    def test_clock_boundary_matrix(self):
+        maximum = 2**63 - 1
+        values = (False, True, None, "1", 1.0, -1, 0, 1, 2, maximum - 1, maximum, maximum + 1)
+        for captured in values:
+            for as_of in values:
+                for ttl in values:
+                    with self.subTest(captured=captured, as_of=as_of, ttl=ttl):
+                        raw = copy.deepcopy(self.raw)
+                        raw.update(captured_s=captured, as_of_s=as_of, ttl_s=ttl)
+                        valid = (all(type(v) is int and 0 <= v <= maximum
+                                     for v in (captured, as_of, ttl))
+                                 and ttl > 0 and captured <= as_of)
+                        if not valid:
+                            with self.assertRaisesRegex(ValueError, "^invalid go-e snapshot$"):
+                                decode_snapshot(raw)
+                            continue
+                        decoded = decode_snapshot(raw)
+                        fresh = as_of - captured < ttl
+                        self.assertIs(decoded["fresh"], fresh)
+                        if not fresh:
+                            self.assertTrue(all(o["quality"] == "stale" and o["value"] is None
+                                                for o in decoded["observations"].values()))
 
     def test_documented_normalization_units_and_variant(self):
         decoded = self.decoded()
@@ -405,7 +428,7 @@ class GoeWire(unittest.TestCase):
         ]
 
     def run_wire(self, extra):
-        proc = subprocess.run(
+        proc = run_program(
             [sys.executable, str(ROOT / "mcp_reference.py"), "--config", str(CONFIG)] + extra,
             input="\n".join(map(json.dumps, self.requests())) + "\n",
             text=True, capture_output=True, check=True, timeout=5)
@@ -445,7 +468,7 @@ class GoeWire(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "bad.json"
             path.write_text("{}")
-            proc = subprocess.run(
+            proc = run_program(
                 [sys.executable, str(ROOT / "mcp_reference.py"), "--config", str(CONFIG),
                  "--goe-snapshot", str(path)], input="", text=True,
                 capture_output=True, timeout=5)

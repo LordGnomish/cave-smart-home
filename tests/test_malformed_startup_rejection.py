@@ -4,12 +4,12 @@ redacted message — no traceback, no echoed config or path, no tools served.
 All payloads are bounded synthetic bytes written to temp fixtures only.
 """
 import json
-import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 
+from security.run_program import run_program
 from reconcile import MAX_NESTING, _check_nesting, load_config
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -39,8 +39,8 @@ def nested_object_payload():
 
 
 def run(argv, path):
-    return subprocess.run(argv + [str(path)], input="", text=True,
-                          capture_output=True, timeout=60)
+    return run_program(argv + [str(path)], input="", text=True,
+                       capture_output=True, timeout=60)
 
 
 class RejectionBase(unittest.TestCase):

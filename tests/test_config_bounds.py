@@ -1,7 +1,6 @@
 import json
 import os
 import stat
-import subprocess
 import sys
 import tempfile
 import threading
@@ -10,6 +9,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
+from security.run_program import run_program
 from reconcile import MAX_CONFIG_BYTES, MAX_RESOURCES, load_config, load_fixture, plan
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -61,7 +61,7 @@ class SizeBound(unittest.TestCase):
     def test_cli_rejects_oversized_config_without_echoing_data(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = self.write(tmp, b'"' + b"x" * MAX_CONFIG_BYTES + b'"')
-            run = subprocess.run(
+            run = run_program(
                 [sys.executable, str(ROOT / "reconcile.py"), "--config", str(path)],
                 text=True, capture_output=True, timeout=5)
             self.assertEqual(run.returncode, 2)

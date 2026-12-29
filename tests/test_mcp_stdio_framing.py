@@ -2,10 +2,10 @@
 import io
 import json
 from pathlib import Path
-import subprocess
 import sys
 import unittest
 
+from security.run_program import run_program
 from mcp_reference import MAX_STDIO_FRAME_BYTES, _read_stdio_frame
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -24,13 +24,14 @@ def padded_utf8_ping(payload_bytes, pid):
     suffix = b'"}}'
     padding = payload_bytes - len(prefix) - len(suffix)
     payload = prefix + "ü".encode("utf-8") * (padding // 2) + b"x" * (padding % 2) + suffix
-    assert len(payload) == payload_bytes
+    if not (len(payload) == payload_bytes):
+        raise AssertionError("fixture validation failed: 27")
     json.loads(payload.decode("utf-8"))
     return payload
 
 
 def run_bytes(payload):
-    proc = subprocess.run(CMD, input=payload, capture_output=True, timeout=5)
+    proc = run_program(CMD, input=payload, capture_output=True, timeout=5)
     if proc.returncode != 0 or proc.stderr:
         raise AssertionError(f"server failed: rc={proc.returncode} stderr={proc.stderr!r}")
     return [json.loads(line) for line in proc.stdout.splitlines()]

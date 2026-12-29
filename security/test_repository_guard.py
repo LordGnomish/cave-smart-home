@@ -1,8 +1,8 @@
 import unittest
-import subprocess
 import tempfile
 from pathlib import Path
-from check_repository import GuardError, source_path, check_text, check_dependency_policy, APPLICATION_MODULES, HAS_PYTHON_REFERENCE, APPROVED_PYTHON_PATHS, run
+from run_program import run_program
+from check_repository import GIT, GuardError, source_path, check_text, check_dependency_policy, APPLICATION_MODULES, HAS_PYTHON_REFERENCE, APPROVED_PYTHON_PATHS, run
 
 class GuardTests(unittest.TestCase):
     def test_denies_artifacts(self):
@@ -28,6 +28,13 @@ class GuardTests(unittest.TestCase):
         with self.assertRaises(GuardError):
             check_dependency_policy(raw.replace(b"setuptools>=61",b"setuptools"))
 
+    def test_scanner_scope_matches_repository_admission(self):
+        from check_scan_paths import EXPECTED
+        self.assertEqual(len(EXPECTED),len(set(EXPECTED)))
+        self.assertEqual(APPROVED_PYTHON_PATHS, frozenset(EXPECTED))
+        with self.assertRaises(GuardError):
+            source_path('research/hue_direct/unreviewed.py')
+
     def test_exact_python_scope(self):
         for path in APPROVED_PYTHON_PATHS:
             with self.subTest(path=path):self.assertEqual(source_path(path).as_posix(),path)
@@ -38,12 +45,12 @@ class GuardTests(unittest.TestCase):
         root_manifest=Path(__file__).resolve().parents[1].joinpath('pyproject.toml').read_bytes()
         for forbidden in ('extra/pyproject.toml','extra/runtime.py','requirements.txt'):
             with self.subTest(forbidden=forbidden),tempfile.TemporaryDirectory() as td:
-                root=Path(td).resolve();subprocess.run(['git','init','-q',td],check=True)
+                root=Path(td).resolve();run_program([GIT,'init','-q',td],check=True,timeout=15)
                 (root/'pyproject.toml').write_bytes(root_manifest)
                 (root/'tests').mkdir();(root/'tests/test_reference.py').write_text('import unittest\n')
-                subprocess.run(['git','-C',td,'add','.'],check=True);run(root)
+                run_program([GIT,'-C',td,'add','.'],check=True,timeout=15);run(root)
                 target=root/forbidden;target.parent.mkdir(parents=True,exist_ok=True)
                 target.write_text('[project]\ndependencies=["fixture"]\n' if forbidden.endswith('.toml') else 'import imaginary_dependency\n')
-                subprocess.run(['git','-C',td,'add','.'],check=True)
+                run_program([GIT,'-C',td,'add','.'],check=True,timeout=15)
                 with self.assertRaises(SystemExit) as exc:run(root)
                 self.assertEqual(exc.exception.code,1)

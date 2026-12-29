@@ -6,6 +6,7 @@ import re
 from decimal import Decimal, localcontext
 from pathlib import Path
 
+from adapter_envelope import validated_clock_freshness
 from reconcile import _check_nesting, _strict_object
 
 MAX_FIXTURE_BYTES = 65_536
@@ -119,10 +120,7 @@ def decode_snapshot(snapshot):
     require(type(snapshot["device"]) is str
             and re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,62}", snapshot["device"]))
     require(type(snapshot["unit_id"]) is int and snapshot["unit_id"] == UNIT_ID)
-    for key in ("captured_s", "as_of_s", "ttl_s"):
-        integer(snapshot[key], 0, MAX_SYNTHETIC_TIME_S)
-    require(snapshot["ttl_s"] > 0 and snapshot["captured_s"] <= snapshot["as_of_s"])
-    fresh = snapshot["as_of_s"] - snapshot["captured_s"] < snapshot["ttl_s"]
+    fresh = validated_clock_freshness(snapshot, require)
 
     points = snapshot["points"]
     require(type(points) is list and len(points) <= MAX_POINTS)

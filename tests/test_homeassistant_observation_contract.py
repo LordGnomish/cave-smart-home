@@ -3,11 +3,11 @@ import copy
 import json
 import os
 from pathlib import Path
-import subprocess
 import sys
 import tempfile
 import unittest
 
+from security.run_program import run_program
 from homeassistant_reference import (
     MAX_FIXTURE_BYTES,
     SOURCE,
@@ -297,7 +297,7 @@ class HomeAssistantAdmissionTests(unittest.TestCase):
             "import json; from homeassistant_reference import load_homeassistant_snapshot; "
             f"print(json.dumps(load_homeassistant_snapshot({str(FIXTURE)!r}), sort_keys=True))"
         )
-        completed = subprocess.run(
+        completed = run_program(
             [sys.executable, "-O", "-c", program], cwd=ROOT,
             capture_output=True, text=True, timeout=10, check=False,
         )
@@ -401,7 +401,7 @@ class HomeAssistantMcpTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "foreign.json"
             path.write_text(json.dumps(raw), encoding="utf-8")
-            completed = subprocess.run(
+            completed = run_program(
                 [sys.executable, "mcp_reference.py", "--config",
                  str(ROOT / "examples" / "synthetic.json"),
                  "--homeassistant-snapshot", str(path)],
@@ -434,7 +434,7 @@ class HomeAssistantMcpTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "bad.json"
             path.write_text('{"state":"' + marker + '"}', encoding="utf-8")
-            completed = subprocess.run(
+            completed = run_program(
                 [sys.executable, "mcp_reference.py", "--config",
                  str(ROOT / "examples" / "synthetic.json"),
                  "--homeassistant-snapshot", str(path)],

@@ -56,8 +56,46 @@ jobs:
         run: echo "Native Rattle/Blood SAST is not covered; compiler and native tests are independent future gates."
       - name: DAST scope statement
         run: echo "DAST not applicable - no HTTP service or live target in this source-only research repo."
+  python-scan-coverage:
+    # Separate evidence from source admission: unreviewed sources remain denied
+    # by security-gates even if a static scanner reports them clean.
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Try the Semgrep rules on their examples
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 300 docker run --rm --platform linux/amd64 --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g -e HOME=/tmp -e XDG_CACHE_HOME=/tmp -e SEMGREP_SETTINGS_FILE=/tmp/semgrep.yml -e PYTHONDONTWRITEBYTECODE=1 --tmpfs /tmp:rw,nosuid,nodev,size=256m -v "$GITHUB_WORKSPACE:/src:ro" -w /src --entrypoint semgrep semgrep/semgrep@sha256:0c0fe9fef107f51e1f5b14be4214f6763da376af817efef17e30a859671dbdf9 scan --test --strict --metrics=off --disable-version-check /src/security
+      - name: Validate exact Python scanner coverage
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          scan_dir=$(mktemp -d "$RUNNER_TEMP/python-scan.XXXXXX")
+          trap 'rm -rf -- "$scan_dir"' EXIT
+          python3 -m unittest discover -s security -p 'test_check_scan_paths.py' -v
+          python3 security/check_scan_paths.py prepare > "$scan_dir/inventory.json"
+          scan() {
+            # The name of the list, the number of its files, and its Semgrep rules.
+            python3 security/check_scan_paths.py targets "$scan_dir/inventory.json" "$1" > "$scan_dir/targets.z"
+            mapfile -d '' -t targets < "$scan_dir/targets.z"
+            test "${#targets[@]}" -eq "$2"
+            sg=0
+            timeout 300 docker run --rm --platform linux/amd64 --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g -e HOME=/tmp -e XDG_CACHE_HOME=/tmp -e SEMGREP_SETTINGS_FILE=/tmp/semgrep.yml -e PYTHONDONTWRITEBYTECODE=1 --tmpfs /tmp:rw,nosuid,nodev,size=256m -v "$GITHUB_WORKSPACE:/src:ro" -w /src --entrypoint semgrep semgrep/semgrep@sha256:0c0fe9fef107f51e1f5b14be4214f6763da376af817efef17e30a859671dbdf9 scan --config "/src/security/$3" --strict --error --metrics=off --disable-version-check --disable-nosem --no-git-ignore --json "${targets[@]}" > "$scan_dir/semgrep.json" 2> "$scan_dir/semgrep.stderr" || sg=$?
+            bd=0
+            timeout 300 docker run --rm --platform linux/amd64 --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 128 --memory 1g -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 --tmpfs /tmp:rw,nosuid,nodev,size=128m -v "$GITHUB_WORKSPACE:/src:ro" -w /src ghcr.io/pycqa/bandit/bandit@sha256:4b6ba8848ae70f39f350fbe7210c644b977f54142267a79c62d8b3ce6d472482 -r "${targets[@]}" --severity-level all --confidence-level all --ignore-nosec -f json > "$scan_dir/bandit.json" 2> "$scan_dir/bandit.stderr" || bd=$?
+            printf '%s: Semgrep exit=%d, Bandit exit=%d\n' "$1" "$sg" "$bd"
+            python3 security/check_scan_paths.py verify "$scan_dir/inventory.json" "$sg" "$scan_dir/semgrep.json" "$bd" "$scan_dir/bandit.json" "$1"
+          }
+          scan references 9 semgrep.yml
+          scan helpers 25 semgrep-helpers.yml
   source-provenance:
-    needs: security-gates
+    needs: [security-gates, python-scan-coverage]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'LordGnomish/cave-smart-home'
     runs-on: ubuntu-26.04
     timeout-minutes: 15
