@@ -89,6 +89,12 @@ impl Keep {
         self.look().texts.last().expect("keep was called").clone()
     }
 
+    /// The time that is surely on the disk. Before keep has said true for the first time it is the one of the first book.
+    fn time(&self) -> u64 {
+        let text: serde_json::Value = serde_json::from_str(&self.look().safe).unwrap_or_default();
+        text["latest"].as_u64().unwrap_or(T0)
+    }
+
     fn boxed(&self) -> Box<dyn FnMut(&str) -> bool + Send> {
         let keep = self.clone();
         Box::new(move |text| {
@@ -383,7 +389,11 @@ fn a_session_over_while_its_line_is_open() {
     let later = T0 + 10 * DAY; // 180 days after it began
     for time in ["first", "second"] {
         assert_eq!(inside.word(number, at(2000, later)), Next::End, "{time}");
-        assert_eq!(keep.calls(), 1, "{time}: the end of the line has closed the session, and that was kept");
+        assert_eq!(
+            keep.calls(),
+            2,
+            "{time}: the new time was kept, and then that the end of the line closed the session"
+        );
     }
     assert!(is_closed(&keep.last(), &w) && !is_closed(&keep.last(), &other));
     assert_eq!(line("a free place", changes().cookie(&other).of(&mut inside, at(2000, later))), 2);
@@ -463,6 +473,91 @@ fn keeps_writes_the_last_use_and_the_moment_down() {
     }
     let mut next = begin(&Keep::default(), &keep.last());
     whole("a new house goes on with it", values().cookie(&w).of(&mut next, at(1000, T0 + 9)), 200);
+}
+
+/// A house that begins with what is surely on the disk, or with the first book when nothing was kept.
+fn after_a_crash(keep: &Keep, first: &str) -> Inside {
+    let safe = keep.look().safe.clone();
+    begin(&Keep::default(), if safe.is_empty() { first } else { &safe })
+}
+
+#[test]
+fn a_jump_of_the_clock_is_on_the_disk_before_an_answer() {
+    // Nobody asks with the second session while the clock is far ahead, and there it would be over.
+    let (w, other) = (word("w15"), word("other"));
+    let sessions = [open_session(&w, "ada"), session(&other, "ada", T0 - 10 * DAY, T0 - 2 * DAY, false)];
+    let first = format!(
+        r#"{{"form":"house-book-1","latest":{T0},"people":[{}],"sessions":[{}]}}"#,
+        ada().join(","),
+        sessions.join(",")
+    );
+    let later = T0 + 29 * DAY;
+    type Way = fn(&mut Inside, &str, u64);
+    let ways: [(&str, Way); 2] = [
+        ("a question", |inside, w, later| drop(whole("29 days", values().cookie(w).of(inside, at(2000, later)), 200))),
+        ("a word on a line", |inside, w, later| {
+            let number = line("before the jump", changes().cookie(w).of(inside, at(1000, T0)));
+            assert_eq!(inside.word(number, at(2000, later)), says("here", "{}"));
+        }),
+    ];
+    for (way, jumps) in ways {
+        let keep = Keep::default();
+        let mut inside = begin(&keep, &first);
+        whole("before the jump", values().cookie(&w).of(&mut inside, at(1000, T0)), 200);
+        assert_eq!(keep.calls(), 0, "{way}: nothing has to be kept yet");
+        jumps(&mut inside, &w, later);
+        assert_eq!(keep.calls(), 1, "{way}: the time is kept before the answer");
+        assert_eq!(keep.time(), later, "{way}");
+        // The program is killed. The clock goes back to where it was, or by the five minutes that it may.
+        for (back, status) in [(29 * DAY, 503), (300_001, 503), (300_000, 401), (0, 401)] {
+            let said = values().cookie(&other).of(&mut after_a_crash(&keep, &first), at(1000, later - back));
+            whole(&format!("{way}, {back} back: the session that was over"), said, status);
+        }
+    }
+}
+
+#[test]
+fn no_answer_after_a_jump_that_the_disk_does_not_take() {
+    let (w, keep) = (word("w16"), Keep::default());
+    let mut inside = make_inside(&keep, &ada(), &[open_session(&w, "ada")]);
+    let numbers = [(); 2].map(|()| line("open", changes().cookie(&w).of(&mut inside, at(1000, T0))));
+    keep.says(false);
+    whole("a question", values().cookie(&w).of(&mut inside, at(2000, T0 + DAY)), 503);
+    keep.says(true);
+    assert_eq!(
+        numbers.map(|number| inside.word(number, at(2000, T0 + DAY))),
+        [Next::End, Next::End],
+        "no line is left"
+    );
+    whole("the disk is there again", values().cookie(&w).of(&mut inside, at(2000, T0 + DAY)), 200);
+    assert_eq!(keep.time(), T0 + DAY);
+}
+
+#[test]
+fn the_time_on_the_disk_is_never_far_behind_an_answer() {
+    let (w, keep) = (word("w17"), Keep::default());
+    let mut inside = make_inside(&keep, &ada(), &[open_session(&w, "ada")]);
+    // How long after the beginning, whether the program keeps the book then, and how often keep was called up to there.
+    let steps = [
+        (60_000, false, 0),
+        (120_000, false, 0),
+        (120_001, false, 1),
+        (240_001, false, 1),
+        (240_002, false, 2),
+        (300_000, true, 3),
+        (420_000, false, 3),
+        (300_000, false, 3), // the clock goes back a little, and the house stays where it was
+        (420_001, false, 4),
+    ];
+    for (after, keeps, calls) in steps {
+        let clocks = at(1000, T0 + after);
+        if keeps {
+            assert!(inside.keeps(clocks));
+        } else {
+            whole(&format!("after {after}"), values().cookie(&w).of(&mut inside, clocks), 200);
+        }
+        assert_eq!(keep.calls(), calls, "after {after}");
+    }
 }
 
 #[test]
@@ -558,6 +653,10 @@ fn play(story: &str, chance: &mut Chance) -> (usize, usize, usize) {
                             Said::Line(number) => lines.push((number, who)),
                             Said::Whole { body, .. } => drop(check_visible(&name, &body, PLAYERS[who / 2].1)),
                         }
+                        assert!(
+                            machine.saturating_sub(keep.time()) <= 120_000,
+                            "{name}: the disk is far behind the answer"
+                        );
                         answers += 1;
                     }
                 }
@@ -568,6 +667,10 @@ fn play(story: &str, chance: &mut Chance) -> (usize, usize, usize) {
                     Next::Say(word) => {
                         let data = word.split_once("data: ").expect("a word has data").1;
                         check_visible(&name, data.as_bytes(), PLAYERS[who / 2].1);
+                        assert!(
+                            machine.saturating_sub(keep.time()) <= 120_000,
+                            "{name}: the disk is far behind the word"
+                        );
                         news += 1;
                     }
                     Next::End => lines.retain(|(open, _)| *open != number),
