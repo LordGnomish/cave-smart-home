@@ -238,6 +238,9 @@ fn pieces_of_refuses_each_wrong_head() {
         ("a target of more than 256 bytes", head_with_target(257)),
         ("a header line that goes on in the next one", b"GET / HTTP/1.1\r\nX-A: one\r\n  two\r\n\r\n".to_vec()),
         ("a name with a space in front of its colon", b"GET / HTTP/1.1\r\nX-A : one\r\n\r\n".to_vec()),
+        ("a name with a tab in front of its colon", b"GET / HTTP/1.1\r\nX-A\t: one\r\n\r\n".to_vec()),
+        ("a header without a name", b"GET / HTTP/1.1\r\n: one\r\n\r\n".to_vec()),
+        ("a header without a colon", b"GET / HTTP/1.1\r\nX-A\r\n\r\n".to_vec()),
         ("something behind the empty line", b"GET / HTTP/1.1\r\n\r\nX".to_vec()),
         ("a second question in the same bytes", twice),
     ];
