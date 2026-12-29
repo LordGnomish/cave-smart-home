@@ -65,7 +65,6 @@ pub enum Question {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-#[total]
 pub enum Decision {
     Answer,
     /// 401
@@ -124,7 +123,7 @@ pub fn what_is_seen(right: Right, now: Moment) -> bool
     ensures never_what_he_may_not_see { result ≡ true → specs.counts now × specs.may_see right now }
     ensures always_what_he_may_see { specs.counts now → specs.may_see right now → result ≡ true }
 {
-    may_answer(Some(Question::Room(right)), now) == Decision::Answer
+    matches!(may_answer(Some(Question::Room(right)), now), Decision::Answer)
 }
 
 /// A word about one room or one thing is about to go out on the open line. The house asks this
@@ -145,8 +144,9 @@ pub fn may_say(right: Right, now: Moment) -> OnTheLine
     }
 }
 
-/// What the house writes down about the session after a question. Each question that counts is
-/// a use, whatever the decision was. A session that is not open is closed for good.
+/// What the house writes down about the session after a question. While the session is open, each
+/// question from our own page or app is a use, whatever the decision was. Once it is not open, it
+/// is closed for good.
 #[total]
 #[must_use]
 pub fn what_is_written_down(now: Moment) -> Option<Session>
