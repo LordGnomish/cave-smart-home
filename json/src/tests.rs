@@ -33,13 +33,17 @@ examples! {
     a_document_that_is_cut_off_at_every_single_place:
         (EXAMPLE.len(), why(EXAMPLE)) => (300, None),
         (0..300).all(|end| read(&EXAMPLE.as_bytes()[..end], BRIDGE).err() == Some(NoJson)) => true;
-    a_list_in_a_list_100000_deep: [deep(100_000, ""), "[".repeat(100_000)].map(|it| why(&it)) => [Some(TooMuch); 2];
-    one_byte_more: [1_048_575, 1_048_576].map(|spaces| why(&(" ".repeat(spaces) + "1"))) => [None, Some(TooMuch)];
+    a_list_in_a_list_100000_deep:
+        [deep(100_000, ""), "[".repeat(100_000)].map(|it| why(&it)) => [Some(TooMuch); 2];
+    one_byte_more:
+        [1_048_575, 1_048_576].map(|spaces| why(&(" ".repeat(spaces) + "1"))) => [None, Some(TooMuch)];
     one_value_more:
         [998, 999].map(|last| why(&format!("[{}{}]", (list(999) + ",").repeat(199), list(last)))) => [None, Some(TooMuch)];
-    one_key_more: [64, 65].map(|keys| (0..keys).map(|key| format!("\"{key}\":0")).collect::<Vec<_>>().join(","))
+    one_key_more:
+        [64, 65].map(|keys| (0..keys).map(|key| format!("\"{key}\":0")).collect::<Vec<_>>().join(","))
         .map(|keys| why(&format!("{{{keys}}}"))) => [None, Some(TooMuch)];
-    one_more_in_a_list: [1_024, 1_025].map(|values| why(&list(values))) => [None, Some(TooMuch)];
+    one_more_in_a_list:
+        [1_024, 1_025].map(|values| why(&list(values))) => [None, Some(TooMuch)];
     one_deeper:
         [12, 13].map(|times| why(&deep(times, ""))) => [None, Some(TooMuch)],
         [11, 12].map(|times| why(&deep(times, r#"{"a":1}"#))) => [None, Some(TooMuch)],
@@ -62,7 +66,8 @@ examples! {
             .map(why) => [Some(NoJson); 6];
     a_byte_0xff_an_overlong_slash_and_a_surrogate_as_three_bytes:
         [&b"\"\xff\""[..], b"\"\xc0\xaf\"", b"\"\xed\xa0\x80\"", b"1\xff"].map(|it| read(it, BRIDGE).err()) => [Some(NoJson); 4];
-    what_is_no_number: ["01", "1.", ".5", "+1", "1e", "-", "NaN", "Infinity", "-Infinity", "-01", "1.e1", "1e+", "0x1", "1\u{663}"]
+    what_is_no_number:
+        ["01", "1.", ".5", "+1", "1e", "-", "NaN", "Infinity", "-Infinity", "-01", "1.e1", "1e+", "0x1", "1\u{663}"]
         .map(why) => [Some(NoJson); 14];
     a_control_character_and_what_else_is_no_text:
         ["\"\n\"", "\"\t\"", "\"\0\"", "\"\u{1f}\"", "\"a", "\"\\", r#""\x""#, r#""\u12""#, r#""\u12g4""#,
