@@ -33,6 +33,8 @@ RIGHT = {
 }
 # What a crate with a complete proof says of itself. Shims are for foreign code, which the prover can only believe.
 COMPLETE = {"proved": True, "proves_on_build": True, "unproved": None, "axioms": None, "shims": None}
+# A line of the list with a planted mistake: the file, the wrong text, the right one, and the contract with its function.
+MISTAKE = r'(\S+) refuses "(.*)" for "(.+)" because of (\w+ in \w+)'
 
 
 def red_if(wrong, reason):
@@ -105,6 +107,17 @@ def tests_in(text):
     return [name for name in names if not name.startswith("$")]
 
 
+def contracts_in(text):
+    """Each contract with its function. Nobody can name one that has no name, so that is always red."""
+    contracts, function = [], ""
+    for new_function, name in re.findall(r"\bfn\s+(\w+)|\bensures\b\s*(\w*)", text):
+        if new_function:
+            function = new_function
+        else:
+            contracts.append(f"{name or 'a contract without a name'} in {function}")
+    return contracts
+
+
 def lines_of_the_sources(rules):
     proved = {file for rule in rules.values() for file in sources(rule)}
     lines = []
@@ -114,6 +127,7 @@ def lines_of_the_sources(rules):
         # A file that no crate reads may look as if it was proved. So the list has to say that it is not.
         lines.append(f"{file} has {numbers}" if file in proved else f"{file} is not proved")
         lines += [f"{file} tests {name}" for name in tests_in(text)]
+        lines += [f"{file} needs a mistake because of {it}" for it in contracts_in(text) if file in proved]
     return lines
 
 
@@ -130,9 +144,22 @@ def compare(listed, found, where):
 
 
 def look(program):
-    """Whether the prover ends without an error, and the names of the goals that it leaves open."""
+    """Whether the prover ends without an error, what it leaves open (the file, and the contract with its function), and all other errors."""
     done = run_program([program], capture_output=True, text=True, timeout=1800)
-    return done.returncode == 0, re.findall(r"^ +goal ([^\s,]+)(?:, line \d+)? : ", done.stdout + done.stderr, re.M)
+    goals, errors, file, function = [], [], "", ""
+    for line in (done.stdout + done.stderr).splitlines():
+        if line.startswith(("error", "warning")):
+            file, function = "", ""  # What stands below belongs to this one, and to nothing above.
+        if found := re.match(r"error: `(?:\S+-)?(\w+)` has goals ", line):
+            function = found[1]
+        elif line.startswith("error"):
+            errors.append(line)
+        elif found := re.match(r" +--> (.+):\d+:\d+$", line):
+            file = found[1]
+        # The goal of a contract starts with "returns". Any other goal keeps its whole name.
+        elif found := re.match(r" +goal (?:returns\S*-clause-)?([^\s,]+)(?:, line \d+)? : ", line):
+            goals.append((file, f"{found[1]} in {function}"))
+    return done.returncode == 0, goals, errors
 
 
 def plant(bazel, rules, mistakes):
@@ -140,19 +167,22 @@ def plant(bazel, rules, mistakes):
     with tempfile.TemporaryDirectory() as folder:
         copy, program, ready = Path(folder, "copy"), str(Path(folder, "look")), None
         Path(folder, "rattle").symlink_to(RATTLE)
-        for line in mistakes:
-            file, wrong, right, contract = re.fullmatch(r'(\S+) refuses "(.*)" for "(.+)" because of (\w+)', line).groups()
+        for mistake in mistakes:
+            file, wrong, right, contract = mistake.groups()
             if file != ready:
                 shutil.copytree(ROOT, copy, ignore=shutil.ignore_patterns(".git", "bazel-*"), dirs_exist_ok=True)
                 # Bazel writes a program that has the prover look at one crate. That takes seconds, a proof takes minutes.
                 crate = next(label for label, rule in rules.items() if rule["kind"] == "_dev" and file in sources(rule))
                 start(bazel, "run", f"--script_path={program}", crate, folder=copy, capture_output=True, text=True)
-                red_if(look(program) != (True, []), f"the prover refuses {file} before a mistake is planted")
+                red_if(look(program) != (True, [], []), f"the prover refuses {file} before a mistake is planted")
                 ready = file
             (copy / file).write_text(read(file).replace(right, wrong), encoding="utf-8")
-            fine, goals = look(program)
-            refused = not fine and any(goal.endswith(f"-clause-{contract}") for goal in goals)
-            red_if(not refused, f"the prover does not refuse this mistake because of this contract\n    {line}")
+            fine, goals, errors = look(program)
+            red_if(errors, f"this mistake does not even compile, so it says nothing about the contract\n    {mistake[0]}")
+            red_if(fine or (file, contract) not in goals,
+                   f"the prover does not refuse this mistake because of this contract\n    {mistake[0]}")
+            others = sorted({goal for _, goal in goals} - {contract})
+            print(f"{mistake[0]}. Also open: {', '.join(others) or 'nothing'}", flush=True)
 
 
 def prove(program, folder):
@@ -165,10 +195,12 @@ def prove(program, folder):
     red_if(incomplete, "the proof of these would not be complete")
 
     lines = [line for line in read("tests/native.tests").splitlines() if line and not line.startswith("#")]
-    mistakes = [line for line in lines if " refuses " in line]
-    listed = [line for line in lines if line not in mistakes]
+    mistakes = [it for it in (re.fullmatch(MISTAKE, line) for line in lines) if it]
+    listed = [line for line in lines if not re.fullmatch(MISTAKE, line)]
     names = [line.split()[-1] for line in listed if " tests " in line]
+    listed += sorted({f"{it[1]} needs a mistake because of {it[4]}" for it in mistakes})
     compare(listed, lines_of_the_sources(rules), "the sources")
+    red_if([it[0] for it in mistakes if read(it[1]).count(it[3]) != 1], "the text that a mistake replaces stands exactly once in its file")
     red_if([name for name in names if names.count(name) > 1], "the name of a test stands only once in the whole repository")
 
     # One step at a time: a proof of Rattle's own library needs most of the memory of a machine.

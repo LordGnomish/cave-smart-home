@@ -1,6 +1,6 @@
 # What has to be there. scripts/native_tests.py compares it with the sources and with what ran, line by line.
 # FILE has: its number of contracts. FILE is not proved: no crate reads it. FILE tests NAME: a function after #[test].
-# FILE refuses WRONG for RIGHT because of CONTRACT: a mistake that is planted, and that the prover has to refuse.
+# FILE refuses WRONG for RIGHT because of CONTRACT in FUNCTION: a planted mistake. Every contract needs one.
 answer/src/lib.rt has 23 ensures, 0 requires, 7 #[total]
 answer/src/tests.rs has 0 ensures, 0 requires, 0 #[total]
 answer/src/tests.rs tests without_an_open_session_there_is_only_one_answer
@@ -20,42 +20,42 @@ answer/src/tests.rs tests the_whole_home_for_one_who_may_see_one_room_of_three_a
 answer/src/tests.rs tests a_right_that_is_taken_away_while_the_open_line_is_there
 answer/src/tests.rs tests an_owner_whose_last_yes_is_five_minutes_old_and_one_second_older
 answer/src/tests.rs tests somebody_else_with_a_yes_that_is_one_second_old
-answer/src/lib.rt refuses "return Decision::NotAllowed;" for "return Decision::SignedOut;" because of without_an_open_session_only_signed_out
-answer/src/lib.rt refuses "    if !now.from_us { return Decision::NotAllowed; } if !is_open(now) {" for "    if !is_open(now) {" because of without_an_open_session_only_signed_out
-answer/src/lib.rt refuses "    if question.is_none() { return Decision::WrongForm; } if !is_open(now) {" for "    if !is_open(now) {" because of without_an_open_session_only_signed_out
-answer/src/lib.rt refuses "<= 30 * DAY" for "< 30 * DAY" because of never_longer
-answer/src/lib.rt refuses "<= 180 * DAY" for "< 180 * DAY" because of never_longer
-answer/src/lib.rt refuses "true" for "it.began <= now.time" because of never_longer
-answer/src/lib.rt refuses "true" for "!it.closed" because of never_longer
-answer/src/lib.rt refuses "true" for "!now.key_taken_away" because of never_longer
-answer/src/lib.rt refuses "< 29 * DAY" for "< 30 * DAY" because of not_shorter
-answer/src/lib.rt refuses "session" for "Session { closed: true, ..session }" because of no_use_and_no_clock_opens_it_again
-answer/src/lib.rt refuses "Session { last_used: 0, ..session }" for "Session { closed: true, ..session }" because of no_use_and_no_clock_opens_it_again
-answer/src/lib.rt refuses "Some(if session.closed {" for "Some(if !is_open(now) {" because of no_use_and_no_clock_opens_it_again
-answer/src/lib.rt refuses "began: now.time, last_used: now.time" for "last_used: now.time" because of its_beginning_never_moves
-answer/src/lib.rt refuses "now.session?; if !is_open(now) { return None; }" for "now.session?;" because of its_beginning_never_moves
-answer/src/lib.rt refuses "if false {" for "if !now.from_us {" because of only_from_us
-answer/src/lib.rt refuses "} else if true {" for "} else if now.from_us {" because of only_what_counts_is_a_use
-answer/src/lib.rt refuses "None | Some(Question::Room(Right::NotThere)) => Decision::WrongForm" for "None => Decision::WrongForm" because of not_there_and_not_allowed_get_the_same_word
-answer/src/lib.rt refuses "Some(Question::Room(Right::NotThere)) => Decision::Answer, None => Decision::WrongForm" for "None => Decision::WrongForm" because of not_there_and_not_allowed_get_the_same_word
-answer/src/lib.rt refuses "now), Decision::Answer | Decision::NotAllowed)" for "now), Decision::Answer)" because of never_what_he_may_not_see
-answer/src/lib.rt refuses "now.is_owner && matches!(" for "matches!(" because of always_what_he_may_see
-answer/src/lib.rt refuses "Right::MayNotSee => true" for "Right::MayNotSee => false" because of never_too_much
-answer/src/lib.rt refuses "Right::MaySee => now.is_owner" for "Right::MaySee => true" because of never_too_little
-answer/src/lib.rt refuses "SignedOut => OnTheLine::LeaveOut" for "SignedOut => OnTheLine::EndTheLine" because of ends_with_the_session
-answer/src/lib.rt refuses "SignedOut => OnTheLine::Say" for "SignedOut => OnTheLine::EndTheLine" because of ends_with_the_session
-answer/src/lib.rt refuses "WrongForm => OnTheLine::EndTheLine" for "WrongForm => OnTheLine::LeaveOut" because of stays_as_long_as_the_session
-answer/src/lib.rt refuses "WrongForm => OnTheLine::Say" for "WrongForm => OnTheLine::LeaveOut" because of never_what_he_may_not_see
-answer/src/lib.rt refuses "Answer => OnTheLine::LeaveOut" for "Answer => OnTheLine::Say" because of always_what_he_may_see
-answer/src/lib.rt refuses "if matches!(right, Right::NotThere | Right::MayNotSee) =>" for "if !may_see(right, now) =>" because of only_for_the_owner
-answer/src/lib.rt refuses "<= 6 * MINUTE" for "<= 5 * MINUTE" because of nobody_else
-answer/src/lib.rt refuses "" for "now.is_owner && " because of nobody_else
-answer/src/lib.rt refuses "now.time.saturating_sub(yes) <=" for "yes <= now.time && now.time - yes <=" because of nobody_else
-answer/src/lib.rt refuses "< 5 * MINUTE" for "<= 5 * MINUTE" because of the_owner_himself
-answer/src/lib.rt refuses "Some(Question::Names) => Decision::NotAllowed, Some(Question::Room(right)) if" for "Some(Question::Room(right)) if" because of answers_what_is_right
-answer/src/lib.rt refuses "None => Decision::NotAllowed" for "None => Decision::WrongForm" because of says_when_the_form_is_wrong
-answer/src/lib.rt refuses "session" for "Session { last_used: now.time, ..session }" because of a_use_counts_from_now_on
-answer/src/lib.rt refuses "Some(if !is_open(now) || !now.from_us {" for "Some(if !is_open(now) {" because of an_open_session_stays_open
+answer/src/lib.rt refuses "return Decision::NotAllowed;" for "return Decision::SignedOut;" because of without_an_open_session_only_signed_out in may_answer
+answer/src/lib.rt refuses "    if !now.from_us { return Decision::NotAllowed; } if !is_open(now) {" for "    if !is_open(now) {" because of without_an_open_session_only_signed_out in may_answer
+answer/src/lib.rt refuses "    if question.is_none() { return Decision::WrongForm; } if !is_open(now) {" for "    if !is_open(now) {" because of without_an_open_session_only_signed_out in may_answer
+answer/src/lib.rt refuses "<= 30 * DAY" for "< 30 * DAY" because of never_longer in is_open
+answer/src/lib.rt refuses "<= 180 * DAY" for "< 180 * DAY" because of never_longer in is_open
+answer/src/lib.rt refuses "true" for "it.began <= now.time" because of never_longer in is_open
+answer/src/lib.rt refuses "true" for "!it.closed" because of never_longer in is_open
+answer/src/lib.rt refuses "true" for "!now.key_taken_away" because of never_longer in is_open
+answer/src/lib.rt refuses "< 29 * DAY" for "< 30 * DAY" because of not_shorter in is_open
+answer/src/lib.rt refuses "session" for "Session { closed: true, ..session }" because of no_use_and_no_clock_opens_it_again in what_is_written_down
+answer/src/lib.rt refuses "Session { last_used: 0, ..session }" for "Session { closed: true, ..session }" because of no_use_and_no_clock_opens_it_again in what_is_written_down
+answer/src/lib.rt refuses "Some(if session.closed {" for "Some(if !is_open(now) {" because of no_use_and_no_clock_opens_it_again in what_is_written_down
+answer/src/lib.rt refuses "began: now.time, last_used: now.time" for "last_used: now.time" because of its_beginning_never_moves in what_is_written_down
+answer/src/lib.rt refuses "now.session?; if !is_open(now) { return None; }" for "now.session?;" because of its_beginning_never_moves in what_is_written_down
+answer/src/lib.rt refuses "if false {" for "if !now.from_us {" because of only_from_us in may_answer
+answer/src/lib.rt refuses "} else if true {" for "} else if now.from_us {" because of only_what_counts_is_a_use in what_is_written_down
+answer/src/lib.rt refuses "None | Some(Question::Room(Right::NotThere)) => Decision::WrongForm" for "None => Decision::WrongForm" because of not_there_and_not_allowed_get_the_same_word in may_answer
+answer/src/lib.rt refuses "Some(Question::Room(Right::NotThere)) => Decision::Answer, None => Decision::WrongForm" for "None => Decision::WrongForm" because of not_there_and_not_allowed_get_the_same_word in may_answer
+answer/src/lib.rt refuses "now), Decision::Answer | Decision::NotAllowed)" for "now), Decision::Answer)" because of never_what_he_may_not_see in what_is_seen
+answer/src/lib.rt refuses "now.is_owner && matches!(" for "matches!(" because of always_what_he_may_see in what_is_seen
+answer/src/lib.rt refuses "Right::MayNotSee => true" for "Right::MayNotSee => false" because of never_too_much in may_see
+answer/src/lib.rt refuses "Right::MaySee => now.is_owner" for "Right::MaySee => true" because of never_too_little in may_see
+answer/src/lib.rt refuses "SignedOut => OnTheLine::LeaveOut" for "SignedOut => OnTheLine::EndTheLine" because of ends_with_the_session in may_say
+answer/src/lib.rt refuses "SignedOut => OnTheLine::Say" for "SignedOut => OnTheLine::EndTheLine" because of ends_with_the_session in may_say
+answer/src/lib.rt refuses "WrongForm => OnTheLine::EndTheLine" for "WrongForm => OnTheLine::LeaveOut" because of stays_as_long_as_the_session in may_say
+answer/src/lib.rt refuses "WrongForm => OnTheLine::Say" for "WrongForm => OnTheLine::LeaveOut" because of never_what_he_may_not_see in may_say
+answer/src/lib.rt refuses "Answer => OnTheLine::LeaveOut" for "Answer => OnTheLine::Say" because of always_what_he_may_see in may_say
+answer/src/lib.rt refuses "if matches!(right, Right::NotThere | Right::MayNotSee) =>" for "if !may_see(right, now) =>" because of only_for_the_owner in may_answer
+answer/src/lib.rt refuses "<= 6 * MINUTE" for "<= 5 * MINUTE" because of nobody_else in is_surely_the_owner
+answer/src/lib.rt refuses "" for "now.is_owner && " because of nobody_else in is_surely_the_owner
+answer/src/lib.rt refuses "now.time.saturating_sub(yes) <=" for "yes <= now.time && now.time - yes <=" because of nobody_else in is_surely_the_owner
+answer/src/lib.rt refuses "< 5 * MINUTE" for "<= 5 * MINUTE" because of the_owner_himself in is_surely_the_owner
+answer/src/lib.rt refuses "Some(Question::Names) => Decision::NotAllowed, Some(Question::Room(right)) if" for "Some(Question::Room(right)) if" because of answers_what_is_right in may_answer
+answer/src/lib.rt refuses "None => Decision::NotAllowed" for "None => Decision::WrongForm" because of says_when_the_form_is_wrong in may_answer
+answer/src/lib.rt refuses "session" for "Session { last_used: now.time, ..session }" because of a_use_counts_from_now_on in what_is_written_down
+answer/src/lib.rt refuses "Some(if !is_open(now) || !now.from_us {" for "Some(if !is_open(now) {" because of an_open_session_stays_open in what_is_written_down
 src/hue_lamp.rt has 18 ensures, 0 requires, 3 #[total]
 src/hue_lamp.rt tests hue_all_invalid
 src/hue_lamp.rt tests hue_bad_brightness_range
@@ -77,29 +77,29 @@ src/hue_lamp.rt tests hue_on_zero_normalized
 src/hue_lamp.rt tests hue_stale_off
 src/hue_lamp.rt tests hue_stale_on
 src/hue_lamp.rt tests hue_unknown_identity
-src/hue_lamp.rt refuses "return connected" for "return transport_valid && connected" because of never_over_a_bad_connection
-src/hue_lamp.rt refuses "" for " && connected" because of never_if_the_bridge_does_not_reach_the_lamp
-src/hue_lamp.rt refuses "connected;" for "connected && fresh;" because of never_if_it_is_too_old
-src/hue_lamp.rt refuses "return false" for "return transport_valid && connected && fresh" because of never_thrown_away_if_all_is_right
-src/hue_lamp.rt refuses "(true, connected, fresh) ||" for "(transport_valid, connected, fresh) ||" because of never_on_or_off_over_a_bad_connection
-src/hue_lamp.rt refuses "(transport_valid, true, fresh) ||" for "(transport_valid, connected, fresh) ||" because of never_on_or_off_if_the_bridge_does_not_reach_the_lamp
-src/hue_lamp.rt refuses "(transport_valid, connected, true) ||" for "(transport_valid, connected, fresh) ||" because of never_on_or_off_if_it_is_too_old
-src/hue_lamp.rt refuses "" for " || !identity_verified" because of never_on_or_off_if_it_may_be_another_lamp
-src/hue_lamp.rt refuses "" for " || !on_present" because of never_on_or_off_without_a_value
-src/hue_lamp.rt refuses "if true {" for "if on {" because of never_on_if_it_says_off
-src/hue_lamp.rt refuses "return 1;" for "return 2;" because of never_off_if_it_says_on
-src/hue_lamp.rt refuses "return 3;" for "return 2;" because of never_another_number
-src/hue_lamp.rt refuses "return 0;" for "return 1;" because of never_unknown_if_all_is_right
-src/hue_lamp.rt refuses "(true, connected, fresh, id" for "(transport_valid, connected, fresh, id" because of never_if_it_says_neither_on_nor_off
-src/hue_lamp.rt refuses "(transport_valid, true, fresh, id" for "(transport_valid, connected, fresh, id" because of never_if_it_says_neither_on_nor_off
-src/hue_lamp.rt refuses "true, identity_verified, on_p" for "fresh, identity_verified, on_p" because of never_if_it_says_neither_on_nor_off
-src/hue_lamp.rt refuses "true, on_present, on)" for "identity_verified, on_present, on)" because of never_if_it_says_neither_on_nor_off
-src/hue_lamp.rt refuses "true, on)" for "on_present, on)" because of never_if_it_says_neither_on_nor_off
-src/hue_lamp.rt refuses "" for " && dimmable" because of never_if_it_cannot_be_dimmed
-src/hue_lamp.rt refuses "" for " && brightness_present" because of never_without_a_brightness
-src/hue_lamp.rt refuses "<= 10001;" for "<= 10000;" because of never_above_10000
-src/hue_lamp.rt refuses "< 10000;" for "<= 10000;" because of never_held_back_if_all_is_right
-src/hue_lamp.rt refuses "== 2 &&" for "!= 0 &&" because of never_held_back_if_all_is_right
+src/hue_lamp.rt refuses "return connected" for "return transport_valid && connected" because of never_over_a_bad_connection in usable_hue_observation
+src/hue_lamp.rt refuses "" for " && connected" because of never_if_the_bridge_does_not_reach_the_lamp in usable_hue_observation
+src/hue_lamp.rt refuses "connected;" for "connected && fresh;" because of never_if_it_is_too_old in usable_hue_observation
+src/hue_lamp.rt refuses "return false" for "return transport_valid && connected && fresh" because of never_thrown_away_if_all_is_right in usable_hue_observation
+src/hue_lamp.rt refuses "(true, connected, fresh) ||" for "(transport_valid, connected, fresh) ||" because of never_on_or_off_over_a_bad_connection in hue_power_class
+src/hue_lamp.rt refuses "(transport_valid, true, fresh) ||" for "(transport_valid, connected, fresh) ||" because of never_on_or_off_if_the_bridge_does_not_reach_the_lamp in hue_power_class
+src/hue_lamp.rt refuses "(transport_valid, connected, true) ||" for "(transport_valid, connected, fresh) ||" because of never_on_or_off_if_it_is_too_old in hue_power_class
+src/hue_lamp.rt refuses "" for " || !identity_verified" because of never_on_or_off_if_it_may_be_another_lamp in hue_power_class
+src/hue_lamp.rt refuses "" for " || !on_present" because of never_on_or_off_without_a_value in hue_power_class
+src/hue_lamp.rt refuses "if true {" for "if on {" because of never_on_if_it_says_off in hue_power_class
+src/hue_lamp.rt refuses "return 1;" for "return 2;" because of never_off_if_it_says_on in hue_power_class
+src/hue_lamp.rt refuses "return 3;" for "return 2;" because of never_another_number in hue_power_class
+src/hue_lamp.rt refuses "return 0;" for "return 1;" because of never_unknown_if_all_is_right in hue_power_class
+src/hue_lamp.rt refuses "(true, connected, fresh, id" for "(transport_valid, connected, fresh, id" because of never_if_it_says_neither_on_nor_off in hue_brightness_usable
+src/hue_lamp.rt refuses "(transport_valid, true, fresh, id" for "(transport_valid, connected, fresh, id" because of never_if_it_says_neither_on_nor_off in hue_brightness_usable
+src/hue_lamp.rt refuses "true, identity_verified, on_p" for "fresh, identity_verified, on_p" because of never_if_it_says_neither_on_nor_off in hue_brightness_usable
+src/hue_lamp.rt refuses "true, on_present, on)" for "identity_verified, on_present, on)" because of never_if_it_says_neither_on_nor_off in hue_brightness_usable
+src/hue_lamp.rt refuses "true, on)" for "on_present, on)" because of never_if_it_says_neither_on_nor_off in hue_brightness_usable
+src/hue_lamp.rt refuses "" for " && dimmable" because of never_if_it_cannot_be_dimmed in hue_brightness_usable
+src/hue_lamp.rt refuses "" for " && brightness_present" because of never_without_a_brightness in hue_brightness_usable
+src/hue_lamp.rt refuses "<= 10001;" for "<= 10000;" because of never_above_10000 in hue_brightness_usable
+src/hue_lamp.rt refuses "< 10000;" for "<= 10000;" because of never_held_back_if_all_is_right in hue_brightness_usable
+src/hue_lamp.rt refuses "== 2 &&" for "!= 0 &&" because of never_held_back_if_all_is_right in hue_brightness_usable
 src/hue_lamp_main.rt has 0 ensures, 0 requires, 0 #[total]
 src/hue_observation.rt is not proved
 src/reconciler.rt is not proved

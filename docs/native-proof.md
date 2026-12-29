@@ -15,7 +15,7 @@ The workflow `native-proof.yml` runs for every pull request and for every commit
 - A function with `#[total]` never stops the program, and it always comes to an end.
 - Each crate says of itself that its proof is complete: nothing is left out, and nothing is only believed.
 - Each test in the list ran. The names are compared, not their number. So a name stands only once in the whole repository.
-- The prover has refused each planted mistake in the list. Without the mistake it had nothing to say about the file. With it, it ended with an error and named exactly the contract in the list. So no contract with such a mistake is empty.
+- The prover has refused at least one planted mistake for every contract. Without the mistake it had nothing to say about the file. With it, it ended with an error and named exactly this contract of exactly this function. A mistake that does not even compile is red, because it says nothing about the contract. So each contract refuses at least one wrong program. That it refuses every wrong one is not claimed. The log also shows what else each mistake breaks. That is not red.
 
 ## What green does not mean
 
@@ -27,7 +27,7 @@ The workflow `native-proof.yml` runs for every pull request and for every commit
 
 ## If you change something
 
-- **A test, a contract or a file:** change `tests/native.tests` too. If you forget it, the script says which line is wrong. Give a new contract a planted mistake. If a macro makes the tests, write each name alone in a line, with a colon behind it.
+- **A test, a contract or a file:** change `tests/native.tests` too. If you forget it, the script says which line is wrong. A contract needs a name and at least one planted mistake. The list names the contract and its function, so two functions of the same name in one file need different names for their contracts. The text that a mistake replaces has to stand in the file exactly once. If a macro makes the tests, write each name alone in a line, with a colon behind it.
 - **A new folder with a BUILD file:** the script finds it. Only the list gets longer.
 - **Rattle, the compiler, Bazel or `MODULE.bazel`:** change the workflow and the checksums at the top of `scripts/native_tests.py`. `bazel mod deps --lockfile_mode=update` writes the new `MODULE.bazel.lock`.
 
