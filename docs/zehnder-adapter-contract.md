@@ -173,7 +173,7 @@ inferred. Both temperature observations use the same optional absence, quality
 and stale/null rules as the other fields.
 
 Room humidity accepts exact integers from **0 through 100**, inclusive, in
-percent, matching the existing native synthetic representation guard. This
+percent. The native code on draft #21 has the same bounds. This
 is not a manufacturer-defined physical sensor range or sentinel policy.
 Zero and 100 remain valid representable fixture values; integers outside
 this interval are `invalid`; floats, booleans, strings, null values and
