@@ -103,19 +103,12 @@ impl Bridge {
         let document = answer::read(&mut stream)?;
         // We have asked the bridge to hang up. If it does not, we do not wait long for it.
         stream.get_ref().get_ref().sock.set_read_timeout(Some(Duration::from_millis(500)))?;
-        match stream.fill_buf() {
-            Ok(more) if !more.is_empty() => Err(Refusal::BadAnswer),
-            _ => Ok(document),
-        }
+        let is_more = stream.fill_buf().is_ok_and(|more| !more.is_empty());
+        if is_more { Err(Refusal::BadAnswer) } else { Ok(document) }
     }
 
     fn request(&self, question: Question) -> String {
-        let name = match question {
-            Question::Lights => "light",
-            Question::Rooms => "room",
-            Question::Devices => "device",
-            Question::Connections => "zigbee_connectivity",
-        };
+        let name = ["light", "room", "device", "zigbee_connectivity"][question as usize];
         let (host, key) = (self.address.ip(), &self.key);
         format!(
             "GET /clip/v2/resource/{name} HTTP/1.1\r\nHost: {host}\r\nhue-application-key: {key}\r\n\

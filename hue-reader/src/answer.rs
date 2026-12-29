@@ -51,11 +51,8 @@ fn check_head(head: &[u8]) -> Result<Option<u64>, Refusal> {
     let mut space = [httparse::EMPTY_HEADER; 64];
     let mut parsed = httparse::Response::new(&mut space);
     (parsed.parse(head) == Ok(Complete(head.len()))).ok_or(Refusal::BadAnswer)?;
-    match parsed.code {
-        Some(200) => {}
-        Some(300..400) => return Err(Refusal::Redirect),
-        _ => return Err(Refusal::OtherStatus),
-    }
+    (!matches!(parsed.code, Some(300..400))).ok_or(Refusal::Redirect)?;
+    (parsed.code == Some(200)).ok_or(Refusal::OtherStatus)?;
     let mut headers = HashMap::new();
     for header in parsed.headers {
         let value = String::from_utf8_lossy(header.value).to_lowercase();
@@ -66,7 +63,8 @@ fn check_head(head: &[u8]) -> Result<Option<u64>, Refusal> {
     is_json.ok_or(Refusal::OtherContent)?;
     match (value("content-length"), value("transfer-encoding")) {
         ("", "chunked") => Ok(None),
-        (length, "") => length.parse().map(Some).or(Err(Refusal::BadAnswer)),
+        // parse() alone would take a plus too.
+        (size, "") if !size.contains('+') => size.parse().map(Some).or(Err(Refusal::BadAnswer)),
         _ => Err(Refusal::BadAnswer),
     }
 }

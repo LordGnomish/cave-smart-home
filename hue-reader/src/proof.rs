@@ -45,10 +45,9 @@ impl ServerCertVerifier for Proof {
         // This is webpki: the signatures up to our authority, the time and the use.
         let parsed = leaf.try_into()?;
         check_chain(&parsed, &self.authority, between, now, self.algorithms.all)?;
-        match self.names_are_right(leaf) {
-            Ok(true) => Ok(ServerCertVerified::assertion()),
-            _ => Err(CertificateError::NotValidForName.into()),
-        }
+        let is_ours = self.names_are_right(leaf).unwrap_or(false);
+        is_ours.ok_or(CertificateError::NotValidForName)?;
+        Ok(ServerCertVerified::assertion())
     }
 
     // Everybody can get the certificate. Only these signatures show that the bridge has its key.

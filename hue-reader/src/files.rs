@@ -12,7 +12,8 @@ pub fn read_binding(folder: &Path) -> Option<(Ipv4Addr, u16, String)> {
     let binding: serde_json::Value = serde_json::from_str(&text).ok()?;
     let port = binding["port"].as_u64().filter(|port| (1..=65535).contains(port))?;
     let number = binding["bridge_id"].as_str()?.to_owned();
-    Some((binding["ip"].as_str()?.parse().ok()?, port as u16, number))
+    let is_right = number.len() == 16 && number.bytes().all(|letter| letter.is_ascii_hexdigit());
+    is_right.then_some((binding["ip"].as_str()?.parse().ok()?, port as u16, number))
 }
 
 /// Reads the certificate of the authority. Its checksum has to be right.
