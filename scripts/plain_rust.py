@@ -14,7 +14,6 @@ import os
 import pathlib
 import re
 import sys
-import tomllib
 from dataclasses import dataclass
 
 
@@ -23,6 +22,7 @@ REFUSED_WORDS = {"requires", "panics_only_if", "total_if"}
 PROOF_SIGNS = set("≡≢→×λ∷¬≤≥⊎ℕℤ⊤⊥∀∃∧∨⊢⊨")
 OPENS = {"{": "}", "(": ")", "[": "]"}
 CLOSES = {close: open_ for open_, close in OPENS.items()}
+LIST = "decisions/made.list"
 HEADER = "// Made from {source} by scripts/plain_rust.py. Change that file, not this one.\n"
 
 TOKEN = re.compile(
@@ -353,7 +353,7 @@ LISTED = re.compile(r"[a-z][a-z0-9_]*(/[a-z][a-z0-9_]*)*\.r[ts]")
 
 def listed_path(root, value, label):
     """A path of the list: in one way of writing only, inside of the repository, and with no link in it."""
-    if not isinstance(value, str) or not LISTED.fullmatch(value):
+    if not LISTED.fullmatch(value):
         raise ListError(f"{label} has to be a plain path from the top of the repository")
     path = root / value
     for step in [path, *path.parents][: value.count("/") + 1]:
@@ -363,21 +363,14 @@ def listed_path(root, value, label):
 
 
 def load_list(root):
-    name = root / "decisions" / "list.toml"
     try:
-        with name.open("rb") as stream:
-            data = tomllib.load(stream)
-    except (OSError, tomllib.TOMLDecodeError):
+        lines = (root / LIST).read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeError):
         raise ListError("the list cannot be read") from None
-    if set(data) != {"file"} or not isinstance(data["file"], list) or not data["file"]:
-        raise ListError("the list has to be [[file]] entries and nothing else, and at least one")
-
-    entries = []
-    for item in data["file"]:
-        if not isinstance(item, dict) or set(item) != {"from", "to"}:
-            raise ListError("every [[file]] needs only from and to")
-        source, target = listed_path(root, item["from"], "from"), listed_path(root, item["to"], "to")
-        entries.append(Entry(item["from"], item["to"], source, target))
+    rows = [line.split(" ") for line in lines if line and not line.startswith("#")]
+    if not rows or any(len(row) != 2 for row in rows):
+        raise ListError("every line has to be a file, one space and the place of what is made, and there has to be a line")
+    entries = [Entry(*row, listed_path(root, row[0], "from"), listed_path(root, row[1], "to")) for row in rows]
     if len({entry.from_name for entry in entries}) != len(entries) or len({entry.to_name for entry in entries}) != len(entries):
         raise ListError("the same from or the same to is named twice")
 
@@ -429,7 +422,7 @@ def make_command(entries):
             waiting.append(entry.target.with_name(f".{entry.target.name}.new"))
             with waiting[-1].open("xb") as stream:
                 stream.write(content)
-        for (entry, _), new in zip(made, waiting):
+        for (entry, _), new in zip(made, waiting, strict=True):
             os.replace(new, entry.target)
     except OSError:
         for new in waiting:
@@ -558,7 +551,7 @@ def main(arguments):
     try:
         entries = load_list(root)
     except ListError as error:
-        print(f"decisions/list.toml: {error}")
+        print(f"{LIST}: {error}")
         return 1
     if rest[0] == "make":
         return make_command(entries)

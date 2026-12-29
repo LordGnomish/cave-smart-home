@@ -5,12 +5,13 @@ program with python3 -I and --root. The script itself is never imported.
 """
 import os
 import re
-import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+
+from security.run_program import run_program
 
 REPO = Path(__file__).resolve().parents[1]
 SCRIPT = REPO / "scripts" / "plain_rust.py"
@@ -22,9 +23,9 @@ def header(frm):
     return "// Made from " + frm + " by scripts/plain_rust.py. Change that file, not this one."
 
 
-def list_toml(*entries):
-    """The text of decisions/list.toml for (from, to) entries."""
-    return "".join(f'[[file]]\nfrom = "{frm}"\nto = "{to}"\n\n' for frm, to in entries)
+def made_list(*entries):
+    """The text of decisions/made.list for (from, to) entries."""
+    return "# what is made out of what\n" + "".join(f"{frm} {to}\n" for frm, to in entries)
 
 
 # What is taken away: the from file, its source, and what has to come after the first line.
@@ -201,37 +202,40 @@ REFUSALS = [
 
 # A list that is not right.
 BAD_LISTS = [
-    list_toml(("src/a.rt", "decisions/src/a.rs"), ("src/b.rt", "decisions/src/a.rs")),
-    '[[file]]\nfrom = "src/a.rt"\nto = "../out.rs"\n',
-    '[[file]]\nfrom = "../secret.rt"\nto = "decisions/src/a.rs"\n',
-    '[[file]]\nto = "decisions/src/a.rs"\n',
-    '[[file]]\nfrom = "src/a.rt"\n',
-    '[[file]]\nfrom = "src/a.rt"\nto = "decisions/src/a.rs"\nnote = "x"\n',
-    'name = "house"\n' + list_toml(("src/a.rt", "decisions/src/a.rs")),
-    "file = []\n",
+    "",
+    "# only a comment\n",
+    made_list(("src/a.rt", "decisions/src/a.rs"), ("src/b.rt", "decisions/src/a.rs")),
+    made_list(("src/a.rt", "../out.rs")),
+    made_list(("../secret.rt", "decisions/src/a.rs")),
+    "decisions/src/a.rs\n",
+    "src/a.rt\n",
+    "src/a.rt decisions/src/a.rs note\n",
+    "src/a.rt  decisions/src/a.rs\n",
+    " src/a.rt decisions/src/a.rs\n",
+    "src/a.rt\tdecisions/src/a.rs\n",
     # Twice the same source, and a place that is not one for made files.
-    list_toml(("src/a.rt", "decisions/src/a.rs"), ("src/a.rt", "decisions/src/b.rs")),
-    list_toml(("src/a.rt", "decisions/src/lib.rs")),
-    list_toml(("src/a.rt", "decisions/tests/too_large.rs")),
-    list_toml(("src/a.rt", "hue-reader/src/edge.rs")),
-    list_toml(("src/a.rt", "src/a.rs")),
-    list_toml(("decisions/src/b.rt", "decisions/src/a.rs")),
+    made_list(("src/a.rt", "decisions/src/a.rs"), ("src/a.rt", "decisions/src/b.rs")),
+    made_list(("src/a.rt", "decisions/src/lib.rs")),
+    made_list(("src/a.rt", "decisions/tests/too_large.rs")),
+    made_list(("src/a.rt", "hue-reader/src/edge.rs")),
+    made_list(("src/a.rt", "src/a.rs")),
+    made_list(("decisions/src/b.rt", "decisions/src/a.rs")),
     # One place, written in another way.
-    list_toml(("src/a.rt", "decisions/src/./a.rs")),
-    list_toml(("src/a.rt", "decisions//src/a.rs")),
-    list_toml(("./src/a.rt", "decisions/src/a.rs")),
-    list_toml(("src/a.rt", "decisions/src/deep/../a.rs")),
-    list_toml(("src/a.rt", "decisions/src/a b.rs")),
-    list_toml(("src/a.rt", "decisions/src/A.rs")),
-    list_toml(("src/a.rt", "decisions/src/.a.rs")),
-    list_toml(("src/a.rt", "decisions/src/a\\n.rs")),
-    list_toml(("src/a.rt", "/decisions/src/a.rs")),
+    made_list(("src/a.rt", "decisions/src/./a.rs")),
+    made_list(("src/a.rt", "decisions//src/a.rs")),
+    made_list(("./src/a.rt", "decisions/src/a.rs")),
+    made_list(("src/a.rt", "decisions/src/deep/../a.rs")),
+    made_list(("src/a.rt", "decisions/src/a b.rs")),
+    made_list(("src/a.rt", "decisions/src/A.rs")),
+    made_list(("src/a.rt", "decisions/src/.a.rs")),
+    made_list(("src/a.rt", "decisions/src/a\u200b.rs")),
+    made_list(("src/a.rt", "/decisions/src/a.rs")),
     # Rust that nobody has proved: only the tests beside a proved lib.rt, and only into the folder of its name.
-    list_toml(("src/a.rt", "decisions/src/a.rs"), ("src/helper.rs", "decisions/src/helper.rs")),
-    list_toml(("src/a.rt", "decisions/src/a.rs"), ("src/tests.rs", "decisions/src/a/tests.rs")),
-    list_toml(("src/lib.rt", "decisions/src/a.rs"), ("src/tests.rs", "decisions/src/b/tests.rs")),
-    list_toml(("src/lib.rt", "decisions/src/a.rs"), ("src/tests.rs", "decisions/src/a/other.rs")),
-    list_toml(("src/lib.rt", "decisions/src/a.rs"), ("other/tests.rs", "decisions/src/a/tests.rs")),
+    made_list(("src/a.rt", "decisions/src/a.rs"), ("src/helper.rs", "decisions/src/helper.rs")),
+    made_list(("src/a.rt", "decisions/src/a.rs"), ("src/tests.rs", "decisions/src/a/tests.rs")),
+    made_list(("src/lib.rt", "decisions/src/a.rs"), ("src/tests.rs", "decisions/src/b/tests.rs")),
+    made_list(("src/lib.rt", "decisions/src/a.rs"), ("src/tests.rs", "decisions/src/a/other.rs")),
+    made_list(("src/lib.rt", "decisions/src/a.rs"), ("other/tests.rs", "decisions/src/a/tests.rs")),
 ]
 
 
@@ -288,13 +292,13 @@ class PlainRust(unittest.TestCase):
         path.write_text(text, encoding="utf-8")
 
     def build(self, repo, entries, files):
-        self.write(repo, "decisions/list.toml", list_toml(*entries))
+        self.write(repo, "decisions/made.list", made_list(*entries))
         for rel, text in files.items():
             self.write(repo, rel, text)
 
     def script(self, repo, *args):
         cmd = [sys.executable, "-I", str(SCRIPT), *args, "--root", str(repo)]
-        proc = subprocess.run(cmd, cwd=repo, capture_output=True, timeout=60)
+        proc = run_program(cmd, cwd=repo, capture_output=True, timeout=60)
         self.assertEqual(proc.stderr.decode("utf-8"), "", "all output goes to stdout")
         return SimpleNamespace(returncode=proc.returncode, stdout=proc.stdout.decode("utf-8"))
 
@@ -372,16 +376,16 @@ class PlainRust(unittest.TestCase):
         good = "#[total]\nfn f() -> bool\n{\n    true\n}\n"
         for text in BAD_LISTS:
             for args in (("make",), ("check",), ("names", "tests/cargo.list")):
-                with self.subTest(first_line=text.splitlines()[0], command=args[0]):
+                with self.subTest(text=text, command=args[0]):
                     repo = self.new_repo()
                     self.build(repo, [("src/a.rt", "decisions/src/a.rs")],
                                {"src/a.rt": good, "tests/cargo.list": "a::f: test\n"})
-                    self.write(repo, "decisions/list.toml", text)
+                    self.write(repo, "decisions/made.list", text)
                     p = self.script(repo, *args)
                     self.assertEqual(p.returncode, 1)
                     lines = p.stdout.splitlines()
                     self.assertEqual(len(lines), 1, p.stdout)
-                    self.assertTrue(lines[0].startswith("decisions/list.toml: "), text + p.stdout)
+                    self.assertTrue(lines[0].startswith("decisions/made.list: "), text + p.stdout)
                     self.assertEqual(self.files_under(repo, "decisions/src"), [])
 
     def test_a_link_is_no_file_of_the_list(self):
@@ -404,7 +408,7 @@ class PlainRust(unittest.TestCase):
                     change(repo)
                     p = self.script(repo, command)
                     self.assertEqual((p.returncode, len(p.stdout.splitlines())), (1, 1), p.stdout)
-                    self.assertTrue(p.stdout.startswith("decisions/list.toml: "), p.stdout)
+                    self.assertTrue(p.stdout.startswith("decisions/made.list: "), p.stdout)
                     self.assertEqual(self.made(repo, "decisions/src/lib.rs"), "// by hand\n")
 
     def test_when_one_file_cannot_be_written_all_stay_as_they_were(self):
@@ -524,7 +528,7 @@ class PlainRust(unittest.TestCase):
         script = repo / "scripts" / "plain_rust.py"
         script.parent.mkdir(parents=True)
         script.write_text(SCRIPT.read_text(encoding="utf-8"), encoding="utf-8")
-        proc = subprocess.run([sys.executable, "-I", str(script), "make"],
+        proc = run_program([sys.executable, "-I", str(script), "make"],
                               cwd=repo, capture_output=True, timeout=60)
         self.assertEqual(proc.stderr.decode("utf-8"), "")
         self.assertEqual(proc.returncode, 0, proc.stdout.decode("utf-8"))

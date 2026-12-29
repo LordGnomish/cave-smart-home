@@ -1,0 +1,7 @@
+# What is made out of what: a proved file, or the tests of one, and its place as plain Rust.
+# python3 -I scripts/plain_rust.py make
+src/hue_lamp.rt decisions/src/hue_lamp.rs
+answer/src/lib.rt decisions/src/answer.rs
+answer/src/tests.rs decisions/src/answer/tests.rs
+json/src/lib.rt decisions/src/json.rs
+json/src/tests.rs decisions/src/json/tests.rs
