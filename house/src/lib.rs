@@ -4,3 +4,4 @@
 //! no network, no clock and no file. The program around them comes later.
 
 pub mod home;
+pub mod keep;
