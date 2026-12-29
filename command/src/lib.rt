@@ -13,13 +13,15 @@ mod tests;
 ghost { from Rattle.command.types use Lamp, NumberIsUsed, OnItsWay, SameAgain, Taken, Unknown, Waiting };
 
 /// What is wanted of a lamp, and what a lamp shows. A brightness is in hundredths of a percent.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[total]
 pub enum Light { Off, On, At(u16) }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[total]
 pub enum Kind { Lamp, Lock, GarageDoor, Alarm, Other }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Device {
     pub number: u64,
     pub kind: Kind,
@@ -32,11 +34,11 @@ pub struct Device {
     pub newest: u64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Login { pub number: u64, pub person: u64, pub open_until: u64, pub closed_by_the_owner: bool }
 
 /// Everything that is true at the moment of a question.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Moment {
     pub time: u64,
     pub login: Option<Login>,
@@ -54,7 +56,7 @@ pub struct Moment {
 }
 
 /// What has reached the house.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Command {
     pub number: u64,
     pub device: u64,
@@ -63,22 +65,20 @@ pub struct Command {
     pub asks_for: u64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum State {
     /// It came in at this moment, and nothing has gone out.
     Waiting(u64),
     /// It went out at this moment, and nothing more is known.
     OnItsWay(u64),
-    /// The device itself has reported what was wanted.
-    Done,
-    /// The device itself has reported something else.
-    Different,
+    /// The device itself has reported what was wanted, or something else.
+    Done, Different,
     /// Nobody knows what became of it.
     Unknown,
 }
 
 /// A command that was taken in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Record {
     pub number: u64,
     pub login: u64,
@@ -93,14 +93,14 @@ pub struct Record {
     pub state: State,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Report { pub device: u64, pub time: u64, pub is_only_a_copy: bool, pub shows: Light }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Answer { Taken(Record), SameAgain(State) }
 
 /// Why the answer is no.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Reason {
     /// The login has ended, the owner has closed it, or it is not the one of this command.
     NotLoggedIn,
@@ -151,16 +151,11 @@ pub fn take_in(command: Command, now: Moment, written: Option<Record>, last_plac
 {
     let login = who_asks(now)?;
     if let Some(old) = written {
-        let same_wish = match (old.wish, command.wish) {
-            (Light::At(one), Light::At(other)) => one == other,
-            (Light::Off, Light::Off) | (Light::On, Light::On) => true,
-            _ => false,
-        };
         let same = old.number == command.number
             && old.login == login.number
             && old.person == login.person
             && old.device == command.device
-            && same_wish;
+            && old.wish == command.wish;
         only_if(same, Reason::NumberIsUsed)?;
         return Ok(Answer::SameAgain(old.state));
     }
@@ -180,7 +175,8 @@ pub fn take_in(command: Command, now: Moment, written: Option<Record>, last_plac
 }
 
 /// Something is about to go out to the device. `Ok` is go, with the record as it has to be
-/// written down before. `Err` is never, and why. Then `what_came` says what to write down.
+/// written down before. `Err` is never, and why. An old writer then writes nothing. Everybody
+/// else writes down what `what_came` says, so that it stays never.
 #[total]
 pub fn may_go(written: Record, now: Moment) -> Result<Record, Reason>
     ensures only_who_may_ask { (sent : _) → result ≡ Ok sent → specs.may_ask now × specs.asked_by written now.login }
@@ -208,14 +204,10 @@ pub fn may_go(written: Record, now: Moment) -> Result<Record, Reason>
     let State::Waiting(since) = written.state else {
         return Err(Reason::NotWaiting);
     };
-    let in_time = since <= now.time && now.time - since < 10_000 && now.time < written.holds_until;
-    only_if(in_time, Reason::TooLate)?;
+    only_if(since <= now.time && now.time - since < 10_000 && now.time < written.holds_until, Reason::TooLate)?;
     only_if(written.place == lamp.newest, Reason::NotTheNewest)?;
     only_if(lamp.last_hand.is_none_or(|hand| hand < since), Reason::AHandWasThere)?;
-    Ok(Record {
-        state: State::OnItsWay(now.time),
-        ..written
-    })
+    Ok(Record { state: State::OnItsWay(now.time), ..written })
 }
 
 /// What became of a command after `may_go` was asked. `step` is how far what this lamp reports may
@@ -283,7 +275,7 @@ fn who_asks(now: Moment) -> Result<Login, Reason>
     only_if(!login.closed_by_the_owner && now.time < login.open_until, Reason::NotLoggedIn)?;
     only_if(now.from_us, Reason::NotFromUs)?;
     only_if(now.allowed, Reason::NotAllowed)?;
-    only_if(now.device.is_none_or(|it| matches!(it.kind, Kind::Lamp)), Reason::NotALamp)?;
+    only_if(now.device.is_none_or(|it| it.kind == Kind::Lamp), Reason::NotALamp)?;
     Ok(login)
 }
 
@@ -294,7 +286,10 @@ fn which_device(now: Moment, number: u64, wish: Light) -> Result<Device, Reason>
         (it : _) → result ≡ Ok it →
         (now.device ≡ Some it) × specs.may_write now × specs.nothing_forbids_it now × specs.can_do now number wish
     }
-    ensures no { (why : _) → result ≡ Err why → specs.may_write now → specs.nothing_forbids_it now → ¬ specs.can_do now number wish }
+    ensures no {
+        (why : _) → result ≡ Err why → specs.may_write now → specs.nothing_forbids_it now →
+        ¬ specs.can_do now number wish
+    }
 {
     only_if(now.writer == now.highest_writer && now.time < now.writes_until, Reason::NotTheWriter)?;
     only_if(!now.maintenance, Reason::Maintenance)?;
