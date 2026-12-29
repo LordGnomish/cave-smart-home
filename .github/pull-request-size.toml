@@ -21,9 +21,20 @@ reason = "scripts/plain_rust.py makes it out of json/src/lib.rt, and a check com
 path = "decisions/src/json/tests.rs"
 reason = "scripts/plain_rust.py makes it out of json/src/tests.rs, and a check compares the two"
 
+[[not_written_by_hand]]
+path = "house/Cargo.lock"
+reason = "cargo makes it, and every check of house/ runs with --locked"
+
 # One pull request with two cards: one builder wrote a program and another one its tests, from the same description, and
 # neither saw the work of the other. This entry goes out with the first change of this list after the merge.
 [[pull_request]]
 number = 34
 limit = 1260
 reason = "C4-12, the program that makes plain Rust (573 lines by Kimi), and C4-15, its tests (584 lines by Mistral)"
+
+# The sum of thirteen pull requests, each with less than 600 lines, and each read by itself. They go into main as one, so
+# that no program is ever there without the tests that somebody else has written for it.
+[[pull_request]]
+number = 51
+limit = 5700
+reason = "seven parts of the house and their tests: #36, #37, #39 to #45, and #47 to #50"
