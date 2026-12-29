@@ -1,6 +1,6 @@
 //! One text in one file, whole at every moment: a new file is renamed into place.
 
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::fmt;
 use std::fs::{self, File, Metadata, OpenOptions, TryLockError};
 use std::io::{Error, ErrorKind, Read, Write, read_to_string};
@@ -10,6 +10,9 @@ use std::path::{Path, PathBuf};
 
 /// More bytes than this are too large, in the file and in a new text.
 const LIMIT: u64 = 262_144;
+/// What stands behind the name of the lock file, and of the new file.
+const LOCK: &str = ".lock";
+const NEW: &str = ".new";
 /// Rights of the lock file and of every new file, from the first moment.
 const OURS_ONLY: u32 = 0o600;
 // Linux flags: the folder itself, never a link, never a pipe that waits.
@@ -56,7 +59,8 @@ pub struct Keeper {
     file: PathBuf,
     fresh: PathBuf,
     folder: PathBuf,
-    _lock: File, // held only for its lock, until this keeper is gone
+    lock_file: PathBuf,
+    lock: File, // it holds the lock until this keeper is gone
     kept: Option<String>,
 }
 
@@ -73,15 +77,15 @@ impl Keeper {
         let ours = fs::metadata("/proc/self").map_err(|_| No::Disk)?.uid();
         let folder = PathBuf::from(folder);
         checked_folder(&folder, ours)?;
-        let _lock = take_lock(&folder, name, ours)?;
+        let lock_file = folder.join(with(name, LOCK));
+        let lock = take_lock(&lock_file, ours)?;
         let text = read_today(path, ours)?;
-        let mut fresh_name = name.to_os_string();
-        fresh_name.push(".new");
         let keeper = Keeper {
             file: path.to_path_buf(),
-            fresh: folder.join(fresh_name),
+            fresh: folder.join(with(name, NEW)),
             folder,
-            _lock,
+            lock_file,
+            lock,
             kept: Some(text.clone()),
         };
         Ok((keeper, text))
@@ -98,11 +102,12 @@ impl Keeper {
 
     /// Writes the text into a new file beside the old one and renames it in.
     fn store(&mut self, text: &str) -> Result<(), No> {
-        if self.kept.as_deref() == Some(text) {
-            return Ok(());
-        }
         if text.len() as u64 > LIMIT {
             return Err(No::TooLarge);
+        }
+        self.look_at_the_lock()?;
+        if self.kept.as_deref() == Some(text) {
+            return Ok(());
         }
         let mut fresh = fresh_file(&self.fresh)?;
         let answer = fresh
@@ -118,22 +123,35 @@ impl Keeper {
         self.kept = Some(text.to_owned());
         Ok(())
     }
+
+    /// The lock beside the file is still the one that this keeper holds. It is not when somebody has put another folder
+    /// in the place of this one, out of a backup for example. Then nothing is written there any more.
+    fn look_at_the_lock(&self) -> Result<(), No> {
+        let there = fs::symlink_metadata(&self.lock_file).map_err(|_| No::Disk)?;
+        let held = self.lock.metadata().map_err(|_| No::Disk)?;
+        if same_file(&there, &held) { Ok(()) } else { Err(No::Held) }
+    }
+}
+
+fn with(name: &OsStr, end: &str) -> OsString {
+    let mut name = name.to_os_string();
+    name.push(end);
+    name
 }
 
 /// The way is plain: the path begins at the top, the folder stands as written,
 /// and the last part is no link. Gives the folder and the name.
 fn plain(path: &Path) -> Result<(&OsStr, &OsStr), No> {
-    if !path.is_absolute() {
-        return Err(No::NotPlain);
-    }
     let bytes = path.as_os_str().as_bytes();
     let cut = bytes.iter().rposition(|b| *b == b'/').ok_or(No::NotPlain)?;
     let folder = OsStr::from_bytes(&bytes[..cut.max(1)]);
     let name = OsStr::from_bytes(&bytes[cut + 1..]);
-    if name.is_empty() {
+    // The files beside it have these names, and one keeper must not take the file of another for his own.
+    if name.is_empty() || [LOCK, NEW].iter().any(|end| name.as_bytes().ends_with(end.as_bytes())) {
         return Err(No::NotPlain);
     }
     let canonical = fs::canonicalize(folder).map_err(refused)?;
+    // This also refuses a way that does not begin at the top.
     if canonical.as_os_str() != folder {
         return Err(No::NotPlain);
     }
@@ -162,17 +180,14 @@ fn checked_folder(folder: &Path, ours: u32) -> Result<(), No> {
 
 /// Makes the lock file if it is not there, takes its lock, and looks again
 /// whether the path still leads to this lock file.
-fn take_lock(folder: &Path, name: &OsStr, ours: u32) -> Result<File, No> {
-    let mut lock_name = name.to_os_string();
-    lock_name.push(".lock");
-    let lock_path = folder.join(lock_name);
+fn take_lock(lock_file: &Path, ours: u32) -> Result<File, No> {
     for _ in 0..32 {
-        let lock = open_lock(&lock_path)?;
+        let lock = open_lock(lock_file)?;
         if let Err(e) = lock.try_lock() {
             return Err(if matches!(e, TryLockError::WouldBlock) { No::Held } else { No::Disk });
         }
         let about = lock.metadata().map_err(|_| No::Disk)?;
-        let leads = fs::symlink_metadata(&lock_path).is_ok_and(|m| same_file(&m, &about));
+        let leads = fs::symlink_metadata(lock_file).is_ok_and(|m| same_file(&m, &about));
         if !leads {
             continue;
         }
@@ -275,7 +290,23 @@ fn refused(e: Error) -> No {
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
-    fn setup(tag: &str, content: &str) -> (PathBuf, PathBuf) {
+    /// A folder that goes away with the test.
+    struct Folder(PathBuf);
+
+    impl Drop for Folder {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    impl std::ops::Deref for Folder {
+        type Target = Path;
+        fn deref(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    fn setup(tag: &str, content: &str) -> (Folder, PathBuf) {
         let dir = std::env::temp_dir().join(format!("keep-{tag}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir(&dir).unwrap();
@@ -283,7 +314,7 @@ mod tests {
         let file = dir.join("text");
         fs::write(&file, content).unwrap();
         fs::set_permissions(&file, PermissionsExt::from_mode(0o600)).unwrap();
-        (dir, file)
+        (Folder(dir), file)
     }
 
     #[test]
@@ -302,20 +333,51 @@ mod tests {
     }
 
     #[test]
-    fn a_folder_gone_between_open_and_keep_is_disk_and_then_it_writes_again() {
-        let (dir, file) = setup("gone", "old");
+    fn another_folder_in_its_place_is_never_written() {
+        let (dir, file) = setup("another", "old");
+        let (mut first, _) = Keeper::open(&file).unwrap();
+        fs::remove_dir_all(&*dir).unwrap();
+        assert_eq!(first.keep("new"), Err(No::Disk));
+        let (_again, file) = setup("another", "out of a backup");
+        assert_eq!(first.keep("new"), Err(No::Disk), "nobody holds the new folder");
+        let (mut second, text) = Keeper::open(&file).unwrap();
+        assert_eq!(text, "out of a backup");
+        for text in ["new", "old"] {
+            assert_eq!(first.keep(text), Err(No::Held), "a second keeper holds it");
+        }
+        second.keep("of the second").unwrap();
+        assert_eq!(fs::read_to_string(&file).unwrap(), "of the second");
+    }
+
+    /// The new file is in its place, but the folder could not be brought to the disk. Root can do that always, so only
+    /// an ordinary user sees the no.
+    #[test]
+    fn what_is_not_on_the_disk_for_sure_is_written_again() {
+        let (dir, file) = setup("unsure", "old");
         let (mut keeper, _) = Keeper::open(&file).unwrap();
-        fs::remove_dir_all(&dir).unwrap();
-        assert_eq!(keeper.keep("again"), Err(No::Disk));
-        fs::create_dir(&dir).unwrap();
-        fs::set_permissions(&dir, PermissionsExt::from_mode(0o700)).unwrap();
-        keeper.keep("again").unwrap();
-        assert_eq!(fs::read_to_string(&file).unwrap(), "again");
+        fs::set_permissions(&*dir, PermissionsExt::from_mode(0o300)).unwrap();
+        let answer = keeper.keep("new");
+        fs::set_permissions(&*dir, PermissionsExt::from_mode(0o700)).unwrap();
+        let is_root = fs::metadata("/proc/self").unwrap().uid() == 0;
+        assert_eq!(answer, if is_root { Ok(()) } else { Err(No::Disk) });
+        assert_eq!(fs::read_to_string(&file).unwrap(), "new");
+        keeper.keep("old").unwrap();
+        assert_eq!(fs::read_to_string(&file).unwrap(), "old");
+    }
+
+    #[test]
+    fn a_new_file_that_finds_no_place_is_taken_away() {
+        let (dir, file) = setup("no-place", "old");
+        let (mut keeper, _) = Keeper::open(&file).unwrap();
+        fs::remove_file(&file).unwrap();
+        fs::create_dir(&file).unwrap();
+        assert_eq!(keeper.keep("new"), Err(No::Disk));
+        assert!(!dir.join("text.new").exists());
     }
 
     #[test]
     fn every_no_has_a_sentence_and_none_of_them_holds_the_text() {
-        let (_, file) = setup("words", "a secret text 4321");
+        let (_dir, file) = setup("words", "a secret text 4321");
         let (_, text) = Keeper::open(&file).unwrap();
         let all = [
             No::NotThere,
