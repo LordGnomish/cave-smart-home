@@ -10,6 +10,7 @@ source layout, copies .rs inputs verbatim, and refuses constructs it does not
 know instead of removing them.
 """
 
+import os
 import pathlib
 import re
 import sys
@@ -347,18 +348,18 @@ def plain_rt(text):
     return without_spans(text, spans)
 
 
+LISTED = re.compile(r"[a-z][a-z0-9_]*(/[a-z][a-z0-9_]*)*\.r[ts]")
+
+
 def listed_path(root, value, label):
-    if not isinstance(value, str) or not value:
-        raise ListError(f"every file needs a nonempty {label}")
-    pure = pathlib.PurePosixPath(value)
-    if pure.is_absolute() or str(pure) == "." or ".." in pure.parts:
-        raise ListError(f"{label} has a path that leads out")
-    path = root.joinpath(*pure.parts)
-    try:
-        path.resolve().relative_to(root)
-    except (ValueError, OSError):
-        raise ListError(f"{label} has a path that leads out") from None
-    return path, pure
+    """A path of the list: in one way of writing only, inside of the repository, and with no link in it."""
+    if not isinstance(value, str) or not LISTED.fullmatch(value):
+        raise ListError(f"{label} has to be a plain path from the top of the repository")
+    path = root / value
+    for step in [path, *path.parents][: value.count("/") + 1]:
+        if step.is_symlink() or (step == path and path.exists() and (not path.is_file() or path.stat().st_nlink != 1)):
+            raise ListError(f"{label} names a link, or something that is no file of its own")
+    return path
 
 
 def load_list(root):
@@ -368,23 +369,30 @@ def load_list(root):
             data = tomllib.load(stream)
     except (OSError, tomllib.TOMLDecodeError):
         raise ListError("the list cannot be read") from None
-    if set(data) != {"file"} or not isinstance(data["file"], list):
-        raise ListError("the list contains something other than [[file]] entries")
+    if set(data) != {"file"} or not isinstance(data["file"], list) or not data["file"]:
+        raise ListError("the list has to be [[file]] entries and nothing else, and at least one")
 
     entries = []
-    targets = set()
     for item in data["file"]:
         if not isinstance(item, dict) or set(item) != {"from", "to"}:
             raise ListError("every [[file]] needs only from and to")
-        source, from_path = listed_path(root, item["from"], "from")
-        target, to_path = listed_path(root, item["to"], "to")
-        if from_path.suffix not in {".rt", ".rs"} or to_path.suffix != ".rs":
-            raise ListError("from must end in .rt or .rs, and to must end in .rs")
-        identity = target.resolve()
-        if identity in targets:
-            raise ListError("the same to is named twice")
-        targets.add(identity)
+        source, target = listed_path(root, item["from"], "from"), listed_path(root, item["to"], "to")
         entries.append(Entry(item["from"], item["to"], source, target))
+    if len({entry.from_name for entry in entries}) != len(entries) or len({entry.to_name for entry in entries}) != len(entries):
+        raise ListError("the same from or the same to is named twice")
+
+    # A proved file may go to any place below decisions/src/, but not over what is written by hand.
+    # A .rs file is never proved, so only the tests that stand beside a proved lib.rt may be in the list.
+    proved = {entry.from_name: entry.to_name for entry in entries if entry.from_name.endswith(".rt")}
+    tests = {f"{path.removesuffix('lib.rt')}tests.rs": f"{to.removesuffix('.rs')}/tests.rs"
+             for path, to in proved.items() if path.endswith("/lib.rt")}  # fmt: skip
+    for entry in entries:
+        if entry.from_name.startswith("decisions/"):
+            raise ListError("from names something that was made")
+        if not re.fullmatch(r"decisions/src/.+\.rs", entry.to_name) or entry.to_name == "decisions/src/lib.rs":
+            raise ListError("to has to be a .rs file below decisions/src/, and not lib.rs")
+        if entry.from_name not in proved and tests.get(entry.from_name) != entry.to_name:
+            raise ListError("from has to be an .rt file, or the tests.rs beside a lib.rt, which goes into the folder of its name")
     return entries
 
 
@@ -409,16 +417,31 @@ def render_all(entries):
 
 
 def make_command(entries):
+    """Writes all files or none: first each one beside its place, and only then all of them into their places."""
     made = render_all(entries)
     if made is None:
         return 1
-    for entry, content in made:
-        try:
+    before, waiting = {}, []
+    try:
+        for entry, content in made:
             entry.target.parent.mkdir(parents=True, exist_ok=True)
-            entry.target.write_bytes(content)
-        except OSError:
-            print(f"{entry.to_name}: cannot be written")
-            return 1
+            before[entry.target] = entry.target.read_bytes() if entry.target.exists() else None
+            waiting.append(entry.target.with_name(f".{entry.target.name}.new"))
+            with waiting[-1].open("xb") as stream:
+                stream.write(content)
+        for (entry, _), new in zip(made, waiting):
+            os.replace(new, entry.target)
+    except OSError:
+        for new in waiting:
+            new.unlink(missing_ok=True)
+        for place, content in before.items():
+            if content is None:
+                place.unlink(missing_ok=True)
+            elif place.read_bytes() != content:
+                place.write_bytes(content)
+        print(f"{entry.to_name}: cannot be written, so all files are as they were")
+        return 1
+    for entry, _ in made:
         print(f"{entry.to_name} from {entry.from_name}")
     return 0
 

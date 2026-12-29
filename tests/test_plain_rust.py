@@ -87,7 +87,7 @@ fn f() -> bool { true }
         "#[test] fn f() { }\n",
     ),
     (
-        "src/plain.rs",
+        "src/tests.rs",
         """\
 macro_rules! m { () => { } }
 
@@ -208,6 +208,30 @@ BAD_LISTS = [
     '[[file]]\nfrom = "src/a.rt"\n',
     '[[file]]\nfrom = "src/a.rt"\nto = "decisions/src/a.rs"\nnote = "x"\n',
     'name = "house"\n' + list_toml(("src/a.rt", "decisions/src/a.rs")),
+    "file = []\n",
+    # Twice the same source, and a place that is not one for made files.
+    list_toml(("src/a.rt", "decisions/src/a.rs"), ("src/a.rt", "decisions/src/b.rs")),
+    list_toml(("src/a.rt", "decisions/src/lib.rs")),
+    list_toml(("src/a.rt", "decisions/tests/too_large.rs")),
+    list_toml(("src/a.rt", "hue-reader/src/edge.rs")),
+    list_toml(("src/a.rt", "src/a.rs")),
+    list_toml(("decisions/src/b.rt", "decisions/src/a.rs")),
+    # One place, written in another way.
+    list_toml(("src/a.rt", "decisions/src/./a.rs")),
+    list_toml(("src/a.rt", "decisions//src/a.rs")),
+    list_toml(("./src/a.rt", "decisions/src/a.rs")),
+    list_toml(("src/a.rt", "decisions/src/deep/../a.rs")),
+    list_toml(("src/a.rt", "decisions/src/a b.rs")),
+    list_toml(("src/a.rt", "decisions/src/A.rs")),
+    list_toml(("src/a.rt", "decisions/src/.a.rs")),
+    list_toml(("src/a.rt", "decisions/src/a\\n.rs")),
+    list_toml(("src/a.rt", "/decisions/src/a.rs")),
+    # Rust that nobody has proved: only the tests beside a proved lib.rt, and only into the folder of its name.
+    list_toml(("src/a.rt", "decisions/src/a.rs"), ("src/helper.rs", "decisions/src/helper.rs")),
+    list_toml(("src/a.rt", "decisions/src/a.rs"), ("src/tests.rs", "decisions/src/a/tests.rs")),
+    list_toml(("src/lib.rt", "decisions/src/a.rs"), ("src/tests.rs", "decisions/src/b/tests.rs")),
+    list_toml(("src/lib.rt", "decisions/src/a.rs"), ("src/tests.rs", "decisions/src/a/other.rs")),
+    list_toml(("src/lib.rt", "decisions/src/a.rs"), ("other/tests.rs", "decisions/src/a/tests.rs")),
 ]
 
 
@@ -285,33 +309,38 @@ class PlainRust(unittest.TestCase):
 
     def test_make_writes_each_file_of_the_list_and_its_folders(self):
         entries = [("src/a.rt", "decisions/src/a.rs"),
-                   ("src/deep/b.rt", "decisions/src/deep/b.rs"),
-                   ("src/plain.rs", "decisions/src/plain.rs")]
+                   ("src/deep/lib.rt", "decisions/src/deep/b.rs"),
+                   ("src/deep/tests.rs", "decisions/src/deep/b/tests.rs")]
         files = {"src/a.rt": "#[total]\nfn f() -> bool\n{\n    true\n}\n",
-                 "src/deep/b.rt": "#[total]\nfn g() -> u8\n{\n    1\n}\n",
-                 "src/plain.rs": "fn helper() -> u8 { 1 }\n"}
+                 "src/deep/lib.rt": "#[total]\nfn g() -> u8\n{\n    1\n}\n",
+                 "src/deep/tests.rs": "fn helper() -> u8 { 1 }\n"}
         self.build(self.repo, entries, files)
         p = self.script(self.repo, "make")
         self.assertEqual(p.returncode, 0)
         self.assertEqual(p.stdout, "decisions/src/a.rs from src/a.rt\n"
-                                   "decisions/src/deep/b.rs from src/deep/b.rt\n"
-                                   "decisions/src/plain.rs from src/plain.rs\n")
+                                   "decisions/src/deep/b.rs from src/deep/lib.rt\n"
+                                   "decisions/src/deep/b/tests.rs from src/deep/tests.rs\n")
         self.assertEqual(self.made(self.repo, "decisions/src/a.rs"),
                          header("src/a.rt") + "\nfn f() -> bool\n{\n    true\n}\n")
         self.assertEqual(self.made(self.repo, "decisions/src/deep/b.rs"),
-                         header("src/deep/b.rt") + "\nfn g() -> u8\n{\n    1\n}\n")
-        self.assertEqual(self.made(self.repo, "decisions/src/plain.rs"),
-                         header("src/plain.rs") + "\nfn helper() -> u8 { 1 }\n")
+                         header("src/deep/lib.rt") + "\nfn g() -> u8\n{\n    1\n}\n")
+        self.assertEqual(self.made(self.repo, "decisions/src/deep/b/tests.rs"),
+                         header("src/deep/tests.rs") + "\nfn helper() -> u8 { 1 }\n")
 
     def test_what_is_taken_away(self):
         for frm, src, tail in REMOVALS:
             with self.subTest(first_line=src.splitlines()[0]):
                 repo = self.new_repo()
-                self.build(repo, [(frm, "decisions/src/out.rs")], {frm: src})
+                entries, files, to = [(frm, "decisions/src/out.rs")], {frm: src}, "decisions/src/out.rs"
+                if frm.endswith(".rs"):  # tests come only with the proved file that they belong to
+                    to = "decisions/src/out/tests.rs"
+                    entries = [("src/lib.rt", "decisions/src/out.rs"), (frm, to)]
+                    files["src/lib.rt"] = "mod tests;\n"
+                self.build(repo, entries, files)
                 p = self.script(repo, "make")
                 self.assertEqual(p.returncode, 0, p.stdout)
-                self.assertEqual(p.stdout, f"decisions/src/out.rs from {frm}\n")
-                self.assertEqual(self.made(repo, "decisions/src/out.rs"), header(frm) + "\n" + tail)
+                self.assertEqual(p.stdout.splitlines()[-1], f"{to} from {frm}")
+                self.assertEqual(self.made(repo, to), header(frm) + "\n" + tail)
 
     def test_what_is_refused(self):
         for src, line, word in REFUSALS:
@@ -352,13 +381,46 @@ class PlainRust(unittest.TestCase):
                     self.assertEqual(p.returncode, 1)
                     lines = p.stdout.splitlines()
                     self.assertEqual(len(lines), 1, p.stdout)
-                    self.assertNotEqual(lines[0].strip(), "")
+                    self.assertTrue(lines[0].startswith("decisions/list.toml: "), text + p.stdout)
                     self.assertEqual(self.files_under(repo, "decisions/src"), [])
 
+    def test_a_link_is_no_file_of_the_list(self):
+        good = "#[total]\nfn f() -> bool\n{\n    true\n}\n"
+        a, b = "src/a.rt", "decisions/src/a.rs"
+        cases = {  # which of the two is not a file of its own, and how it becomes that
+            "the source is a link": lambda repo: ((repo / a).rename(repo / "src/real.rt"), (repo / a).symlink_to("real.rt")),
+            "the source is there twice": lambda repo: os.link(repo / a, repo / "src/twin.rt"),
+            "the folder of the source is a link": lambda repo: ((repo / "src").rename(repo / "other"), (repo / "src").symlink_to("other")),
+            "the place is a link to what is written by hand": lambda repo: (repo / b).symlink_to("lib.rs"),
+            "the place is what is written by hand": lambda repo: os.link(repo / "decisions/src/lib.rs", repo / b),
+            "the folder of the place is a link": lambda repo: ((repo / "decisions/src").rename(repo / "hand"), (repo / "decisions/src").symlink_to("../hand")),
+            "the place is a folder": lambda repo: (repo / b).mkdir(),
+        }
+        for name, change in cases.items():
+            for command in ("make", "check"):
+                with self.subTest(name, command=command):
+                    repo = self.new_repo()
+                    self.build(repo, [(a, b)], {a: good, "decisions/src/lib.rs": "// by hand\n"})
+                    change(repo)
+                    p = self.script(repo, command)
+                    self.assertEqual((p.returncode, len(p.stdout.splitlines())), (1, 1), p.stdout)
+                    self.assertTrue(p.stdout.startswith("decisions/list.toml: "), p.stdout)
+                    self.assertEqual(self.made(repo, "decisions/src/lib.rs"), "// by hand\n")
+
+    def test_when_one_file_cannot_be_written_all_stay_as_they_were(self):
+        rt = "#[total]\nfn f() -> bool\n{\n    true\n}\n"
+        entries = [("src/a.rt", "decisions/src/a.rs"), ("src/b.rt", "decisions/src/b.rs"), ("src/c.rt", "decisions/src/c/c.rs")]
+        self.build(self.repo, entries, {"src/a.rt": rt, "src/b.rt": rt, "src/c.rt": rt, "decisions/src/a.rs": "old\n", "decisions/src/c": "a file\n"})
+        p = self.script(self.repo, "make")
+        self.assertEqual((p.returncode, len(p.stdout.splitlines())), (1, 1), p.stdout)
+        self.assertTrue(p.stdout.startswith("decisions/src/c/c.rs: "), p.stdout)
+        self.assertEqual(self.files_under(self.repo, "decisions/src"), ["decisions/src/a.rs", "decisions/src/c"])
+        self.assertEqual(self.made(self.repo, "decisions/src/a.rs"), "old\n")
+
     def test_check_writes_nothing_not_even_a_time_of_change(self):
-        entries = [("src/a.rt", "decisions/src/a.rs"), ("src/plain.rs", "decisions/src/plain.rs")]
-        self.build(self.repo, entries, {"src/a.rt": "#[total]\nfn f() -> bool\n{\n    true\n}\n",
-                                         "src/plain.rs": "fn h() -> u8 { 1 }\n"})
+        entries = [("src/lib.rt", "decisions/src/a.rs"), ("src/tests.rs", "decisions/src/a/tests.rs")]
+        self.build(self.repo, entries, {"src/lib.rt": "#[total]\nfn f() -> bool\n{\n    true\n}\n",
+                                        "src/tests.rs": "fn h() -> u8 { 1 }\n"})
         self.assertEqual(self.script(self.repo, "make").returncode, 0)
         before = {}
         for _, to in entries:
@@ -418,8 +480,10 @@ class PlainRust(unittest.TestCase):
 
     def names_repo(self):
         entries = [("src/a.rt", "decisions/src/a.rs"),
+                   ("answer/src/lib.rt", "decisions/src/answer.rs"),
                    ("answer/src/tests.rs", "decisions/src/answer/tests.rs")]
         files = {"src/a.rt": "#[total]\nfn f() -> bool\n{\n    true\n}\n\n#[test]\nfn one() { assert!(f()); }\n\n#[test]\nfn two() { assert!(f()); }\n",
+                 "answer/src/lib.rt": "#[cfg(test)]\nmod tests;\n",
                  "answer/src/tests.rs": "#[test]\nfn three() { }\n",
                  "tests/native.tests": "src/a.rt has 1 ensures, 0 requires, 1 #[total]\n"
                                        "src/a.rt tests one\n"
