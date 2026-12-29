@@ -35,34 +35,46 @@ impl fmt::Debug for Question {
     }
 }
 
-pub fn is_address(text: &str) -> bool {
-    let Some(rest) = text.strip_prefix("https://") else {
-        return false;
-    };
-    match rest.split_once(':') {
-        Some((host, port)) => is_host(host) && is_port(port),
-        None => is_host(rest),
+/// Our own address. Whoever has one knows that somebody has looked at it.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Address(String);
+
+const SCHEME: &str = "https://";
+
+impl Address {
+    /// `https://`, the name of a host, and a port only when it is not 443. Nothing stands behind it.
+    pub fn new(text: &str) -> Option<Self> {
+        let (host, port) = match text.strip_prefix(SCHEME)?.split_once(':') {
+            Some((host, port)) => (host, Some(port)),
+            None => (&text[SCHEME.len()..], None),
+        };
+        (is_host(host) && port.is_none_or(is_port)).then(|| Self(text.to_owned()))
+    }
+
+    /// What a browser writes into the header `Host`.
+    fn host(&self) -> &str {
+        &self.0[SCHEME.len()..]
     }
 }
 
 fn is_host(host: &str) -> bool {
-    if host.is_empty() || host.len() > 253 || host.contains("..") {
-        return false;
-    }
-    if host.starts_with('.') || host.starts_with('-') || host.ends_with('.') || host.ends_with('-') {
-        return false;
-    }
-    host.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'.' || byte == b'-')
+    host.len() <= 253 && host.split('.').all(is_part_of_a_host)
+}
+
+fn is_part_of_a_host(part: &str) -> bool {
+    (1..=63).contains(&part.len())
+        && !part.starts_with('-')
+        && !part.ends_with('-')
+        && part.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
 }
 
 fn is_port(port: &str) -> bool {
-    if port.is_empty() || !port.bytes().all(|byte| byte.is_ascii_digit()) || (port.len() > 1 && port.starts_with('0')) {
-        return false;
-    }
-    port.parse::<u16>().is_ok_and(|number| number != 0 && number != 443)
+    port.bytes().all(|byte| byte.is_ascii_digit())
+        && !port.starts_with('0')
+        && port.parse::<u16>().is_ok_and(|number| number != 443)
 }
 
-pub fn read(head: &Head, address: &str) -> Question {
+pub fn read(head: &Head, address: &Address) -> Question {
     Question { asked: asked(head), session: session(head.headers), from_us: from_us(head.headers, address) }
 }
 
@@ -165,16 +177,13 @@ fn header_value<'a>(headers: &[(&str, &'a [u8])], name: &str) -> (usize, Option<
     (count, found)
 }
 
-fn from_us(headers: &[(&str, &[u8])], address: &str) -> bool {
-    let Some(authority) = address.strip_prefix("https://") else {
-        return false;
-    };
+fn from_us(headers: &[(&str, &[u8])], address: &Address) -> bool {
     let (host_count, host) = header_value(headers, "host");
     let (origin_count, origin) = header_value(headers, "origin");
     let (site_count, site) = header_value(headers, "sec-fetch-site");
     host_count == 1
-        && host == Some(authority.as_bytes())
-        && optional_header(origin_count, origin, address.as_bytes())
+        && host == Some(address.host().as_bytes())
+        && optional_header(origin_count, origin, address.0.as_bytes())
         && optional_header(site_count, site, SAME_ORIGIN)
         && (origin_count > 0 || site_count > 0)
 }
@@ -194,7 +203,7 @@ mod tests {
 
     fn with_headers(headers: &[(&str, &[u8])]) -> Question {
         let head = Head { method: "GET", target: "/api/home/v2/changes", headers };
-        read(&head, ADDRESS)
+        read(&head, &Address::new(ADDRESS).expect("the address is right"))
     }
 
     #[test]
@@ -219,7 +228,7 @@ mod tests {
     #[test]
     fn empty_head_is_safe() {
         let head = Head { method: "", target: "", headers: &[] };
-        let question = read(&head, ADDRESS);
+        let question = read(&head, &Address::new(ADDRESS).expect("the address is right"));
         assert!(question.asked.is_none());
         assert!(question.session.is_none());
         assert!(!question.from_us);
