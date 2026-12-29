@@ -56,7 +56,7 @@ jobs:
           import unittest
           suite = unittest.defaultTestLoader.discover("house/check")
           count = suite.countTestCases()
-          if count < 18:
+          if count < 25:
               raise SystemExit(f"There are too few tests of the check of the house: {count}")
           result = unittest.TextTestRunner(verbosity=2).run(suite)
           print(f"Discovered: {count}; executed: {result.testsRun}; skipped: {len(result.skipped)}")

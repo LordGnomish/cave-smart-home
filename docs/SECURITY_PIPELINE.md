@@ -20,15 +20,15 @@ The job `python-scan-coverage` scans two lists. They are in `security/check_repo
 | List | Files | Semgrep rules | What Bandit may find |
 | --- | --- | --- | --- |
 | `references` | the nine modules in the root folder | `security/semgrep.yml` | nothing |
-| `helpers` | tests and helper scripts | `security/semgrep-helpers.yml` | the two findings of the shared function |
+| `helpers` | tests and helper scripts | `security/semgrep-helpers.yml` | the three findings of the shared functions |
 
 The rules for tests and helper scripts:
 
-- Start a program only with `run_program` from `security/run_program.py`. It wants a list that begins with the full path of the program, and a time limit. It uses no shell. It is no sandbox, so it never gets anything that comes from outside.
+- Start a program only with `run_program` or `running_program` from `security/run_program.py`. Both want a list that begins with the full path of the program. The first one waits for its end and wants a time limit. The second one is for a program that goes on by itself, and kills it at the end of a block. They use no shell. They are no sandbox, so they never get anything that comes from outside.
 - Connect and listen only at `127.0.0.1`, and write this address out. Use `socket` or `http.client`.
 - Do not silence a scanner with a comment. Repair the finding.
 
-Bandit reports every use of `subprocess`. In `security/run_program.py` it must find exactly B404 and B603. Another finding is red, and a missing one is red too.
+Bandit reports every use of `subprocess`. In `security/run_program.py` it must find exactly B404 once and B603 twice. Another finding is red, and a missing one is red too.
 
 The job shows how often a rule was broken, but not where. To see the place, scan the file on your machine. The last line tries the rules on the examples in `security/semgrep.txt` and `security/semgrep-helpers.txt`. The job does that too. Without Semgrep the unit tests of `security/` skip it.
 

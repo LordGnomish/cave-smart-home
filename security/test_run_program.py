@@ -1,8 +1,9 @@
 import inspect
+import signal
 import sys
 import unittest
 
-from run_program import ProgramError, run_program
+from run_program import ProgramError, run_program, running_program
 
 PYTHON = sys.executable
 
@@ -46,3 +47,33 @@ class RunProgram(unittest.TestCase):
         self.assertEqual((result.returncode, result.stdout), (3, "hello /\n"))
         with self.assertRaises(ProgramError):
             run_program([PYTHON, "-c", code], check=True, **options)
+
+
+class RunningProgram(unittest.TestCase):
+    def python(self, code):
+        """A program that does this, says on its standard error that it is ready, and goes on for a minute."""
+        return running_program([PYTHON, "-c", f"import signal, sys, time\n{code}\n"
+                                "print('ready', file=sys.stderr, flush=True)\ntime.sleep(60)"])
+
+    def test_the_command_has_the_same_conditions(self):
+        for command in ([], ["git", "--version"], (PYTHON, "--version"), [PYTHON, 1], ["/bin/sh", "-c", "true"]):
+            with self.subTest(command=command), self.assertRaises(ValueError), running_program(command):
+                self.fail("it has started")
+
+    def test_it_is_gone_however_the_block_ends(self):
+        with self.python("signal.signal(signal.SIGTERM, signal.SIG_IGN)") as stubborn:
+            self.assertEqual(b"ready\n", stubborn.stderr.readline())
+        with self.assertRaises(KeyboardInterrupt), self.python("") as interrupted:
+            raise KeyboardInterrupt
+        with self.assertRaises(KeyError), running_program([PYTHON, "-c", "import sys; sys.exit(3)"]) as ended:
+            self.assertEqual(3, ended.wait(9))
+            raise KeyError
+        for process, code in (stubborn, -signal.SIGKILL), (interrupted, -signal.SIGKILL), (ended, 3):
+            self.assertEqual((code, True), (process.returncode, process.stderr.closed))
+
+    def test_it_gets_no_input_and_only_its_standard_error_can_be_read(self):
+        # Its output is more than a pipe holds. If nobody took that away, it would never be ready.
+        code = "print(len(sys.stdin.read()), file=sys.stderr); print('x' * 1_000_000, flush=True)"
+        with self.python(code) as process:
+            self.assertEqual((None, None), (process.stdin, process.stdout))
+            self.assertEqual([b"0\n", b"ready\n"], [process.stderr.readline(), process.stderr.readline()])
