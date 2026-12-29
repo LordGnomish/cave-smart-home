@@ -36,6 +36,7 @@ CRATES_IO = "registry+https://github.com/rust-lang/crates.io-index"
 # The tables that a Cargo.toml may have here. The others can bring packages: build-dependencies, target, patch, replace and
 # workspace. And what may be said about a package: no git, no other registry, no other name, no workspace.
 CARGO_TABLES = frozenset({'package', 'lints', 'profile', 'dependencies', 'dev-dependencies'})
+CARGO_PACKAGE = frozenset({'name', 'edition', 'license'})
 CARGO_WORDS = frozenset({'version', 'features', 'default-features'})
 APPLICATION_MODULES = frozenset({'idm_reference', 'hue_reference', 'goe_reference', 'mcp_reference', 'homeassistant_reference', 'zehnder_reference', 'adapter_envelope', 'sma_reference', 'reconcile'})
 HAS_PYTHON_REFERENCE = True
@@ -96,6 +97,8 @@ def source_path(path: str) -> PurePosixPath:
         raise GuardError("additional Python manifest requires approved lock/audit update")
     if p.suffix.lower() in {".py", ".pyw", ".pyi"} and path not in APPROVED_PYTHON_PATHS:
         raise GuardError("new Python source/tool requires explicit scanner scope")
+    if low == "build.rs":
+        raise GuardError("a program that Cargo runs while it builds")
     if any(part.lower() == ".cargo" for part in p.parts):
         raise GuardError("a setting of Cargo could fetch packages from somewhere else")
     if DEPENDENCY_FILES.fullmatch(p.name) and not is_rust_manifest(p):
@@ -138,37 +141,37 @@ def check_dependency_policy(raw: bytes) -> None:
         raise GuardError("module declaration changed; update scanner scope")
 
 
-def packages_of_ours(name: str, manifest: dict, names: dict[str, str]) -> list[str]:
-    """Its own name, and each folder of this repository that this Cargo.toml names with a path."""
-    if not manifest.keys() <= CARGO_TABLES:
-        raise GuardError("a table in a Cargo.toml can bring packages, and nobody has looked at it yet")
-    ours = [name]
-    for wanted, how in [*manifest.get("dependencies", {}).items(), *manifest.get("dev-dependencies", {}).items()]:
+def packages_of_ours(manifest: dict, folders: set[str]) -> set[str]:
+    """This package, and each Rust folder of this repository that its Cargo.toml names with a path."""
+    if not manifest.keys() <= CARGO_TABLES or not manifest["package"].keys() <= CARGO_PACKAGE:
+        raise GuardError("something in a Cargo.toml can bring packages or run a program, and nobody has looked at it yet")
+    ours = {manifest["package"]["name"]}
+    for name, how in [*manifest.get("dependencies", {}).items(), *manifest.get("dev-dependencies", {}).items()]:
         if isinstance(how, str) or how.keys() <= CARGO_WORDS:
             continue
-        if how != {"path": f"../{wanted}"} or names.get(wanted) != wanted:
+        if how != {"path": f"../{name}"} or name not in folders:
             raise GuardError("a package in a Cargo.toml comes from crates.io, or from a Rust folder here by its own name")
-        ours.append(wanted)
+        ours.add(name)
     return ours
 
 
 def check_rust_packages(manifests: dict[str, bytes]) -> None:
     """Every package in a Cargo.lock comes from crates.io and has a checksum, or it is one of ours and stands there once."""
-    read = {}
-    for folder in {name.rpartition("/")[0] for name in manifests}:
+    folders = {name.rpartition("/")[0] for name in manifests}
+    for folder in folders:
         if not {f"{folder}/Cargo.toml", f"{folder}/Cargo.lock"} <= manifests.keys():
             raise GuardError("Cargo.toml and Cargo.lock belong together")
-        read[folder] = [tomllib.loads(manifests[f"{folder}/Cargo.{end}"].decode("utf-8")) for end in ("toml", "lock")]
-    names = {folder: manifest["package"]["name"] for folder, (manifest, _) in read.items()}
-    for folder, (manifest, lock) in read.items():
+        manifest, lock = (tomllib.loads(manifests[f"{folder}/Cargo.{end}"].decode("utf-8")) for end in ("toml", "lock"))
         without_source = []
         for package in lock["package"]:
             if "source" not in package:
                 without_source.append(package["name"])
             elif package["source"] != CRATES_IO or not re.fullmatch("[0-9a-f]{64}", package.get("checksum", "")):
                 raise GuardError("a Rust package is not from crates.io or has no checksum")
-        if sorted(without_source) != sorted(packages_of_ours(names[folder], manifest, names)):
+        if sorted(without_source) != sorted(packages_of_ours(manifest, folders)):
             raise GuardError("a Rust package is not from crates.io, and not ours either, or it is ours and not there once")
+        if manifest["package"]["name"] != folder:
+            raise GuardError("a Rust package has the name of its folder")
 
 
 def tracked_files(root: Path) -> list[tuple[str, str]]:
