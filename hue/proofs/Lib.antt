@@ -1,0 +1,38 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use with_lists
+from Rattle.core.specs.Lemmas.Unsafe.Elements use is_nil
+from Rattle.core.specs.Traits.Cmp use list_eq
+from Rattle.hue.crate.needs use home-returns-clause-nothing_is_made_up_for_a_missing_answer-goal
+from Rattle.hue.specs use each, numbered
+from Rattle.hue.types use Lamp
+from RattleGenerated.Prelude use List, [], cond, eqb, ℕ, ◌++◌, ◌∷◌, ◌≡◌
+from std.List use append-nil, append_assoc
+
+-- One lamp more at the end.
+pub numbered-push : (number : List ℕ) (lamps : List Lamp) (it : Lamp)
+    → numbered number (lamps ++ [ it ]) ≡ numbered number lamps ++ cond (list_eq eqb it.number number) [ it ] []
+numbered-push _ [] _ = grind (append-nil)
+numbered-push number (_ ∷ lamps) it = grind (append_assoc, numbered-push number lamps it)
+
+pub each-push : {A : Type 0} (holds : A → Type 0) (list : List A) (it : A)
+    → each holds list → holds it → each holds (list ++ [ it ])
+each-push _ [] _ _ holds_it = (holds_it, tt)
+each-push holds (_ ∷ list) it (first, rest) holds_it = (first, each-push holds list it rest holds_it)
+
+-- What is true of each because of two things that are true of each.
+pub each-because : {A : Type 0} (one two so : A → Type 0) → ((it : A) → one it → two it → so it)
+    → (list : List A) → each one list → each two list → each so list
+each-because _ _ _ _ [] _ _ = tt
+each-because one two so why (it ∷ list) (first, ones) (second, twos) =
+    (why it first second, each-because one two so why list ones twos)
+
+pub ruleset default_tactic = (with_lists, append-nil, is_nil, numbered-push, each-push)
+
+pub home-returns-clause-nothing_is_made_up_for_a_missing_answer {𝓁} :
+    home-returns-clause-nothing_is_made_up_for_a_missing_answer-goal {𝓁}
+home-returns-clause-nothing_is_made_up_for_a_missing_answer known = each-because _ _ _ (λ it one two. grind default_tactic) _
+    known.lamps-lamps.ensures.never_on_or_off_if_its_device_is_not_said_to_be_connected
+    known.lamps-lamps.ensures.nothing_else_is_said_about_its_device

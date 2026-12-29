@@ -1,0 +1,91 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- The words that the promises in src/lib.rt are written in. A line has a number, and it says something about it.
+
+from Rattle.core.specs.Traits.Cmp use list_eq
+from Rattle.hue.types use Answer, Device, Four, Home, Lamp, Light, NobodyKnows, Off, On, Power, Unknown
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, true, ℕ, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from RattleOwnership.References use RefValue
+from text.TextBytes use bytes
+
+abbrev pub Text : Type 0
+Text = RefValue (List ℕ)
+
+abbrev pub connected : Text
+connected = record { now = bytes "connected" }
+
+abbrev pub plug : Text
+plug = record { now = bytes "plug" }
+
+abbrev pub letters : Option Text → Option (List ℕ)
+letters None = None
+letters (Some it) = Some it.now
+
+-- All that the lines say about this number, in their order.
+abbrev pub about : {A : Type 0} → List ℕ → List (Text × A) → List A
+about _ [] = []
+about number ((other, it) ∷ lines) = cond (list_eq eqb other.now number) [ it ] [] ++ about number lines
+
+-- The one that there is. Nothing if there is none, or more than one.
+abbrev pub only : {A : Type 0} → List A → Option A
+only [ it ] = Some it
+only _ = None
+
+-- The lamps with this number.
+abbrev pub numbered : List ℕ → List Lamp → List Lamp
+numbered _ [] = []
+numbered number (it ∷ lamps) = cond (list_eq eqb it.number number) [ it ] [] ++ numbered number lamps
+
+-- This is true of each of them.
+abbrev pub each : {A : Type 0} → (A → Type 0) → List A → Type 0
+each _ [] = Unit
+each holds (it ∷ rest) = holds it × each holds rest
+
+abbrev pub is_unknown : Lamp → Type 0
+is_unknown it = (it.power ≡ Unknown) × (it.brightness ≡ None)
+
+-- What there is to know about a device. Nothing without an answer about devices.
+abbrev pub known : List ℕ → Option (RefValue (List (Text × Device))) → Option Device
+known _ None = None
+known device (Some lines) = only (about device lines.now)
+
+-- What the only line about its device says is the kind and the name of a lamp, and the only room is its room.
+abbrev pub is_from : Lamp → Option Device → Option Text → Type 0
+is_from it None room = (it.kind ≡ NobodyKnows) × (it.name ≡ None) × (it.room ≡ letters room)
+is_from it (Some device) room = (it.kind ≡ device.kind) × (it.name ≡ letters device.name) × (it.room ≡ letters room)
+
+-- What a lamp says if this is its line. A lamp that is not connected says nothing. Of one that is, on and off are not held
+-- back, and no other brightness takes the place of its own.
+abbrev pub is_said : Light → Bool → Power → Option ℕ → Type 0
+is_said _ false power brightness = (power ≡ Unknown) × (brightness ≡ None)
+is_said light true power brightness = (power ≡ elim light.on [ Some true ↦ On | Some false ↦ Off | None ↦ Unknown ])
+    × elim brightness [ Some it ↦ (light.brightness ≡ Some it) × (it ≤ 10000) | None ↦ Unit ]
+
+abbrev pub shows : Lamp → Light → List (Text × Text) → Type 0
+shows it light connections = (it.device ≡ light.device.now) × (it.dimmable ≡ light.dimmable) × (it.lowest ≡ light.lowest)
+    × (about it.device connections ≡ [ connected ] → is_said light true it.power it.brightness)
+
+-- What has to come out with a number if this is all that the lines say about it. That is one lamp if there is one line, it
+-- is right, and its device is there or nobody can know. Else it is none.
+abbrev pub comes_out : List (Option Light) → Option (RefValue (List (Text × Device))) → List (Text × Text) → List Lamp → Type 0
+comes_out [ Some light ] devices connections [ it ] =
+    ((devices ≡ None) ⊎ (known it.device devices ≢ None)) × shows it light connections
+comes_out [ Some light ] devices _ [] = (devices ≢ None) × (known light.device.now devices ≡ None)
+comes_out _ _ _ lamps = lamps ≡ []
+
+abbrev pub counts : Answer → Type 0
+counts answer = (answer.good_connection ≡ true) × (answer.new_enough ≡ true)
+
+abbrev pub says_what_is_missing : Four Answer → Four Bool → Type 0
+says_what_is_missing answers missing =
+    (counts answers.light ⊎ (missing.light ≡ true)) × (counts answers.device ⊎ (missing.device ≡ true))
+    × (counts answers.room ⊎ (missing.room ≡ true))
+    × (counts answers.zigbee_connectivity ⊎ (missing.zigbee_connectivity ≡ true))
+
+-- What nobody can know because an answer is missing.
+abbrev pub leaves_open : Four Bool → Lamp → Type 0
+leaves_open missing it = (missing.zigbee_connectivity ≡ true → is_unknown it) × (missing.room ≡ true → it.room ≡ None)
+    × (missing.device ≡ true → (it.name ≡ None) × (it.kind ≡ NobodyKnows))
+
+abbrev pub each_lamp : Home → (Lamp → Type 0) → Type 0
+each_lamp home holds = elim home.lamps [ Some lamps ↦ each holds lamps | None ↦ Unit ]
