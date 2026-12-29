@@ -16,8 +16,10 @@ from scripts.native_tests import checksum, read
 LAMP, DOOR, LIST, LOCK = "src/hue_lamp.rt", "door/src/main.rt", "tests/native.tests", "MODULE.bazel.lock"
 SOURCE, WHOLE_LIST, COMMIT = read(LAMP), read(LIST), native_tests.RIGHT["Rattle"]
 TESTS, CONTRACTS = re.findall(r"#\[test\]\nfn (\w+)", SOURCE), re.findall(r"ensures (\w+) \{", SOURCE)
-MISTAKES = re.findall(r'^(\S+) refuses "(.*)" for "(.+)" because of (\w+)$', WHOLE_LIST, re.M)
-GOALS = "".join(f"    goal returns-then-on-clause-{contract}, line 9 : what was asked\n" for contract in CONTRACTS)
+MISTAKES = re.findall(r'^(\S+) refuses "(.*)" for "(.+)" because of (\w+) in (\w+)$', WHOLE_LIST, re.M)
+GOALS = "".join(f"error: `{function}` has goals that its tactic doesn't prove\n  --> {LAMP}:9:1\n"
+                f"    goal returns-then-on-clause-{contract}, line 9 : what was asked\n"
+                for contract, function in dict.fromkeys(it[3:] for it in MISTAKES if it[0] == LAMP))
 KINDS = {list: "stringListValue", bool: "booleanValue", str: "stringValue", type(None): "nodep"}
 
 
@@ -89,14 +91,16 @@ class NativeTests(unittest.TestCase):
 
     def test_everything_is_right(self):
         changes = [change for file, *change in MISTAKES if file == LAMP]
-        self.assertEqual(self.prove(), f"green: all crates are proved, {len(TESTS)} tests ran, "
-                                       f"and the prover refused {len(changes)} planted mistakes\n")
+        *mistakes, end = self.prove().splitlines()
+        self.assertEqual(end, f"green: all crates are proved, {len(TESTS)} tests ran, "
+                              f"and the prover refused {len(changes)} planted mistakes")
+        self.assertEqual([line.partition(". Also open: ")[0] for line in mistakes], re.findall(f"(?m)^{LAMP} refuses .*", WHOLE_LIST))
         query, test, run = self.asked
         self.assertEqual(query, ["query", "--output=streamed_jsonproto", "//..."])
         self.assertEqual(test, ["test", "--jobs=1", "--keep_going", "--nocache_test_results", "--test_output=errors",
                                 *(label for label in self.rules if label != "//:hue_lamp.dev")])
         self.assertEqual(run[2:], ["//:hue_lamp.dev"])
-        self.assertEqual(self.planted, [SOURCE, *(SOURCE.replace(right, wrong) for wrong, right, _ in changes)])
+        self.assertEqual(self.planted, [SOURCE, *(SOURCE.replace(right, wrong) for wrong, right, *_ in changes)])
 
     def test_a_test_that_is_lost(self):
         self.write(LAMP, SOURCE.replace("#[test]\nfn hue_on_full", "fn hue_on_full"))
@@ -168,10 +172,36 @@ class NativeTests(unittest.TestCase):
 
     def test_a_planted_mistake_that_is_not_refused_because_of_its_contract(self):
         for looks in ((GOALS, 0), (GOALS.replace(", line", "_2, line"), 1), (GOALS.replace("clause-", "clause-not_"), 1),
-                      (GOALS.replace("    goal ", "    known "), 1), ("", 1)):
+                      (GOALS.replace("    goal ", "    known "), 1), (GOALS.replace("returns-then-on", "other-requires"), 1),
+                      (GOALS.replace("` has", "_2` has"), 1), (GOALS.replace(LAMP, DOOR), 1), ("", 1)):
             with self.subTest(looks=looks):
                 self.looks["changed"] = looks
                 self.assert_red('not refuse this mistake because of this contract\n    src/hue_lamp.rt refuses "', "query", "test", "run")
+
+    def test_what_else_stays_open_is_shown_and_not_red(self):
+        first, *others = [" in ".join(it) for it in dict.fromkeys(it[3:] for it in MISTAKES if it[0] == LAMP)]
+        self.assertIn(f"because of {first}. Also open: {', '.join(sorted(others))}\n", self.prove())
+        self.looks["changed"] = GOALS + "    goal overflow_add-result, line 9 : a sum\n", 1
+        self.assertIn(f", overflow_add-result in {others[-1].split()[-1]}\n", self.prove())
+
+    def test_a_contract_without_a_planted_mistake(self):
+        for word, number in (("because of never_another_number ", 1), (" refuses ", len(CONTRACTS))):
+            with self.subTest(word=word):
+                self.write(LIST, "".join(line for line in read(LIST).splitlines(True) if word not in line or line[0] == "#"))
+                needed = r"\n    only in the sources: src/hue_lamp.rt needs a mistake because of never_\w+ in \w+"
+                self.assert_red(f"same({needed}){{{number}}}$", "query")
+
+    def test_a_contract_that_nobody_can_name(self):
+        for new in ("ensures {", "ensures{", "ensures\n    {"):
+            self.write(LAMP, SOURCE.replace("ensures never_another_number {", new))
+            self.assert_red("in the sources: src/hue_lamp.rt needs a mistake because of a contract without a name in hue_power_class$", "query")
+        self.write(LAMP, SOURCE + "impl Door { fn hue_power_class() ensures never_another_number { ⊤ } {} }\n")
+        self.write(LIST, read(LIST).replace("has 18 ensures", "has 19 ensures"))
+        self.assert_red("only in the sources: src/hue_lamp.rt needs a mistake because of never_another_number in hue_power_class$", "query")
+
+    def test_a_text_that_does_not_stand_exactly_once_in_its_file(self):
+        self.write(LAMP, SOURCE.replace("return 2;", "return 1 + 1;") + "// if on {\n")
+        self.assert_red("stands exactly once in its file(\n    src/hue_lamp.rt refuses .* for \"(return 2;|if on {)\" .*){3}$", "query")
 
     def test_a_crate_that_is_refused_before_a_mistake_is_planted(self):
         for self.looks[SOURCE] in ((GOALS, 1), (GOALS, 0), ("", 1)):
@@ -197,13 +227,13 @@ class NativeTests(unittest.TestCase):
 
 class Files(unittest.TestCase):
     def test_each_contract_has_a_planted_mistake_that_fits_the_source(self):
-        self.assertEqual({contract for file, *_, contract in MISTAKES if file == LAMP}, set(CONTRACTS))
-        self.assertEqual([right for file, _, right, _ in MISTAKES if read(file).count(right) != 1], [])
+        self.assertEqual({contract for file, *_, contract, _ in MISTAKES if file == LAMP}, set(CONTRACTS))
+        self.assertEqual([right for file, _, right, *_ in MISTAKES if read(file).count(right) != 1], [])
 
     def test_the_workflow_always_runs_the_script_and_may_only_read(self):
         text = read(".github/workflows/native-proof.yml")
         for part in ("on:\n  pull_request:\n  push:\n    branches: [main]\npermissions:\n  contents: read\nconcurrency:\n",
-                     "    runs-on: ubuntu-26.04\n", f"          ref: {COMMIT}\n",
+                     "    runs-on: ubuntu-26.04\n    timeout-minutes: 60\n", f"          ref: {COMMIT}\n",
                      "        run: python3 cave-smart-home/scripts/native_tests.py prove bazel proved\n"):
             self.assertIn("\n" + part, text)
         for part in ("uses: ", "uses: actions/checkout@[0-9a-f]{40} # v", "persist-credentials: false\n"):
