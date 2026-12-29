@@ -8,6 +8,10 @@ The workflow `native-proof.yml` runs for every pull request and for every commit
   - A lamp is never said to be on or off if the connection, the bridge, the time, the identity or the value itself is missing.
   - Its brightness is never usable if the lamp says neither on nor off, cannot be dimmed, gives no brightness, or gives more than 10000.
   - If nothing is missing, what the lamp says is not held back.
+- Those of `answer/src/lib.rt` are about who gets an answer in the house:
+  - Without an open session there is one word for everything, "signed out". So nobody learns that way whether a room is there.
+  - A session never lasts longer than 30 days after its last use and 180 days in all. Once it was found not open, no use and no clock opens it again, as long as the house stores what it is told to.
+  - What a person may not see is in no answer and in no word on the open line, and what he may see is always there. What is only for the owner needs his yes from the last five minutes.
 - A function with `#[total]` never stops the program, and it always comes to an end.
 - Each crate says of itself that its proof is complete: nothing is left out, and nothing is only believed.
 - Each test in the list ran. The names are compared, not their number. So a name stands only once in the whole repository.

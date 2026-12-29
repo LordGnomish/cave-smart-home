@@ -1,6 +1,61 @@
 # What has to be there. scripts/native_tests.py compares it with the sources and with what ran, line by line.
 # FILE has: its number of contracts. FILE is not proved: no crate reads it. FILE tests NAME: a function after #[test].
 # FILE refuses WRONG for RIGHT because of CONTRACT: a mistake that is planted, and that the prover has to refuse.
+answer/src/lib.rt has 23 ensures, 0 requires, 7 #[total]
+answer/src/tests.rs has 0 ensures, 0 requires, 0 #[total]
+answer/src/tests.rs tests without_an_open_session_there_is_only_one_answer
+answer/src/tests.rs tests what_was_once_over_stays_over_whatever_the_clock_does
+answer/src/tests.rs tests what_is_right_is_answered
+answer/src/tests.rs tests a_question_from_elsewhere_gets_no_answer_and_is_no_use
+answer/src/tests.rs tests a_session_at_its_last_moment_at_that_moment_and_after_it_for_the_30_days
+answer/src/tests.rs tests a_session_at_its_last_moment_at_that_moment_and_after_it_for_the_180_days
+answer/src/tests.rs tests a_session_that_was_used_while_it_was_already_over
+answer/src/tests.rs tests a_clock_that_goes_back
+answer/src/tests.rs tests a_clock_that_is_near_the_largest_number
+answer/src/tests.rs tests a_session_that_the_owner_has_closed
+answer/src/tests.rs tests a_session_whose_person_has_lost_the_key
+answer/src/tests.rs tests no_session_and_a_room_that_is_not_there
+answer/src/tests.rs tests a_room_that_is_not_there_and_a_room_that_is_not_allowed
+answer/src/tests.rs tests the_whole_home_for_one_who_may_see_one_room_of_three_and_for_one_who_may_see_none
+answer/src/tests.rs tests a_right_that_is_taken_away_while_the_open_line_is_there
+answer/src/tests.rs tests an_owner_whose_last_yes_is_five_minutes_old_and_one_second_older
+answer/src/tests.rs tests somebody_else_with_a_yes_that_is_one_second_old
+answer/src/lib.rt refuses "return Decision::NotAllowed;" for "return Decision::SignedOut;" because of without_an_open_session_only_signed_out
+answer/src/lib.rt refuses "    if !now.from_us { return Decision::NotAllowed; } if !is_open(now) {" for "    if !is_open(now) {" because of without_an_open_session_only_signed_out
+answer/src/lib.rt refuses "    if question.is_none() { return Decision::WrongForm; } if !is_open(now) {" for "    if !is_open(now) {" because of without_an_open_session_only_signed_out
+answer/src/lib.rt refuses "<= 30 * DAY" for "< 30 * DAY" because of never_longer
+answer/src/lib.rt refuses "<= 180 * DAY" for "< 180 * DAY" because of never_longer
+answer/src/lib.rt refuses "true" for "it.began <= now.time" because of never_longer
+answer/src/lib.rt refuses "true" for "!it.closed" because of never_longer
+answer/src/lib.rt refuses "true" for "!now.key_taken_away" because of never_longer
+answer/src/lib.rt refuses "< 29 * DAY" for "< 30 * DAY" because of not_shorter
+answer/src/lib.rt refuses "session" for "Session { closed: true, ..session }" because of no_use_and_no_clock_opens_it_again
+answer/src/lib.rt refuses "Session { last_used: 0, ..session }" for "Session { closed: true, ..session }" because of no_use_and_no_clock_opens_it_again
+answer/src/lib.rt refuses "Some(if session.closed {" for "Some(if !is_open(now) {" because of no_use_and_no_clock_opens_it_again
+answer/src/lib.rt refuses "began: now.time, last_used: now.time" for "last_used: now.time" because of its_beginning_never_moves
+answer/src/lib.rt refuses "now.session?; if !is_open(now) { return None; }" for "now.session?;" because of its_beginning_never_moves
+answer/src/lib.rt refuses "if false {" for "if !now.from_us {" because of only_from_us
+answer/src/lib.rt refuses "} else if true {" for "} else if now.from_us {" because of only_what_counts_is_a_use
+answer/src/lib.rt refuses "None | Some(Question::Room(Right::NotThere)) => Decision::WrongForm" for "None => Decision::WrongForm" because of not_there_and_not_allowed_get_the_same_word
+answer/src/lib.rt refuses "Some(Question::Room(Right::NotThere)) => Decision::Answer, None => Decision::WrongForm" for "None => Decision::WrongForm" because of not_there_and_not_allowed_get_the_same_word
+answer/src/lib.rt refuses "now), Decision::Answer | Decision::NotAllowed)" for "now), Decision::Answer)" because of never_what_he_may_not_see
+answer/src/lib.rt refuses "now.is_owner && matches!(" for "matches!(" because of always_what_he_may_see
+answer/src/lib.rt refuses "Right::MayNotSee => true" for "Right::MayNotSee => false" because of never_too_much
+answer/src/lib.rt refuses "Right::MaySee => now.is_owner" for "Right::MaySee => true" because of never_too_little
+answer/src/lib.rt refuses "SignedOut => OnTheLine::LeaveOut" for "SignedOut => OnTheLine::EndTheLine" because of ends_with_the_session
+answer/src/lib.rt refuses "SignedOut => OnTheLine::Say" for "SignedOut => OnTheLine::EndTheLine" because of ends_with_the_session
+answer/src/lib.rt refuses "WrongForm => OnTheLine::EndTheLine" for "WrongForm => OnTheLine::LeaveOut" because of stays_as_long_as_the_session
+answer/src/lib.rt refuses "WrongForm => OnTheLine::Say" for "WrongForm => OnTheLine::LeaveOut" because of never_what_he_may_not_see
+answer/src/lib.rt refuses "Answer => OnTheLine::LeaveOut" for "Answer => OnTheLine::Say" because of always_what_he_may_see
+answer/src/lib.rt refuses "if matches!(right, Right::NotThere | Right::MayNotSee) =>" for "if !may_see(right, now) =>" because of only_for_the_owner
+answer/src/lib.rt refuses "<= 6 * MINUTE" for "<= 5 * MINUTE" because of nobody_else
+answer/src/lib.rt refuses "" for "now.is_owner && " because of nobody_else
+answer/src/lib.rt refuses "now.time.saturating_sub(yes) <=" for "yes <= now.time && now.time - yes <=" because of nobody_else
+answer/src/lib.rt refuses "< 5 * MINUTE" for "<= 5 * MINUTE" because of the_owner_himself
+answer/src/lib.rt refuses "Some(Question::Names) => Decision::NotAllowed, Some(Question::Room(right)) if" for "Some(Question::Room(right)) if" because of answers_what_is_right
+answer/src/lib.rt refuses "None => Decision::NotAllowed" for "None => Decision::WrongForm" because of says_when_the_form_is_wrong
+answer/src/lib.rt refuses "session" for "Session { last_used: now.time, ..session }" because of a_use_counts_from_now_on
+answer/src/lib.rt refuses "Some(if !is_open(now) || !now.from_us {" for "Some(if !is_open(now) {" because of an_open_session_stays_open
 src/hue_lamp.rt has 18 ensures, 0 requires, 3 #[total]
 src/hue_lamp.rt tests hue_all_invalid
 src/hue_lamp.rt tests hue_bad_brightness_range

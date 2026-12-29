@@ -1,0 +1,214 @@
+// SPDX-License-Identifier: Apache-2.0
+//! May this question be answered? The decision about session, person and room.
+//!
+//! This only decides. It has no clock, no network, no file and no memory. The house looks
+//! everything up anew for each question and for each word on the open line, and hands it in.
+//! After each question it writes down what `what_is_written_down` says, whatever the decision
+//! was. Otherwise a clock that goes back could open a session again. All of this is one step.
+//! Otherwise the house could undo that the owner has closed the session in between.
+//!
+//! All moments are in milliseconds, on the clock of the house.
+
+#[cfg(test)]
+mod tests;
+
+ghost { from Rattle.answer.types use Answer, EndTheLine, NotAllowed, OnlyForTheOwner, Room, Say, SignedOut, WrongForm };
+
+const MINUTE: u64 = 60 * 1_000;
+const DAY: u64 = 24 * 60 * MINUTE;
+
+/// What is written down about a session.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Session {
+    pub began: u64,
+    /// At first this is when it began.
+    pub last_used: u64,
+    /// The owner has closed it, or it was over when somebody asked.
+    pub closed: bool,
+}
+
+/// Everything that is true at the moment of a question, or of a word on the open line.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Moment {
+    pub time: u64,
+    pub session: Option<Session>,
+    /// Whether the key of its person was taken away since it began. A new key does not undo that.
+    pub key_taken_away: bool,
+    /// Whether the question came from our own page or app. For a word on the open line this is
+    /// the question that opened it.
+    pub from_us: bool,
+    pub is_owner: bool,
+    /// When this person last said yes with his passkey.
+    pub last_yes: Option<u64>,
+}
+
+/// Whether this person may see one room or one thing.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Right {
+    /// Nobody knows such a room or thing.
+    NotThere,
+    MayNotSee,
+    MaySee,
+    /// It is only for the owner. The house says so whoever asks.
+    OnlyForTheOwner,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Question {
+    /// The values of one room.
+    Room(Right),
+    /// The values of the whole home.
+    Home,
+    Names,
+    /// The open line, on which the house says what is new.
+    Line,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Decision {
+    Answer,
+    /// 401
+    SignedOut,
+    /// 403
+    NotAllowed,
+    /// 400
+    WrongForm,
+}
+
+/// What becomes of a word on the open line.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum OnTheLine {
+    Say,
+    /// This person may not see it. The line stays.
+    LeaveOut,
+    /// The session is not open any more.
+    EndTheLine,
+}
+
+/// A question has reached the house. It is `None` if it has a wrong form.
+#[total]
+#[must_use]
+pub fn may_answer(question: Option<Question>, now: Moment) -> Decision
+    ensures without_an_open_session_only_signed_out { ¬ specs.is_open now → result ≡ SignedOut }
+    ensures only_from_us { specs.is_open now → now.from_us ≡ false → result ≡ NotAllowed }
+    ensures not_there_and_not_allowed_get_the_same_word {
+        (right : _) → question ≡ Some (Room right) → specs.is_open now → ¬ specs.may_see right now → result ≡ NotAllowed
+    }
+    ensures only_for_the_owner {
+        question ≡ Some (Room OnlyForTheOwner) → result ≡ Answer → specs.is_surely_the_owner now
+    }
+    ensures says_when_the_form_is_wrong { specs.counts now → question ≡ None → result ≡ WrongForm }
+    ensures answers_what_is_right {
+        (it : _) → specs.counts now → question ≡ Some it → specs.may_ask it now → result ≡ Answer
+    }
+{
+    if !is_open(now) {
+        return Decision::SignedOut;
+    }
+    if !now.from_us {
+        return Decision::NotAllowed;
+    }
+    match question {
+        None => Decision::WrongForm,
+        Some(Question::Room(right)) if !may_see(right, now) => Decision::NotAllowed,
+        Some(Question::Room(_) | Question::Home | Question::Names | Question::Line) => Decision::Answer,
+    }
+}
+
+/// Whether one room or one thing is in the answer about the whole home. The house asks the same
+/// for each name. If all names were in the answer, it would tell which rooms are there.
+#[total]
+#[must_use]
+pub fn what_is_seen(right: Right, now: Moment) -> bool
+    ensures never_what_he_may_not_see { result ≡ true → specs.counts now × specs.may_see right now }
+    ensures always_what_he_may_see { specs.counts now → specs.may_see right now → result ≡ true }
+{
+    matches!(may_answer(Some(Question::Room(right)), now), Decision::Answer)
+}
+
+/// A word about one room or one thing is about to go out on the open line. The house asks this
+/// for each single word. Such a word is no use of the session, so nothing is written down after
+/// it. Only when the line ends, the house writes down what `what_is_written_down` says.
+#[total]
+#[must_use]
+pub fn may_say(right: Right, now: Moment) -> OnTheLine
+    ensures ends_with_the_session { ¬ specs.is_open now → result ≡ EndTheLine }
+    ensures stays_as_long_as_the_session { specs.is_open now → result ≢ EndTheLine }
+    ensures never_what_he_may_not_see { result ≡ Say → specs.counts now × specs.may_see right now }
+    ensures always_what_he_may_see { specs.counts now → specs.may_see right now → result ≡ Say }
+{
+    match may_answer(Some(Question::Room(right)), now) {
+        Decision::Answer => OnTheLine::Say,
+        Decision::SignedOut => OnTheLine::EndTheLine,
+        Decision::NotAllowed | Decision::WrongForm => OnTheLine::LeaveOut,
+    }
+}
+
+/// What the house writes down about the session after a question. While the session is open, each
+/// question from our own page or app is a use, whatever the decision was. Once it is not open, it
+/// is closed for good.
+#[total]
+#[must_use]
+pub fn what_is_written_down(now: Moment) -> Option<Session>
+    ensures no_use_and_no_clock_opens_it_again {
+        (later : _) → specs.is_the_same result later.session → ¬ specs.is_open now → ¬ specs.is_open later
+    }
+    ensures its_beginning_never_moves {
+        (old : _) → now.session ≡ Some old → specs.there_is result (λ new. new.began ≡ old.began)
+    }
+    ensures only_what_counts_is_a_use {
+        (old : _) → now.session ≡ Some old → ¬ specs.counts now →
+        specs.there_is result (λ new. new.last_used ≡ old.last_used)
+    }
+    ensures a_use_counts_from_now_on { specs.counts now → specs.there_is result (λ new. new.last_used ≡ now.time) }
+    ensures an_open_session_stays_open { specs.is_open now → specs.is_open (record now { session = result }) }
+{
+    let session = now.session?;
+    Some(if !is_open(now) {
+        Session { closed: true, ..session }
+    } else if now.from_us {
+        Session { last_used: now.time, ..session }
+    } else {
+        session
+    })
+}
+
+#[total]
+fn is_open(now: Moment) -> bool
+    ensures never_longer { result ≡ true → specs.is_open now }
+    ensures not_shorter { specs.is_open now → result ≡ true }
+{
+    let Some(it) = now.session else {
+        return false;
+    };
+    !it.closed
+        && !now.key_taken_away
+        && it.began <= now.time
+        && now.time - it.began < 180 * DAY
+        // After the clock went back, the last use can lie in the future.
+        && now.time.saturating_sub(it.last_used) < 30 * DAY
+}
+
+#[total]
+fn may_see(right: Right, now: Moment) -> bool
+    ensures never_too_much { result ≡ true → specs.may_see right now }
+    ensures never_too_little { specs.may_see right now → result ≡ true }
+{
+    match right {
+        Right::NotThere | Right::MayNotSee => false,
+        Right::MaySee => true,
+        Right::OnlyForTheOwner => is_surely_the_owner(now),
+    }
+}
+
+#[total]
+fn is_surely_the_owner(now: Moment) -> bool
+    ensures nobody_else { result ≡ true → specs.is_surely_the_owner now }
+    ensures the_owner_himself { specs.is_surely_the_owner now → result ≡ true }
+{
+    let Some(yes) = now.last_yes else {
+        return false;
+    };
+    // After the clock went back, the yes can lie in the future. Then nobody knows how old it is.
+    now.is_owner && yes <= now.time && now.time - yes <= 5 * MINUTE
+}
