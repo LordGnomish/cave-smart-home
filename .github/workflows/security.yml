@@ -93,7 +93,7 @@ jobs:
             python3 security/check_scan_paths.py verify "$scan_dir/inventory.json" "$sg" "$scan_dir/semgrep.json" "$bd" "$scan_dir/bandit.json" "$1"
           }
           scan references 9 semgrep.yml
-          scan helpers 30 semgrep-helpers.yml
+          scan helpers 35 semgrep-helpers.yml
   source-provenance:
     needs: [security-gates, python-scan-coverage]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'LordGnomish/cave-smart-home'

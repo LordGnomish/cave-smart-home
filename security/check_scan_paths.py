@@ -49,17 +49,17 @@ def bandit(doc,rc,trusted):
     need(all(set(x)==set(total) for x in per),"BANDIT_METRIC_KEYS")
     need(all(sum(x[k] for x in per)==total[k] for k in total),"BANDIT_METRIC_TOTALS")
     return len(expected)
-# Bandit reports each use of subprocess: B404 for the import and B603 for the call.
-# Both are of low severity and high confidence.
+# Bandit reports each use of subprocess: B404 for the import and B603 for each of the two calls.
+# All three are of low severity and high confidence.
 SHARED_FUNCTION = "security/run_program.py"
 def without_shared_function(doc):
-    """Take the two findings of the shared function out of a Bandit report. There may be no others."""
+    """Take the three findings of the shared functions out of a Bandit report. There may be no others."""
     found=sorted((path(x["filename"]),x["test_id"]) for x in doc["results"])
-    need(found==[(SHARED_FUNCTION,"B404"),(SHARED_FUNCTION,"B603")],"HELPER_FINDINGS")
+    need(found==[(SHARED_FUNCTION,"B404"),(SHARED_FUNCTION,"B603"),(SHARED_FUNCTION,"B603")],"HELPER_FINDINGS")
     doc["results"]=[]
     for name,counts in doc["metrics"].items():
         if name=="_totals" or path(name)==SHARED_FUNCTION:
-            counts["SEVERITY.LOW"]-=2; counts["CONFIDENCE.HIGH"]-=2
+            counts["SEVERITY.LOW"]-=3; counts["CONFIDENCE.HIGH"]-=3
     return doc
 def read_json(raw):
     def pairs(xs):
