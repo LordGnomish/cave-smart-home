@@ -19,7 +19,7 @@ use std::{fmt, path::Path, sync::Arc, sync::mpsc, thread, time::Duration, time::
 const TIME_LIMIT: Duration = Duration::from_secs(10);
 
 /// All that can be asked. Each question is about the whole house.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Question {
     Lights,
     Rooms,
