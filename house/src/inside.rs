@@ -13,6 +13,10 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeSet, HashMap};
 use std::fmt;
 
+/// By how much the time on the disk may differ from the one that the house believes, when it answers. The program keeps the
+/// book once a minute, so this is only reached when the clock jumps or when the program was away for a while.
+const MOST_APART: u64 = 120_000;
+
 /// The stopwatch that nobody can set, and the time that the machine shows once it was set.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Clocks {
@@ -65,6 +69,8 @@ pub struct Inside {
     next_line: u64,
     /// The last text of the book is not surely on the disk. Until it is, nothing is answered.
     behind: bool,
+    /// The time in the last text that is surely on the disk.
+    kept: u64,
     troubles: BTreeSet<Trouble>,
 }
 
@@ -75,7 +81,9 @@ impl fmt::Debug for Inside {
 }
 
 impl Inside {
+    /// The book is the one that stands on the disk.
     pub fn new(address: Address, home: Home, book: Book, keep: Box<dyn FnMut(&str) -> bool + Send>) -> Inside {
+        let kept = book.latest();
         Self {
             address,
             home,
@@ -86,12 +94,14 @@ impl Inside {
             lines: HashMap::new(),
             next_line: 1,
             behind: false,
+            kept,
             troubles: BTreeSet::new(),
         }
     }
 
     /// One question. When it finds a session that is over, that is on the disk before anybody hears of it. When a session
-    /// was last used goes there once a minute. What gets lost of that after a crash only makes a session shorter.
+    /// was last used goes there once a minute. What gets lost of that after a crash only makes a session shorter. The time
+    /// itself is there, too. Otherwise a session that is over could come back after a crash, with a clock that went back.
     pub fn asked(&mut self, head: &Head<'_>, clocks: Clocks) -> Said {
         if !self.read_clock(clocks) {
             return empty(503);
@@ -104,7 +114,7 @@ impl Inside {
         let mark = parsed.session.as_deref().map(mark_of);
         let found = self.book.finds(mark.as_deref(), parsed.from_us);
         let shape = self.shape(parsed.asked.as_ref(), &found);
-        let decision = answer::may_answer(shape, found.moment());
+        let decision = self.book.may_answer(&found, shape);
         if !self.write_down(&found) {
             return empty(503);
         }
@@ -144,7 +154,7 @@ impl Inside {
                 None => Right::MaySee,
                 Some(room) => book.right(&found, room, home.has_room(room)),
             };
-            answer::may_say(right, found.moment())
+            book.may_say(&found, right)
         };
         let next = open.line.next(clocks.stopwatch, &may);
         if next == Next::End {
@@ -195,8 +205,7 @@ impl Inside {
     }
 
     fn sees(&self, found: &Found, room: &str) -> bool {
-        let right = self.book.right(found, room, self.home.has_room(room));
-        answer::what_is_seen(right, found.moment())
+        self.book.sees(found, room, self.home.has_room(room))
     }
 
     fn open_line(&mut self, mark: Option<&str>, now: Moment) -> Said {
@@ -247,7 +256,9 @@ impl Inside {
         let text = self.book.write();
         let kept = (self.keep)(&text);
         self.behind = !kept;
-        if !kept {
+        if kept {
+            self.kept = self.book.latest();
+        } else {
             self.troubles.insert(Trouble::NotKept);
             self.lines.clear();
         }
@@ -255,12 +266,13 @@ impl Inside {
     }
 
     fn read_clock(&mut self, clocks: Clocks) -> bool {
-        let counts = self.book.time(clocks.machine).is_some();
-        if !counts {
+        let Some(time) = self.book.time(clocks.machine) else {
             self.troubles.insert(Trouble::NoClock);
             self.lines.clear();
-        }
-        counts
+            return false;
+        };
+        self.behind |= time.abs_diff(self.kept) > MOST_APART;
+        true
     }
 }
 

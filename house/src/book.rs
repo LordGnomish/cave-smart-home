@@ -10,8 +10,9 @@ const LIMITS: json::Limits =
 /// One counter for the whole program, so a look of one book is never a look of another one.
 static NEXT_LOOK: AtomicU64 = AtomicU64::new(1);
 
-/// What the book has found for one question. Only the book can make one, and it is worth nothing any more after the next
-/// look at the clock. It cannot be copied and not be written down, so it does not outlive the program either.
+/// What the book has found for one question. Only the book can make one, and only the same book can decide with it. It is
+/// worth nothing any more after the next look at the clock, and nobody can take out what stands in it. It cannot be copied
+/// and not be written down, so it does not outlive the program either.
 pub struct Found {
     look: u64,
     mark: Option<String>,
@@ -21,13 +22,6 @@ pub struct Found {
 impl fmt::Debug for Found {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str("Found { .. }")
-    }
-}
-
-impl Found {
-    /// What the decision has to know.
-    pub fn moment(&self) -> answer::Moment {
-        self.moment
     }
 }
 
@@ -118,6 +112,11 @@ impl Book {
         )
     }
 
+    /// The last moment that the house believed. That much a text of the book knows about the time.
+    pub fn latest(&self) -> u64 {
+        self.latest
+    }
+
     /// The moment that the house believes, or nothing. It never goes back.
     pub fn time(&mut self, machine: Option<u64>) -> Option<u64> {
         self.look = next_look();
@@ -169,16 +168,26 @@ impl Book {
         Found { look: self.look, mark: session.map(|session| session.mark.clone()), moment }
     }
 
+    pub fn may_answer(&self, found: &Found, question: Option<answer::Question>) -> answer::Decision {
+        answer::may_answer(question, self.moment(found))
+    }
+
+    /// Whether this room is in the answer about the whole home.
+    pub fn sees(&self, found: &Found, room: &str, is_there: bool) -> bool {
+        answer::what_is_seen(self.right(found, room, is_there), self.moment(found))
+    }
+
+    /// What becomes of a word on the open line.
+    pub fn may_say(&self, found: &Found, right: answer::Right) -> answer::OnTheLine {
+        answer::may_say(right, self.moment(found))
+    }
+
     /// Whether this person may see a room. That is never a yes for a session that would get no answer at this moment.
     pub fn right(&self, found: &Found, room: &str, is_there: bool) -> answer::Right {
         if !is_there {
             return answer::Right::NotThere;
         }
-        if found.look != self.look {
-            return answer::Right::MayNotSee;
-        }
-        let decision = answer::may_answer(Some(answer::Question::Home), found.moment());
-        if decision != answer::Decision::Answer {
+        if self.may_answer(found, Some(answer::Question::Home)) != answer::Decision::Answer {
             return answer::Right::MayNotSee;
         }
         let Some(session) = self.find_session(found.mark.as_deref()) else {
@@ -197,10 +206,7 @@ impl Book {
     /// What becomes of the session after its question. True means that it was closed just now, and that has to be on the
     /// disk before anybody gets an answer.
     pub fn writes_down(&mut self, found: &Found) -> bool {
-        if found.look != self.look {
-            return false;
-        }
-        let Some(session) = answer::what_is_written_down(found.moment()) else {
+        let Some(session) = answer::what_is_written_down(self.moment(found)) else {
             return false;
         };
         let Some(mark) = found.mark.as_deref() else {
@@ -214,6 +220,13 @@ impl Book {
         let just_closed = !stored.closed && session.closed;
         stored.closed |= session.closed;
         just_closed
+    }
+
+    /// What the decision has to know. There is no session in it when the look is not the last one of this book. So whatever
+    /// is asked with something old, the answer is a no.
+    fn moment(&self, found: &Found) -> answer::Moment {
+        let session = found.moment.session.filter(|_| found.look == self.look);
+        answer::Moment { session, ..found.moment }
     }
 
     fn find_session(&self, mark: Option<&str>) -> Option<&Session> {
@@ -539,7 +552,7 @@ mod tests {
     fn nobody_is_signed_in_while_the_clock_is_not_sure() {
         let mark = "a".repeat(64);
         let mut book = read_ok(&ONE_SESSION.replace("MARK", &mark));
-        let is_there = |book: &Book| book.finds(Some(&mark), true).moment().session.is_some();
+        let is_there = |book: &Book| book.finds(Some(&mark), true).moment.session.is_some();
         assert!(!is_there(&book), "nobody has looked at the clock yet");
         for (machine, sure) in [(Some(6000), true), (None, false), (Some(6000), true), (Some(MAX_MOMENT + 1), false)] {
             assert_eq!((book.time(machine).is_some(), is_there(&book)), (sure, sure), "{machine:?}");
