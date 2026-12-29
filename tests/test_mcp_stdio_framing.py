@@ -24,7 +24,8 @@ def padded_utf8_ping(payload_bytes, pid):
     suffix = b'"}}'
     padding = payload_bytes - len(prefix) - len(suffix)
     payload = prefix + "ü".encode("utf-8") * (padding // 2) + b"x" * (padding % 2) + suffix
-    assert len(payload) == payload_bytes
+    if not (len(payload) == payload_bytes):
+        raise AssertionError("fixture validation failed: 27")
     json.loads(payload.decode("utf-8"))
     return payload
 
