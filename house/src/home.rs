@@ -5,13 +5,13 @@ use decisions::json::{Kind as JsonKind, Value};
 use std::collections::HashSet;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Kind {
+pub enum Kind {
     Lamp,
     Air,
 }
 
 impl Kind {
-    pub(crate) fn as_str(self) -> &'static str {
+    pub fn as_str(self) -> &'static str {
         match self {
             Self::Lamp => "lamp",
             Self::Air => "air",
@@ -19,17 +19,17 @@ impl Kind {
     }
 }
 
-pub(crate) struct Room {
+pub struct Room {
     pub id: String,
     pub name: String,
 }
 
-pub(crate) struct Dim {
+pub struct Dim {
     pub from: String,
     pub step: String,
 }
 
-pub(crate) struct Thing {
+pub struct Thing {
     pub id: String,
     pub room: String,
     pub kind: Kind,
@@ -128,15 +128,15 @@ impl Home {
         self.things.iter().find(|entry| entry.id == thing).map(|entry| entry.room.as_str())
     }
 
-    pub(crate) fn rooms(&self) -> &[Room] {
+    pub fn rooms(&self) -> &[Room] {
         &self.rooms
     }
 
-    pub(crate) fn things(&self) -> &[Thing] {
+    pub fn things(&self) -> &[Thing] {
         &self.things
     }
 
-    pub(crate) fn thing(&self, id: &str) -> Option<&Thing> {
+    pub fn thing(&self, id: &str) -> Option<&Thing> {
         self.things.iter().find(|thing| thing.id == id)
     }
 }
