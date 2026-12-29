@@ -140,13 +140,15 @@ fn open_failures_leave_files_unchanged() {
     fs::set_permissions(&p, fs::Permissions::from_mode(0o604)).unwrap();
     failed_without_touching("open file", &f, &p, No::OpenToOthers);
 
-    let f = Folder::new("open-folder");
-    let d = make_directory(&f.path.join("folder"));
-    let p = d.join("text");
-    write_file(&p, b"old");
-    write_file(&beside(&p, ".lock"), b"");
-    fs::set_permissions(&d, fs::Permissions::from_mode(0o722)).unwrap();
-    failed_without_touching("open folder", &f, &p, No::OpenToOthers);
+    for rights in [0o720, 0o702] {
+        let f = Folder::new("open-folder");
+        let d = make_directory(&f.path.join("folder"));
+        let p = d.join("text");
+        write_file(&p, b"old");
+        write_file(&beside(&p, ".lock"), b"");
+        fs::set_permissions(&d, fs::Permissions::from_mode(rights)).unwrap();
+        failed_without_touching(&format!("open folder {rights:o}"), &f, &p, No::OpenToOthers);
+    }
 
     let f = Folder::new("open-upper-folder");
     let upper = make_directory(&f.path.join("upper"));
@@ -186,6 +188,16 @@ fn open_failures_leave_files_unchanged() {
 fn not_plain_paths_are_refused_without_touching_files() {
     let f = Folder::new("relative");
     failed_without_touching("relative", &f, Path::new("house-keep-relative-text"), No::NotPlain);
+
+    for name in ["text.lock", "text.new"] {
+        let f = Folder::new(name);
+        write_file(&f.path.join(name), b"old");
+        failed_without_touching(name, &f, &f.path.join(name), No::NotPlain);
+    }
+
+    let f = Folder::new("slash-at-the-end");
+    let d = make_directory(&f.path.join("folder"));
+    failed_without_touching("slash at the end", &f, &d.join(""), No::NotPlain);
 
     let f = Folder::new("dot");
     let p = f.path.join("text");
