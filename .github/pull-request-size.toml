@@ -21,7 +21,26 @@ reason = "scripts/plain_rust.py makes it out of json/src/lib.rt, and a check com
 path = "decisions/src/json/tests.rs"
 reason = "scripts/plain_rust.py makes it out of json/src/tests.rs, and a check compares the two"
 
+# Four pairs. In each of them one builder wrote a part and another one its tests, from the same description, and neither
+# saw the work of the other. A part may not be on main without its tests, so each pair is one pull request with two cards.
+# An entry goes out of this list with the first change after its pull request is merged.
+
 [[pull_request]]
 number = 34
 limit = 1260
-reason = "It holds two cards of two builders who did not see each other's work: C4-12, a program with 573 lines, and C4-15, its tests with 584. Each is below 600, and neither may be on main without the other. This entry goes out with the next change of this list."
+reason = "C4-12, the program that makes plain Rust (573 lines), and C4-15, its tests (584)"
+
+[[pull_request]]
+number = 36
+limit = 1700
+reason = "C12-14, what the house says (about 950 lines, the card was cut too large), and C12-15, its tests"
+
+[[pull_request]]
+number = 37
+limit = 680
+reason = "C12-18, the open line (247 lines), and C12-19, its tests (417)"
+
+[[pull_request]]
+number = 38
+limit = 1300
+reason = "C12-20, the book of the house (481 lines), and C12-21, its tests (807)"
