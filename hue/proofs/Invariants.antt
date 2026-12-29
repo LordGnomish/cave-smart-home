@@ -5,7 +5,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.hue.crate.given use lamps-given, the_only-given
-from Rattle.hue.specs use about, comes_out, connected, each, is_from, is_unknown, known, numbered, only
+from Rattle.hue.specs use about, comes_out, numbered
 from RattleGenerated.Prelude use List, None, Some, [], length, ℕ, ◌+◌, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
 
 abbrev pub the_only {𝓁} : (generics : _) → the_only-given {𝓁, _} generics
@@ -18,9 +18,7 @@ the_only _ = record {
 abbrev pub lamps {𝓁} : lamps-given {𝓁, _}
 lamps = record {
   loop-number = λ now. (length now.lamps + length now.number-iterator ≤ length now.lights.now)
-      × each (λ it. is_unknown it ⊎ (about it.device now.connections.now ≡ [ connected ])) now.lamps
-      × each (λ it. is_from it (known it.device now.devices) (only (about it.device now.rooms.now))) now.lamps
       × ((n : List ℕ) → length (numbered n now.lamps) + length (about n now.number-iterator) ≤ length (about n now.lights.now))
-      × ((n : List ℕ) → comes_out (about n now.lights.now) now.devices now.connections.now (numbered n now.lamps)
+      × ((n : List ℕ) → comes_out now.devices now.rooms.now now.connections.now (about n now.lights.now) (numbered n now.lamps)
           ⊎ ((about n now.number-iterator ≢ []) × (numbered n now.lamps ≡ [])));
 }
