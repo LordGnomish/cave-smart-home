@@ -1,5 +1,4 @@
-//! A home that does not exist. It speaks like real devices, so that people can try the panel and the app before anything
-//! touches a real lamp. Three things go wrong in it on purpose: lamp-11, lamp-12 and air-2.
+//! A home that does not exist, to try the panel and the app with. lamp-11, lamp-12 and air-2 go wrong in it on purpose.
 
 use crate::heard::{Moment, Report, Values, Why};
 
