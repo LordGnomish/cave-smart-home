@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: Apache-2.0
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+rattle_library(name = "command", deps = ["@rattle//library/std"])
+
+rattle_test(name = "command_test", size = "small", crate = ":command")
