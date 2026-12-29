@@ -1,4 +1,4 @@
-"""scripts/native_tests.py, tried without Rattle and Bazel. The sources and the list are the real ones."""
+"""scripts/native_tests.py, tried without Rattle and Bazel, on the two files about the Hue lamp and their part of the list."""
 import contextlib
 import io
 import json
@@ -15,9 +15,9 @@ from scripts import native_tests
 
 ROOT = Path(__file__).resolve().parents[1]
 LAMP, LIST = "src/hue_lamp.rt", "tests/native.tests"
-SOURCE = (ROOT / LAMP).read_text(encoding="utf-8")
-CONTRACTS = re.findall(r"ensures (\w+) \{", SOURCE)
-MISTAKES = re.findall(r'^(\S+) refuses "(.*)" for "(.+)" because of (\w+)$', (ROOT / LIST).read_text(encoding="utf-8"), re.M)
+SOURCE, WHOLE_LIST = ((ROOT / file).read_text(encoding="utf-8") for file in (LAMP, LIST))
+TESTS, CONTRACTS = re.findall(r"#\[test\]\nfn (\w+)", SOURCE), re.findall(r"ensures (\w+) \{", SOURCE)
+MISTAKES = re.findall(r'^(\S+) refuses "(.*)" for "(.+)" because of (\w+)$', WHOLE_LIST, re.M)
 
 
 def crate(kind, file):
@@ -29,22 +29,25 @@ class NativeTests(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.repo, self.compiler, self.bazel = (Path(folder.name, name) for name in ("repo", "compiler", "bazel"))
-        shutil.copytree(ROOT / "src", self.repo / "src")
-        (self.repo / "tests").mkdir()
-        for file in ("MODULE.bazel", "MODULE.bazel.lock", LIST):
+        for name in ("src", "tests"):
+            (self.repo / name).mkdir(parents=True)
+        for file in ("MODULE.bazel", "MODULE.bazel.lock", LAMP, "src/hue_lamp_main.rt"):
             shutil.copy(ROOT / file, self.repo / file)
+        (self.repo / "src/old.rt").write_text("#[total] fn old() -> bool ensures { result ≡ true } { true }", encoding="utf-8")
+        lines = ["# src/old.rt refuses nothing", "", *re.findall("(?m)^src/hue_lamp.*", WHOLE_LIST), "src/old.rt is not proved"]
+        (self.repo / LIST).write_text("\n".join(lines), encoding="utf-8")
         self.compiler.write_text("a made-up compiler")
         self.bazel.write_text("a made-up Bazel")
         self.commit, self.changes = "a1b2c3", ""
         self.rules = {
             "//:hue_lamp": crate("_library", "//:" + LAMP),
             "//:hue_lamp.dev": crate("_dev", "//:" + LAMP),
-            "//:hue_lamp_files": {"kind": "filegroup", "srcs": ["//:BUILD.bazel", "//:src/reconciler.rt"]},
+            "//:hue_lamp_files": {"kind": "filegroup", "srcs": ["//:BUILD.bazel", "//:src/old.rt"]},
             "//:hue_lamp_main": crate("_binary", "//:src/hue_lamp_main.rt"),
             "//:hue_lamp_test": {"kind": "_crate_test"},
             "//:hue_lamp_test_harness": crate("_binary", "@rattle//bazel/harness:plain.rt"),
         }
-        self.ran, self.exit, self.refused_by = re.findall(r"#\[test\]\nfn (\w+)", SOURCE), 0, CONTRACTS
+        self.ran, self.exit, self.refused_by = TESTS[:], 0, CONTRACTS
         self.asked, self.planted = [], []
         patch = mock.patch.multiple(
             native_tests, ROOT=self.repo, RATTLE=Path(folder.name), COMPILER=self.compiler, run_program=self.run_program,
@@ -96,14 +99,16 @@ class NativeTests(unittest.TestCase):
         (self.repo / file).write_text(text.replace(old, new, 1), encoding="utf-8")
 
     def test_everything_is_right(self):
-        self.assertIn("green: all crates are proved, 20 tests ran, and the prover refused 23 planted mistakes\n", self.prove())
+        changes = [change for file, *change in MISTAKES if file == LAMP]
+        self.assertEqual(self.prove(), f"green: all crates are proved, {len(TESTS)} tests ran, "
+                                       f"and the prover refused {len(changes)} planted mistakes\n")
         query, test, run = self.asked
         self.assertEqual(query, ["query", "--lockfile_mode=error", "--output=streamed_jsonproto", "//..."])
         self.assertEqual(test[1:6], ["--lockfile_mode=error", "--jobs=1", "--keep_going", "--nocache_test_results",
                                      "--test_output=errors"])
         self.assertEqual(test[6:], [label for label in self.rules if label != "//:hue_lamp.dev"])
         self.assertEqual((run[1], run[3]), ("--lockfile_mode=error", "//:hue_lamp.dev"))
-        self.assertEqual(self.planted, [SOURCE.replace(right, wrong) for _, wrong, right, _ in MISTAKES])
+        self.assertEqual(self.planted, [SOURCE.replace(right, wrong) for wrong, right, _ in changes])
         self.assertEqual((self.repo / LAMP).read_text(encoding="utf-8"), SOURCE)
 
     def test_a_test_that_is_lost(self):
@@ -168,7 +173,7 @@ class NativeTests(unittest.TestCase):
         self.assert_red("not refuse this mistake .* because of never_another_number$", ["query", "test", "run"])
 
     def test_each_contract_has_a_planted_mistake_that_fits_the_source(self):
-        self.assertEqual({contract for *_, contract in MISTAKES}, set(CONTRACTS))
+        self.assertEqual({contract for file, *_, contract in MISTAKES if file == LAMP}, set(CONTRACTS))
         for file, _, right, _ in MISTAKES:
             self.assertEqual((ROOT / file).read_text(encoding="utf-8").count(right), 1, right)
 
