@@ -90,18 +90,17 @@ impl Keeper {
 
     /// Keeps another text in the place of the old one.
     pub fn keep(&mut self, text: &str) -> Result<(), No> {
+        // After a no nobody knows what stands in the file. So nothing counts as kept until the next yes.
+        let kept = self.kept.take();
         if text.len() as u64 > LIMIT {
             return Err(No::TooLarge);
         }
         self.is_in_its_place()?;
-        if self.kept.as_deref() == Some(text) {
-            return Ok(());
+        if kept.as_deref() != Some(text) {
+            self.put(text)?;
+            // A yes means that the text stands where the way leads, also when the folder was moved in this very moment.
+            self.is_in_its_place()?;
         }
-        // Nobody knows what a crash would leave until all of it is on the disk.
-        self.kept = None;
-        self.put(text)?;
-        // A yes means that the text stands where the way leads, also when the folder was moved in this very moment.
-        self.is_in_its_place()?;
         self.kept = Some(text.to_owned());
         Ok(())
     }
@@ -356,17 +355,29 @@ mod tests {
         assert_eq!(fs::read_to_string(&file).unwrap(), "of the second");
     }
 
-    /// After a no nobody knows what is on the disk, so the text of before is written again as well.
+    /// Somebody writes into the file while the keeper can not. The old text is written again then, although it was kept.
     #[test]
     fn after_a_no_nothing_counts_as_kept() {
-        let (dir, file) = setup("unsure", "old");
-        let (mut keeper, _) = Keeper::open(&file).unwrap();
-        fs::create_dir(dir.join("text.new")).unwrap();
-        assert_eq!(keeper.keep("new"), Err(No::Disk));
-        fs::remove_dir(dir.join("text.new")).unwrap();
-        fs::write(&file, "somebody else").unwrap();
-        keeper.keep("old").unwrap();
-        assert_eq!(fs::read_to_string(&file).unwrap(), "old");
+        for case in ["a folder in the way", "the folder away", "too large"] {
+            let (dir, file) = setup("unsure", "old");
+            let (mut keeper, _) = Keeper::open(&file).unwrap();
+            let (new, away) = (dir.join("text.new"), dir.with_extension("away"));
+            match case {
+                "a folder in the way" => fs::create_dir(&new).unwrap(),
+                "the folder away" => fs::rename(&*dir, &away).unwrap(),
+                _ => {}
+            }
+            let text = if case == "too large" { "x".repeat(LIMIT as usize + 1) } else { "old and new".to_owned() };
+            assert!(keeper.keep(&text).is_err(), "{case}");
+            match case {
+                "a folder in the way" => fs::remove_dir(&new).unwrap(),
+                "the folder away" => fs::rename(&away, &*dir).unwrap(),
+                _ => {}
+            }
+            fs::write(&file, "somebody else").unwrap();
+            keeper.keep("old").unwrap();
+            assert_eq!(fs::read_to_string(&file).unwrap(), "old", "{case}");
+        }
     }
 
     #[test]
