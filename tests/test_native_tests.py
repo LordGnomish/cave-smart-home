@@ -60,8 +60,9 @@ class NativeTests(unittest.TestCase):
             said = self.commit + "\n" if "HEAD" in command else self.changes
         elif command[0] != str(self.bazel):
             self.planted.append((self.copy / LAMP).read_text(encoding="utf-8"))
-            said = "".join(f"goal returns-clause-{contract}, line 9\n" for contract in self.refused_by)
+            said = f"known: {CONTRACTS}\n" + "".join(f"goal returns-clause-{contract}, line 9\n" for contract in self.refused_by)
         else:
+            self.assertEqual(command[1:4], ["--batch", "--ignore_all_rc_files", "--output_base=proved"])
             self.asked.append(command[4:])
             if command[4] == "query":
                 kinds = {list: "stringListValue", bool: "booleanValue", str: "stringValue"}
@@ -75,6 +76,7 @@ class NativeTests(unittest.TestCase):
                     log.write_text("".join(f"ok      hue_lamp::{name}\n" for name in self.ran) + "ignored hue_lamp::more\n")
             else:
                 self.copy = Path(cwd)
+                self.assertEqual({file.name for file in self.copy.iterdir()}, {"MODULE.bazel", "MODULE.bazel.lock", "src", "tests"})
         return SimpleNamespace(returncode=code, stdout=said, stderr="")
 
     def prove(self):
