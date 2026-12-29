@@ -85,6 +85,7 @@ pub struct Record {
     pub person: u64,
     pub device: u64,
     pub wish: Light,
+    pub asks_for: u64,
     /// The writer that took it in.
     pub writer: u64,
     /// Its place in the order of all commands.
@@ -155,7 +156,8 @@ pub fn take_in(command: Command, now: Moment, written: Option<Record>, last_plac
             && old.login == login.number
             && old.person == login.person
             && old.device == command.device
-            && old.wish == command.wish;
+            && old.wish == command.wish
+            && old.asks_for == command.asks_for;
         only_if(same, Reason::NumberIsUsed)?;
         return Ok(Answer::SameAgain(old.state));
     }
@@ -167,6 +169,7 @@ pub fn take_in(command: Command, now: Moment, written: Option<Record>, last_plac
         person: login.person,
         device: command.device,
         wish: command.wish,
+        asks_for: command.asks_for,
         writer: now.writer,
         place,
         holds_until: now.time.saturating_add(command.asks_for.min(10_000)),
@@ -212,6 +215,8 @@ pub fn may_go(written: Record, now: Moment) -> Result<Record, Reason>
 
 /// What became of a command after `may_go` was asked. `step` is how far what this lamp reports may
 /// be away from what was wanted.
+/// `Unknown` is the last word about this command, also when the lamp reports later. What the lamp
+/// does now is what its next report says, and that is what people see.
 #[total]
 #[must_use]
 pub fn what_came(written: Record, now: u64, step: u16, report: Option<Report>) -> Record
@@ -226,9 +231,9 @@ pub fn what_came(written: Record, now: u64, step: u16, report: Option<Report>) -
         return after_a_restart(written); // It has not gone out, or it is over.
     };
     let shown = match report {
-        Some(it) if it.device == written.device && !it.is_only_a_copy && since < it.time && it.time <= now => {
-            Some(it.shows)
-        }
+        // No lamp has such a step or shows so much.
+        Some(it) if 10_000 < step || matches!(it.shows, Light::At(shown) if 10_000 < shown) => None,
+        Some(it) if it.device == written.device && !it.is_only_a_copy && since < it.time && it.time <= now => Some(it.shows),
         _ => None,
     };
     let state = match (written.wish, shown) {

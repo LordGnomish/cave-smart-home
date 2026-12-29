@@ -42,10 +42,10 @@ no_hand_since _ _ = ⊥
 abbrev pub asked_by : Record → Option Login → Type 0
 asked_by it login = there_is login (λ login. (it.login ≡ login.number) × (it.person ≡ login.person))
 
--- The same number with the same login, person, device and wish.
+-- The same number with the same login, person, device, wish and time to hold.
 abbrev pub is_this : Record → Command → Option Login → Type 0
 is_this it command login = (it.number ≡ command.number) × asked_by it login × (it.device ≡ command.device)
-    × (it.wish ≡ command.wish)
+    × (it.wish ≡ command.wish) × (it.asks_for ≡ command.asks_for)
 
 -- Only the state may be another one.
 abbrev pub the_same_command : Record → Record → Type 0
@@ -66,11 +66,11 @@ as_wanted (At _) On _ = None
 as_wanted (At wish) (At shown) step = Some (leb wish (shown + step) && leb shown (wish + step))
 
 -- The device itself has reported about itself after the command went out at `since`, and shows what was wanted, or
--- something else. A copy that somebody kept is not a report.
+-- something else. A copy that somebody kept is not a report. No lamp shows more than 10000 or has such a step.
 abbrev pub has_shown : Bool → Record → (since now step : ℕ) → Option Report → Type 0
 has_shown so it since now step report = there_is report (λ report. (report.device ≡ it.device)
-    × (report.is_only_a_copy ≡ false) × (since < report.time) × (report.time ≤ now)
-    × (as_wanted it.wish report.shows step ≡ Some so))
+    × (report.is_only_a_copy ≡ false) × (since < report.time) × (report.time ≤ now) × (step ≤ 10000)
+    × ((shown : ℕ) → report.shows ≡ At shown → shown ≤ 10000) × (as_wanted it.wish report.shows step ≡ Some so))
 
 -- What may be said of a command that went out at `since`. That it did not happen is not among it.
 abbrev pub is_true : State → Record → (since now step : ℕ) → Option Report → Type 0

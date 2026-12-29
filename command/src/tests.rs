@@ -12,10 +12,10 @@ const NOW: Moment = Moment {
     time: 1_000, login: Some(LOGIN), allowed: true, from_us: true, device: Some(LAMP), maintenance: false,
     writer: 5, writes_until: u64::MAX, highest_writer: 5,
 };
-const WISH: Command = Command { number: 9, device: 7, wish: At(5_000), asks_for: 10_000 };
+const WISH: Command = Command { number: 9, device: 7, wish: At(5_000), asks_for: 20_000 };
 const NEW: Record = Record {
     number: 9, login: 3, person: 1, device: 7, wish: At(5_000), writer: 5, place: 42, holds_until: 11_000,
-    state: Waiting(1_000),
+    state: Waiting(1_000), asks_for: 20_000,
 };
 const SENT: Record = Record { state: OnItsWay(1_000), ..NEW };
 const REPORT: Report = Report { device: 7, time: 1_500, is_only_a_copy: false, shows: At(5_000) };
@@ -61,6 +61,8 @@ examples! {
         take_in(Command { device: 8, ..WISH }, with(Device { number: 8, ..LAMP }), Some(NEW), 42) => Err(NumberIsUsed),
         take_in(WISH, by(Login { person: 2, ..LOGIN }), Some(NEW), 42) => Err(NumberIsUsed),
         take_in(WISH, by(Login { number: 4, ..LOGIN }), Some(NEW), 42) => Err(NumberIsUsed);
+    the_same_number_with_another_time_to_hold:
+        take_in(Command { asks_for: 9_999, ..WISH }, NOW, Some(NEW), 42) => Err(NumberIsUsed);
     a_login_that_ends_or_is_closed_by_the_owner_in_between:
         may_go(NEW, by(Login { open_until: 1_000, ..LOGIN })) => Err(NotLoggedIn),
         may_go(NEW, by(Login { closed_by_the_owner: true, ..LOGIN })) => Err(NotLoggedIn),
@@ -94,6 +96,9 @@ examples! {
         [4_960, 5_040].map(|it| came(2_000, Report { shows: At(it), ..REPORT })) => [Done; 2],
         [4_959, 5_041].map(|it| came(2_000, Report { shows: At(it), ..REPORT })) => [Different; 2],
         [On, Off].map(|shows| came(2_000, Report { shows, ..REPORT })) => [OnItsWay(1_000), Different];
+    a_report_of_10001_with_every_step_and_a_step_of_10000_and_10001:
+        (0..=u16::MAX).all(|it| what_came(SENT, 2_000, it, Some(Report { shows: At(10_001), ..REPORT })) == SENT) => true,
+        [10_000, 10_001].map(|step| what_came(SENT, 2_000, step, Some(REPORT)).state) => [Done, OnItsWay(1_000)];
     an_older_command_when_a_newer_one_came_in:
         may_go(NEW, with(Device { newest: 43, ..LAMP })) => Err(NotTheNewest);
     a_lamp_that_nobody_knows_that_was_not_seen_or_cannot_be_dimmed:
@@ -124,7 +129,7 @@ fn two_people_two_writers_and_a_restart_at_every_moment() {
     for n in 0..7 * 3 * 13 * 13 * 3 {
         let (lag, line, restart, hand) = (n % 7, n / 7 % 3, n / 21 % 13, n / 273 % 13);
         let login = |who: usize| Some(Login { number: who as u64, person: who as u64, ..LOGIN });
-        let command = |who| Command { number: (n * 2 + who) as u64, wish: [Off, On, At(200), At(900)][(n + who) % 4], ..WISH };
+        let command = |who| Command { number: (n * 2 + who) as u64, wish: [Off, On, At(200), At(10_000)][(n + who) % 4], ..WISH };
         let (mut written, mut remembered, mut goes_out) = ([None; 2], [None; 2], [false; 2]);
         let (mut came_in, mut reached, mut was_seen) = ([0; 2], [0; 2], [false; 2]);
         for moment in 0..12_usize {
