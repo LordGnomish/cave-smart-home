@@ -579,14 +579,14 @@ mod tests {
         let _ = other.time(Some(100));
         let foreign = other.finds(Some(&mark), true);
         let before = book.write();
-        assert_eq!(book.right(&foreign, "room-1", true), answer::Right::MayNotSee);
+        assert!(book.right(&foreign, "room-1", true) == answer::Right::MayNotSee);
         assert!(!book.writes_down(&foreign));
         assert_eq!(book.write(), before);
 
         let old = book.finds(Some(&mark), true);
         let _ = book.time(None);
         let before = book.write();
-        assert_eq!(book.right(&old, "room-1", true), answer::Right::MayNotSee);
+        assert!(book.right(&old, "room-1", true) == answer::Right::MayNotSee);
         assert!(!book.writes_down(&old));
         assert_eq!(book.write(), before);
     }
@@ -597,7 +597,7 @@ mod tests {
         let _ = book.time(Some(100));
         let found = book.finds(None, true);
         let before = book.write();
-        assert_eq!(book.right(&found, "room-1", true), answer::Right::MayNotSee);
+        assert!(book.right(&found, "room-1", true) == answer::Right::MayNotSee);
         assert!(!book.writes_down(&found));
         assert_eq!(book.write(), before);
     }
@@ -609,14 +609,14 @@ mod tests {
         let _ = book.time(Some(100));
         let found = book.finds(Some(&mark), true);
         let _ = book.write();
-        assert_eq!(book.right(&found, "room-1", true), answer::Right::MaySee);
+        assert!(book.right(&found, "room-1", true) == answer::Right::MaySee);
 
         let not_from_us = book.finds(Some(&mark), false);
-        assert_eq!(book.right(&not_from_us, "room-1", true), answer::Right::MayNotSee);
+        assert!(book.right(&not_from_us, "room-1", true) == answer::Right::MayNotSee);
 
         book.sessions[0].closed = true;
         let closed = book.finds(Some(&mark), true);
-        assert_eq!(book.right(&closed, "room-1", true), answer::Right::MayNotSee);
-        assert_eq!(book.right(&closed, "room-1", false), answer::Right::NotThere);
+        assert!(book.right(&closed, "room-1", true) == answer::Right::MayNotSee);
+        assert!(book.right(&closed, "room-1", false) == answer::Right::NotThere);
     }
 }
