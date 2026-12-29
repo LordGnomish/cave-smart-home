@@ -209,7 +209,7 @@ fn lamps(lights: Lines<Option<Light>>, devices: Option<Lines<Device>>, rooms: Li
     (lamps, left_out)
 }
 
-/// One lamp. There is none if its device is not there.
+/// One lamp. There is none if an answer about devices does not name its device exactly once.
 #[total]
 fn lamp(number: &str, light: Light, devices: Option<Lines<Device>>, rooms: Lines<&str>, connections: Lines<&str>) -> Option<Lamp>
     ensures never_on_or_off_if_its_device_is_not_said_to_be_connected {

@@ -38,8 +38,7 @@ fn with(text: &str, old: &str, new: &str) -> String {
 
 /// What comes out of four texts. Each has a yes or no for its connection, and one for its age.
 fn look(texts: &[String; 4], marks: [(bool, bool); 4], screens_take: usize) -> Home {
-    let [light, device, room, zigbee_connectivity] =
-        from_fn(|at| Answer { bytes: texts[at].as_bytes(), good_connection: marks[at].0, new_enough: marks[at].1 });
+    let [light, device, room, zigbee_connectivity] = from_fn(|at| Answer { bytes: texts[at].as_bytes(), good_connection: marks[at].0, new_enough: marks[at].1 });
     home(Four { light, device, room, zigbee_connectivity }, screens_take)
 }
 
@@ -122,8 +121,7 @@ examples! {
         after("|0.2|", &["100"]) => but("Some(20)", "Some(10000)");
     the_same_lamp_twice_with_different_values:
         // It is there twice also if only one of the two lines is right.
-        after(r#"||{"id":"~02","#, &[r#"{"id":"~01","type":"light","owner":{"rid":"~11","rtype":"device"},"on":{"on":false}},"#, r#"{"id":"~01"},"#])
-            => without_desk(2);
+        after(r#"||{"id":"~02","#, &[r#"{"id":"~01","type":"light","owner":{"rid":"~11","rtype":"device"},"on":{"on":false}},"#, r#"{"id":"~01"},"#]) => without_desk(2);
     a_lamp_without_a_right_number_or_a_device:
         after(r#"|"~01"|"#, &[r#""~0""#, r#""~011""#, r#""~0A""#, r#""~0g""#, r#""""#, "1", "null", r#""00000000_0000-4000-8000-000000000001""#,
             r#""0000000-00000-4000-8000-000000000001""#]) => without_desk(1),
