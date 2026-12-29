@@ -203,7 +203,7 @@ fn name_at<'a>(object: Value<'a>, key: &str, place: &str) -> Result<&'a str, Str
     object
         .key(key)
         .and_then(Value::text)
-        .filter(|text| valid_name(text))
+        .filter(|text| is_name(text))
         .ok_or_else(|| problem(place, "is not a name of the contract"))
 }
 
@@ -220,7 +220,8 @@ pub fn is_id(text: &str) -> bool {
         })
 }
 
-fn valid_name(name: &str) -> bool {
+/// Whether a name has the form required by the contract. The door asks the same for the name of a person.
+pub fn is_name(name: &str) -> bool {
     let length = name.chars().count();
     if !(1..=60).contains(&length) || name.starts_with(' ') || name.ends_with(' ') {
         return false;
