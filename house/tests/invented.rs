@@ -78,6 +78,9 @@ fn a_year_is_drained_a_thousand_at_a_time_and_time_cannot_go_back() {
         assert_eq!(invented.until(YEAR).len(), 1000);
     }
     assert!(invented.until(YEAR - 1).is_empty());
+    let mut last = Invented::new(5, u64::MAX - 100_000);
+    assert_eq!(last.until(u64::MAX - 100_000).len(), 14);
+    assert!(last.until(u64::MAX).len() > 40, "near the largest moment nothing stops");
 }
 
 #[test]
@@ -199,6 +202,15 @@ fn the_three_failures_repeat_at_their_moments() {
         assert!(next.at <= at + 25_000);
         assert!(matches!(next.values, Values::Lamp { brightness: Some(value), .. } if value <= 10_000));
     }
+}
+
+#[test]
+fn a_wrong_word_and_a_person_at_the_lamp_in_the_same_moment() {
+    // With this number somebody uses lamp-11 at exactly the moment of its first wrong word.
+    let words = story(447_470, &[TWO_HOURS]);
+    let of_the_lamp: Vec<&Said> = words.iter().filter(|said| where_when(said) == ("lamp-11", 420_000)).collect();
+    assert!(matches!(of_the_lamp[..], [wrong] if is_wrong_lamp_word(wrong, 420_000)), "the wrong word stands alone");
+    assert!(words.iter().any(|said| where_when(said) == ("lamp-11", 420_001)), "the person comes right after it");
 }
 
 #[test]

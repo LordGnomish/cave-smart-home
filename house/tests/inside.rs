@@ -47,9 +47,8 @@ fn open_session(word: &str, who: &str) -> String {
     session(word, who, T0 - 1000, T0 - 1000, false)
 }
 
-/// Nobody has used it for 31 days.
 fn over_session(word: &str) -> String {
-    session(word, "ada", T0 - 40 * DAY, T0 - 31 * DAY, false)
+    session(word, "ada", T0 - 40 * DAY, T0 - 31 * DAY, false) // for 30 days nobody has used it
 }
 
 fn begin(keep: &Keep, book: &str) -> Inside {
@@ -70,7 +69,6 @@ struct Kept {
     safe: String,
 }
 
-/// The disk. It remembers every text and can be told to say no.
 #[derive(Clone, Default)]
 struct Keep(Arc<Mutex<Kept>>);
 
@@ -318,14 +316,21 @@ fn when_keep_says_false_the_house_is_behind() {
 }
 
 #[test]
-fn behind_ends_with_the_next_question_when_the_disk_is_back() {
-    let (over, w, keep) = (word("over"), word("open"), Keep::default());
-    let mut inside = make_inside(&keep, &ada(), &[over_session(&over), open_session(&w, "ada")]);
-    keep.says(false);
-    whole("the disk is away", values().cookie(&over).of(&mut inside, at(1000, T0)), 503);
-    keep.says(true);
-    whole("the disk is back", values().cookie(&w).of(&mut inside, at(1000, T0)), 200);
-    assert!(keep.calls() == 2 && is_closed(&keep.last(), &over), "the closed session came onto the disk first");
+fn every_line_ends_when_the_clock_or_the_disk_is_away_for_one_question() {
+    for what in ["clock", "disk"] {
+        let (over, w, keep) = (word("over"), word("open"), Keep::default());
+        let mut inside = make_inside(&keep, &ada(), &[over_session(&over), open_session(&w, "ada")]);
+        let open = |inside: &mut Inside| line(what, changes().cookie(&w).of(inside, at(1000, T0)));
+        let numbers = [(); 4].map(|()| open(&mut inside));
+        keep.says(what == "clock");
+        let away = Clocks { stopwatch: 1000, machine: (what == "disk").then_some(T0) };
+        whole(what, values().cookie(&over).of(&mut inside, away), 503);
+        keep.says(true);
+        whole("it is back", values().cookie(&w).of(&mut inside, at(1000, T0)), 200);
+        assert!(what == "clock" || is_closed(&keep.last(), &over), "the closed session comes onto the disk first");
+        assert_eq!(numbers.map(|number| inside.word(number, at(1000, T0))), [(); 4].map(|()| Next::End), "{what}");
+        assert_eq!([(); 4].map(|()| open(&mut inside)), [5, 6, 7, 8], "{what}: all four places are free");
+    }
 }
 
 #[test]
@@ -337,9 +342,6 @@ fn no_machine_clock_no_moment() {
         whole(&ask.target.clone(), ask.cookie(word).of(&mut inside, none), 503);
     }
     assert_eq!(keep.calls(), 0, "no question without a clock calls keep");
-    let first = line("with a clock", changes().cookie(&w).of(&mut inside, at(1000, T0)));
-    assert_eq!(inside.word(first, none), Next::End, "the line ends when no moment counts");
-    assert_eq!(inside.word(first, at(2000, T0)), Next::End, "this number is not there any more");
     whole("after the clock was set", values().cookie(&w).of(&mut inside, at(2000, T0)), 200);
     assert!(inside.keeps(none) && keep.calls() == 1, "keeps calls keep also when no moment counts");
 }
@@ -468,11 +470,9 @@ fn troubles_come_once_and_in_order() {
     let (w, keep) = (word("w14"), Keep::default());
     let mut inside = make_inside(&keep, &ada(), &[open_session(&w, "ada")]);
     assert!(inside.troubles().is_empty());
-    for _ in 0..4 {
-        line("open", changes().cookie(&w).of(&mut inside, at(1000, T0)));
-    }
     for time in ["first", "second"] {
         for _ in 0..2 {
+            let _open = [(); 4].map(|()| line("open", changes().cookie(&w).of(&mut inside, at(1000, T0))));
             whole("the 5th line", changes().cookie(&w).of(&mut inside, at(1000, T0)), 503);
             whole("no clock", values().cookie(&w).of(&mut inside, Clocks { stopwatch: 1000, machine: None }), 503);
             keep.says(false);

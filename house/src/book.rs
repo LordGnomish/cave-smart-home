@@ -1,15 +1,42 @@
 use crate::home::is_id;
 use decisions::{answer, json};
 use std::fmt;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 const MAX_MOMENT: u64 = 9_007_199_254_740_991;
 const LIMITS: json::Limits =
     json::Limits { bytes: 262_144, deep: 4, values: 8_192, in_a_list: 1_024, keys: 16, in_a_text: 256 };
 
+/// One counter for the whole program, so a look of one book is never a look of another one.
+static NEXT_LOOK: AtomicU64 = AtomicU64::new(1);
+
+/// What the book has found for one question. Only the book can make one, and it is worth nothing any more after the next
+/// look at the clock. It cannot be copied and not be written down, so it does not outlive the program either.
+pub struct Found {
+    look: u64,
+    mark: Option<String>,
+    moment: answer::Moment,
+}
+
+impl fmt::Debug for Found {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("Found { .. }")
+    }
+}
+
+impl Found {
+    /// What the decision has to know.
+    pub fn moment(&self) -> answer::Moment {
+        self.moment
+    }
+}
+
 pub struct Book {
     latest: u64,
     /// Whether the last look at the clock gave a moment that counts. Before the first look it did not.
     is_sure: bool,
+    /// The number of the last look at the clock. What was found before it does not count any more.
+    look: u64,
     people: Vec<Person>,
     sessions: Vec<Session>,
 }
@@ -79,7 +106,7 @@ impl Book {
             }
             sessions.push(session);
         }
-        Ok(Book { latest, is_sure: false, people, sessions })
+        Ok(Book { latest, is_sure: false, look: next_look(), people, sessions })
     }
 
     pub fn write(&self) -> String {
@@ -93,6 +120,7 @@ impl Book {
 
     /// The moment that the house believes, or nothing. It never goes back.
     pub fn time(&mut self, machine: Option<u64>) -> Option<u64> {
+        self.look = next_look();
         let right = machine.filter(|machine| *machine <= MAX_MOMENT && self.latest.saturating_sub(*machine) <= 300_000);
         self.is_sure = right.is_some();
         self.latest = self.latest.max(right?);
@@ -101,6 +129,7 @@ impl Book {
 
     /// Everybody signs in again after this, and nothing is left that lies in the future.
     pub fn the_owner_says_it_is(&mut self, machine: u64) {
+        self.look = next_look();
         if machine > MAX_MOMENT {
             return;
         }
@@ -116,16 +145,16 @@ impl Book {
         }
     }
 
-    /// What the decision has to know, at the moment that the last look at the clock gave. When that look gave none, there
-    /// is no session here, so whoever forgets to look gets a no.
-    pub fn moment(&self, mark: Option<&str>, from_us: bool) -> answer::Moment {
+    /// What there is about this session, at the moment that the last look at the clock gave. When that look gave none,
+    /// there is no session in it, so whoever forgets to look gets a no.
+    pub fn finds(&self, mark: Option<&str>, from_us: bool) -> Found {
         let session = self.find_session(mark).filter(|_| self.is_sure);
         let person = session.and_then(|session| self.find_person(&session.person));
         let key_taken_away = match (session, person) {
             (Some(session), Some(person)) => person.key_taken_away.is_some_and(|taken| taken >= session.began),
             _ => false,
         };
-        answer::Moment {
+        let moment = answer::Moment {
             time: self.latest,
             session: session.map(|session| answer::Session {
                 began: session.began,
@@ -136,14 +165,23 @@ impl Book {
             from_us,
             is_owner: person.is_some_and(|person| person.owner),
             last_yes: session.and_then(|session| session.last_yes),
-        }
+        };
+        Found { look: self.look, mark: session.map(|session| session.mark.clone()), moment }
     }
 
-    pub fn right(&self, mark: Option<&str>, room: &str, is_there: bool) -> answer::Right {
+    /// Whether this person may see a room. That is never a yes for a session that would get no answer at this moment.
+    pub fn right(&self, found: &Found, room: &str, is_there: bool) -> answer::Right {
         if !is_there {
             return answer::Right::NotThere;
         }
-        let Some(session) = self.find_session(mark) else {
+        if found.look != self.look {
+            return answer::Right::MayNotSee;
+        }
+        let decision = answer::may_answer(Some(answer::Question::Home), found.moment());
+        if decision != answer::Decision::Answer {
+            return answer::Right::MayNotSee;
+        }
+        let Some(session) = self.find_session(found.mark.as_deref()) else {
             return answer::Right::MayNotSee;
         };
         let Some(person) = self.find_person(&session.person) else {
@@ -156,7 +194,18 @@ impl Book {
         if may_see { answer::Right::MaySee } else { answer::Right::MayNotSee }
     }
 
-    pub fn writes_down(&mut self, mark: &str, session: answer::Session) -> bool {
+    /// What becomes of the session after its question. True means that it was closed just now, and that has to be on the
+    /// disk before anybody gets an answer.
+    pub fn writes_down(&mut self, found: &Found) -> bool {
+        if found.look != self.look {
+            return false;
+        }
+        let Some(session) = answer::what_is_written_down(found.moment()) else {
+            return false;
+        };
+        let Some(mark) = found.mark.as_deref() else {
+            return false;
+        };
         let latest = self.latest;
         let Some(stored) = self.sessions.iter_mut().find(|stored| stored.mark == mark) else {
             return false;
@@ -175,6 +224,10 @@ impl Book {
     fn find_person(&self, id: &str) -> Option<&Person> {
         self.people.iter().find(|person| person.id == id)
     }
+}
+
+fn next_look() -> u64 {
+    NEXT_LOOK.fetch_add(1, Ordering::Relaxed)
 }
 
 fn read_person(value: json::Value<'_>, index: usize, latest: u64) -> Result<Person, String> {
@@ -385,6 +438,7 @@ mod tests {
         Book {
             latest: 100,
             is_sure: false,
+            look: next_look(),
             people: vec![person(String::from("person-1"))],
             sessions: vec![stored_session("a".repeat(64), String::from("person-1"))],
         }
@@ -460,7 +514,7 @@ mod tests {
                 ..stored_session(format!("{index:064x}"), format!("p{:063}", index % 16))
             })
             .collect::<Vec<_>>();
-        let text = Book { latest: MAX_MOMENT, is_sure: false, people, sessions }.write();
+        let text = Book { latest: MAX_MOMENT, is_sure: false, look: next_look(), people, sessions }.write();
         assert!(text.len() < LIMITS.bytes);
         let written = read_ok(&text).write();
         assert_eq!(written, text);
@@ -485,7 +539,7 @@ mod tests {
     fn nobody_is_signed_in_while_the_clock_is_not_sure() {
         let mark = "a".repeat(64);
         let mut book = read_ok(&ONE_SESSION.replace("MARK", &mark));
-        let is_there = |book: &Book| book.moment(Some(&mark), true).session.is_some();
+        let is_there = |book: &Book| book.finds(Some(&mark), true).moment().session.is_some();
         assert!(!is_there(&book), "nobody has looked at the clock yet");
         for (machine, sure) in [(Some(6000), true), (None, false), (Some(6000), true), (Some(MAX_MOMENT + 1), false)] {
             assert_eq!((book.time(machine).is_some(), is_there(&book)), (sure, sure), "{machine:?}");
@@ -503,5 +557,66 @@ mod tests {
         assert!(Book::read(&text).is_ok(), "a yes at the beginning");
         let sentence = Book::read(&text.replace("\"last_yes\":1000", "\"last_yes\":999")).expect_err("one before it");
         assert!(sentence.starts_with("sessions[0] "), "{sentence}");
+    }
+
+    #[test]
+    fn debug_of_found_does_not_contain_the_mark() {
+        let mark = "a".repeat(64);
+        let mut book = sample();
+        let _ = book.time(Some(100));
+        let found = book.finds(Some(&mark), true);
+        let printed = format!("{found:?}");
+        assert_eq!(printed, "Found { .. }");
+        assert!(!printed.contains(mark.as_str()));
+    }
+
+    #[test]
+    fn old_and_foreign_founds_write_nothing_down() {
+        let mark = "a".repeat(64);
+        let mut book = sample();
+        let _ = book.time(Some(100));
+        let mut other = read_ok(&book.write());
+        let _ = other.time(Some(100));
+        let foreign = other.finds(Some(&mark), true);
+        let before = book.write();
+        assert!(book.right(&foreign, "room-1", true) == answer::Right::MayNotSee);
+        assert!(!book.writes_down(&foreign));
+        assert_eq!(book.write(), before);
+
+        let old = book.finds(Some(&mark), true);
+        let _ = book.time(None);
+        let before = book.write();
+        assert!(book.right(&old, "room-1", true) == answer::Right::MayNotSee);
+        assert!(!book.writes_down(&old));
+        assert_eq!(book.write(), before);
+    }
+
+    #[test]
+    fn a_found_without_a_session_has_no_rights_and_writes_nothing() {
+        let mut book = sample();
+        let _ = book.time(Some(100));
+        let found = book.finds(None, true);
+        let before = book.write();
+        assert!(book.right(&found, "room-1", true) == answer::Right::MayNotSee);
+        assert!(!book.writes_down(&found));
+        assert_eq!(book.write(), before);
+    }
+
+    #[test]
+    fn right_requires_an_answer_about_the_home() {
+        let mark = "a".repeat(64);
+        let mut book = sample();
+        let _ = book.time(Some(100));
+        let found = book.finds(Some(&mark), true);
+        let _ = book.write();
+        assert!(book.right(&found, "room-1", true) == answer::Right::MaySee);
+
+        let not_from_us = book.finds(Some(&mark), false);
+        assert!(book.right(&not_from_us, "room-1", true) == answer::Right::MayNotSee);
+
+        book.sessions[0].closed = true;
+        let closed = book.finds(Some(&mark), true);
+        assert!(book.right(&closed, "room-1", true) == answer::Right::MayNotSee);
+        assert!(book.right(&closed, "room-1", false) == answer::Right::NotThere);
     }
 }
