@@ -37,7 +37,7 @@ class HumidityProjectionTests(unittest.TestCase):
     def test_wrong_access(self):self.assert_value(raw(access="RW"),"unsupported",None)
     def test_wrong_family(self):self.assert_value(raw(device_family="Classic"),"unsupported",None)
     def test_extra_key(self):
-        with self.assertRaises(ValueError):project_snapshot(raw(55,token="fictional"))
+        with self.assertRaises(ValueError):project_snapshot(raw(55,extra="fictional"))
     def test_missing_metadata(self):
         s=raw();del s["room_humidity"]["unit"]
         with self.assertRaises(ValueError):project_snapshot(s)

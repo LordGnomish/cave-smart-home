@@ -21,10 +21,10 @@ class Test(unittest.TestCase):
     def test_findings_errors(self):
         for k in ("results","errors"):
             for fn,data in ((semgrep,sg()),(bandit,bm())):
-                data[k]=[{"secret":"never output"}]
+                data[k]=[{"text":"never output"}]
                 with self.assertRaisesRegex(CoverageError,"REPORT_FINDINGS_ERRORS"):fn(data,0,T)
     def test_canonical(self):
-        for p in ("../x.py","/src/a//x.py","/srcx/a.py","a\\x.py","a/./x.py","a/\x00.py","/tmp/x.py"):
+        for p in ("../x.py","/src/a//x.py","/srcx/a.py","a\\x.py","a/./x.py","a/\x00.py","/opt/x.py"):
             with self.assertRaises(CoverageError):path(p)
     def test_bandit_total_only(self):
         d=bm();del d["metrics"]["a/x.py"];del d["metrics"]["/src/tests/y.py"]
@@ -42,7 +42,7 @@ class Test(unittest.TestCase):
         for raw in (b"",b"not-json"):
             with self.assertRaises(CoverageError):read_json(raw)
     def test_diagnostic_never_emits_raw(self):
-        s=sg();s["results"]=[{"check_id":"security.cave-reference-no-network-import","secret":"synthetic-secret-evidence"},
+        s=sg();s["results"]=[{"check_id":"security.cave-reference-no-network-import","text":"synthetic-secret-evidence"},
             {"check_id":"synthetic-secret-evidence"}]
         d=diagnostic(s,"semgrep",T)
         self.assertEqual(d["rule_counts"],{"cave-reference-no-network-import":1,"OTHER":1})
