@@ -279,7 +279,9 @@ mod tests {
         assert_eq!(of_length(HEAD_LIMIT).len(), HEAD_LIMIT);
         assert!(Pieces::of(&of_length(HEAD_LIMIT)).is_some());
         assert!(Pieces::of(&of_length(HEAD_LIMIT + 1)).is_none());
-        for wrong in ["GET / HTTP/1.1\nHost: a\r\n\r\n", "GET / HTTP/1.1\r\nHost: a\nB: b\r\n\r\n"] {
+        for wrong in
+            ["\nGET / HTTP/1.1\r\n\r\n", "GET / HTTP/1.1\nA: a\r\n\r\n", "GET / HTTP/1.1\r\nA: a\nB: b\r\n\r\n"]
+        {
             assert!(Pieces::of(wrong.as_bytes()).is_none(), "{wrong:?}");
         }
     }
