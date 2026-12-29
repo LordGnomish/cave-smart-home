@@ -262,6 +262,9 @@ fn age_is_rounded_up_and_capped() {
     }
 }
 
+/// The answer is made for an earlier moment than the one at which the house took the report. The stopwatch of the house
+/// never does that, so this is only the second lock. A report that was from after now when it came is another case: it
+/// stays unfit whatever the time says, see tests/heard.rs.
 #[test]
 fn a_report_from_after_now_looks_unfit() {
     let h = one_lamp_home();
