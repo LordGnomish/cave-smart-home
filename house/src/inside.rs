@@ -176,8 +176,8 @@ impl Inside {
         self.tell_lines(taken, &thing)
     }
 
-    pub fn doubts(&mut self, thing: &str, why: Why, at: Moment) -> bool {
-        let taken = self.heard.doubts(&self.home, thing, why, at);
+    pub fn doubts(&mut self, thing: &str, why: Why, at: Moment, now: Moment) -> bool {
+        let taken = self.heard.doubts(&self.home, thing, why, at, now);
         self.tell_lines(taken, thing)
     }
 

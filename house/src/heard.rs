@@ -94,18 +94,19 @@ impl Heard {
         }
         let can_be_true = report.at <= now && (1..=86400).contains(&report.holds) && valid_values(&report.values);
         if !can_be_true {
-            return self.doubts(home, &report.thing, Why::Unfit, report.at.min(now));
+            return self.doubts(home, &report.thing, Why::Unfit, report.at, now);
         }
         let memory = Memory { at: report.at, holds: report.holds, values: report.values };
         self.changes(&report.thing, report.at, |standing| (standing.memory, standing.doubt) = (Some(memory), None))
     }
 
-    /// From this moment on the house does not stand behind what the thing has said, until it is heard again.
-    pub fn doubts(&mut self, home: &Home, thing: &str, why: Why, at: Moment) -> Taken {
+    /// From this moment on the house does not stand behind what the thing has said, until it is heard again. One that says
+    /// that it comes from after `now` counts as one of `now`. Otherwise no report could take it away before that moment.
+    pub fn doubts(&mut self, home: &Home, thing: &str, why: Why, at: Moment, now: Moment) -> Taken {
         if home.thing(thing).is_none() {
             return Taken::Dropped;
         }
-        self.changes(thing, at, |standing| standing.doubt = Some(why))
+        self.changes(thing, at.min(now), |standing| standing.doubt = Some(why))
     }
 
     fn changes(&mut self, thing: &str, at: Moment, change: impl FnOnce(&mut Standing)) -> Taken {
@@ -179,9 +180,9 @@ mod tests {
             assert_eq!(heard.hears(&home, report, now), taken, "{word}");
             assert_eq!(heard.standing("lamp-1").why(), why, "{word}");
         }
-        assert_eq!(heard.doubts(&home, "lamp-1", Why::Silent, 500), Taken::New);
+        assert_eq!(heard.doubts(&home, "lamp-1", Why::Silent, 500, 500), Taken::New);
         assert_eq!(heard.hears(&home, report(499, 7000), 501), Taken::Dropped, "it was heard before the line broke");
-        assert_eq!(heard.doubts(&home, "lamp-1", Why::Apart, 499), Taken::Dropped, "an older doubt");
+        assert_eq!(heard.doubts(&home, "lamp-1", Why::Apart, 499, 499), Taken::Dropped, "an older doubt");
         assert_eq!(heard.standing("lamp-1").why(), Some("silent"));
         assert_eq!(heard.standing("lamp-1").memory.map(|memory| memory.at), Some(402), "what was known stays");
     }
