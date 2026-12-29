@@ -31,7 +31,7 @@ DEPENDENCY_FILES = re.compile(
     r"(?i)(?:requirements[^/]*\.(?:txt|in|lock)|poetry\.lock|uv\.lock|Pipfile(?:\.lock)?|setup\.py|setup\.cfg|environment\.ya?ml|pdm\.lock|conda-lock\.ya?ml|Cargo\.(?:toml|lock)|package(?:-lock)?\.json|pnpm-lock\.yaml|yarn\.lock|go\.(?:mod|sum)|Package\.(?:swift|resolved)|Gemfile(?:\.lock)?|composer\.(?:json|lock)|blood\.toml|rattle\.toml|Dockerfile(?:\..*)?)\Z"
 )
 # Rust lives only in these folders. Each has a Cargo.toml and its Cargo.lock.
-RUST_FOLDERS = frozenset({'hue-reader'})
+RUST_FOLDERS = frozenset({'decisions', 'hue-reader'})
 CRATES_IO = "registry+https://github.com/rust-lang/crates.io-index"
 APPLICATION_MODULES = frozenset({'idm_reference', 'hue_reference', 'goe_reference', 'mcp_reference', 'homeassistant_reference', 'zehnder_reference', 'adapter_envelope', 'sma_reference', 'reconcile'})
 HAS_PYTHON_REFERENCE = True
@@ -43,7 +43,8 @@ REFERENCE_TESTS = frozenset({
     'tests/test_idm_decoder_contract.py', 'tests/test_idm_mcp_projection.py',
     'tests/test_json_like_python.py',
     'tests/test_malformed_startup_rejection.py', 'tests/test_mcp_readonly_smoke.py',
-    'tests/test_mcp_stdio_framing.py', 'tests/test_native_tests.py', 'tests/test_planner_safety_guards.py',
+    'tests/test_mcp_stdio_framing.py', 'tests/test_native_tests.py', 'tests/test_plain_rust.py',
+    'tests/test_planner_safety_guards.py',
     'tests/test_reference.py', 'tests/test_shared_clock.py', 'tests/test_sma_decoder_contract.py',
     'tests/test_zehnder_decoder_contract.py', 'tests/test_zehnder_mcp_projection.py',
     'tests/test_zehnder_room_humidity_projection.py',
@@ -51,7 +52,7 @@ REFERENCE_TESTS = frozenset({
 GUARD_TOOLS = frozenset({'security/check_repository.py', 'security/test_repository_guard.py',
                          'security/check_scan_paths.py', 'security/test_check_scan_paths.py',
                          'security/run_program.py', 'security/test_run_program.py',
-                         'security/test_two_lists.py', 'scripts/native_tests.py'})
+                         'security/test_two_lists.py', 'scripts/native_tests.py', 'scripts/plain_rust.py'})
 # The scanners get two lists with rules of their own. Those for the references are stricter.
 REFERENCES = frozenset(f'{m}.py' for m in APPLICATION_MODULES)
 HELPERS = REFERENCE_TESTS | GUARD_TOOLS
