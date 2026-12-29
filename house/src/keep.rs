@@ -80,8 +80,8 @@ impl Keeper {
         let (way, name) = plain(path)?;
         let ours = fs::metadata("/proc/self").map_err(|_| No::Disk)?.uid();
         let way = PathBuf::from(way);
-        checked_folder(&way, ours)?;
         let folder = Folder::open(&way)?;
+        folder.is_ours(&way, ours)?;
         let lock = take_lock(&folder.file(name, LOCK), ours)?;
         let text = read_today(&folder.file(name, ""), ours)?;
         let keeper = Keeper { way, folder, name: name.to_os_string(), lock, kept: Some(text.clone()) };
@@ -100,6 +100,8 @@ impl Keeper {
         // Nobody knows what a crash would leave until all of it is on the disk.
         self.kept = None;
         self.put(text)?;
+        // A yes means that the text stands where the way leads, also when the folder was moved in this very moment.
+        self.is_in_its_place()?;
         self.kept = Some(text.to_owned());
         Ok(())
     }
@@ -141,6 +143,22 @@ impl Folder {
         matches!((fs::symlink_metadata(way), self.0.metadata()), (Ok(there), Ok(held)) if same_file(&there, &held))
     }
 
+    /// The folder belongs to us and is closed to others. Each one above it belongs to us or to root, and lets nobody
+    /// else write, or it has the sticky bit as `/tmp` has it: then nobody can take away what is not his.
+    fn is_ours(&self, way: &Path, ours: u32) -> Result<(), No> {
+        let own = self.0.metadata().map_err(|_| No::Disk)?;
+        let above: Result<Vec<Metadata>, Error> = way.ancestors().skip(1).map(fs::metadata).collect();
+        let above = above.map_err(|_| No::Disk)?;
+        if own.uid() != ours || above.iter().any(|one| one.uid() != ours && one.uid() != 0) {
+            return Err(No::NotOurs);
+        }
+        let is_open = |one: &Metadata| one.mode() & 0o022 != 0;
+        if is_open(&own) || above.iter().any(|one| is_open(one) && one.mode() & 0o1000 == 0) {
+            return Err(No::OpenToOthers);
+        }
+        Ok(())
+    }
+
     /// The way to a file of this folder, through the open folder itself.
     fn file(&self, name: &OsStr, end: &str) -> PathBuf {
         let mut name = name.to_os_string();
@@ -172,22 +190,6 @@ fn plain(path: &Path) -> Result<(&OsStr, &OsStr), No> {
     }
 }
 
-/// The folder belongs to us and is closed to others. Each one above it belongs to us or to root, and lets nobody else
-/// write, or it has the sticky bit as `/tmp` has it: then nobody can take away what is not his.
-fn checked_folder(folder: &Path, ours: u32) -> Result<(), No> {
-    let all: Result<Vec<Metadata>, Error> = folder.ancestors().map(fs::metadata).collect();
-    let all = all.map_err(|_| No::Disk)?;
-    let (own, above) = all.split_first().ok_or(No::Disk)?;
-    if own.uid() != ours || above.iter().any(|one| one.uid() != ours && one.uid() != 0) {
-        return Err(No::NotOurs);
-    }
-    let is_open = |one: &Metadata| one.mode() & 0o022 != 0;
-    if is_open(own) || above.iter().any(|one| is_open(one) && one.mode() & 0o1000 == 0) {
-        return Err(No::OpenToOthers);
-    }
-    Ok(())
-}
-
 /// Makes the lock file if it is not there, takes its lock, and looks again
 /// whether the path still leads to this lock file.
 fn take_lock(lock_file: &Path, ours: u32) -> Result<File, No> {
@@ -209,13 +211,7 @@ fn take_lock(lock_file: &Path, ours: u32) -> Result<File, No> {
 
 /// Makes the lock file with the rights 600 if it is not there, else opens it.
 fn open_lock(path: &Path) -> Result<File, No> {
-    let made = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(OURS_ONLY)
-        .custom_flags(O_NOFOLLOW | O_NONBLOCK)
-        .open(path);
-    match made {
+    match OpenOptions::new().write(true).create_new(true).mode(OURS_ONLY).open(path) {
         Ok(lock) => Ok(lock),
         Err(e) if e.kind() == ErrorKind::AlreadyExists => open_read(path),
         Err(e) => Err(refused(e)),
@@ -370,6 +366,42 @@ mod tests {
         fs::remove_dir(dir.join("text.new")).unwrap();
         fs::write(&file, "somebody else").unwrap();
         keeper.keep("old").unwrap();
+        assert_eq!(fs::read_to_string(&file).unwrap(), "old");
+    }
+
+    #[test]
+    fn a_file_or_its_lock_that_others_may_touch_is_refused() {
+        for name in ["text", "text.lock"] {
+            for rights in [0o640, 0o620, 0o610, 0o604, 0o602, 0o601] {
+                let (dir, file) = setup("rights", "old");
+                fs::write(dir.join("text.lock"), "").unwrap();
+                fs::set_permissions(dir.join("text.lock"), PermissionsExt::from_mode(0o600)).unwrap();
+                fs::set_permissions(dir.join(name), PermissionsExt::from_mode(rights)).unwrap();
+                assert_eq!(Keeper::open(&file).err(), Some(No::OpenToOthers), "{name} {rights:o}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_lock_that_is_a_link_or_a_pipe_is_refused_at_once() {
+        let (dir, file) = setup("odd-lock", "old");
+        std::os::unix::fs::symlink("text", dir.join("text.lock")).unwrap();
+        assert_eq!(Keeper::open(&file).err(), Some(No::NotPlain));
+        fs::remove_file(dir.join("text.lock")).unwrap();
+        let made = std::process::Command::new("mkfifo").args(["-m", "600"]).arg(dir.join("text.lock")).status();
+        assert!(made.unwrap().success());
+        assert_eq!(Keeper::open(&file).err(), Some(No::NotAFile));
+        assert_eq!(Keeper::open(&file.join("text")).err(), Some(No::NotThere), "a file in the place of the folder");
+    }
+
+    #[test]
+    fn whoever_has_lost_his_lock_writes_nothing() {
+        let (dir, file) = setup("lost-lock", "old");
+        let (mut keeper, _) = Keeper::open(&file).unwrap();
+        fs::remove_file(dir.join("text.lock")).unwrap();
+        assert_eq!(keeper.keep("new"), Err(No::Disk), "nobody has it");
+        let (_other, _) = Keeper::open(&file).unwrap();
+        assert_eq!(keeper.keep("new"), Err(No::Disk), "another keeper has it");
         assert_eq!(fs::read_to_string(&file).unwrap(), "old");
     }
 
