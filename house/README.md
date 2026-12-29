@@ -36,3 +36,5 @@ Two parts touch the machine, and each one only one thing of it:
 `house the-clock-is-right SETTINGS` is for the owner at the machine itself, while the program does not run. He needs it when the house has once believed a time that was too late, because its time never goes back. It shows the time of the machine. Only the word `yes` changes the book, and then everybody has to sign in again.
 
 The program and its tests have one author. Each part was written by one of two developers, and its tests in `tests/` by the other one, from the same description and without seeing the program.
+
+`python3 -B check/whole_house.py PROGRAM` is a second reader over everything that the program says. It starts the program twice with the invented home, asks for 50 seconds as the browsers of two people do, also with 24 kinds of wrong questions, and holds every answer against the contract in `../contracts`. Whoever wrote it has not seen the program.
