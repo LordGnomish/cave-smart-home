@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-//! A strict and bounded reader for JSON. Bytes come in, and out comes one document or the reason
-//! why there is none.
+//! A strict and bounded reader for JSON. Bytes come in, and out comes one document or the reason why there is none.
 //!
 //! It takes what RFC 8259 calls JSON and nothing else. It has no clock, no network and no file.
-//! Each function that takes something gets the rest of the bytes and gives what is left of it.
+//! Each function that takes something gets the rest of the document and gives what is left of it then.
 
 #[cfg(test)]
 mod tests;
@@ -32,28 +31,33 @@ pub const BRIDGE: Limits =
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Reason { NoJson, TooMuch, KeyTwice }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Kind { Null, Truth(bool), Number, Text, List, Object }
+/// What a value is. A number stays as it was written. A text has no escapes any more.
+#[derive(Debug)]
+pub enum Kind { Null, Truth(bool), Number(String), Text(String), List, Object }
 
-/// One value. What is inside of a list or an object comes right after it.
+/// One value of a document.
+#[derive(Debug)]
 pub struct Entry {
     /// Its key, if it stands in an object.
     pub key: String,
     pub kind: Kind,
-    /// A text without its escapes, or a number as it was written.
-    pub text: String,
-    /// How many entries are inside of it.
+    /// How many entries are inside of it. They come right after it.
     pub inside: usize,
-}
-
-// Rattle throws a value away only if its type says that it may.
-impl Drop for Entry {
-    #[total]
-    fn drop(&mut self) {}
 }
 
 /// All values in the order in which they were written. The first one is the whole document.
 pub type Document = Vec<Entry>;
+
+// Rattle throws a value away only if its type says that it may.
+impl Drop for Kind {
+    #[total]
+    fn drop(&mut self) {}
+}
+
+impl Drop for Entry {
+    #[total]
+    fn drop(&mut self) {}
+}
 
 #[total]
 pub fn read(bytes: &[u8], limits: Limits) -> Result<Document, Reason>
@@ -61,9 +65,7 @@ pub fn read(bytes: &[u8], limits: Limits) -> Result<Document, Reason>
     ensures only_from_utf8 { (it : _) → result ≡ Ok it → IsUtf8 bytes.now }
     ensures never_more_values { (it : _) → result ≡ Ok it → length it ≤ limits.values }
 {
-    if limits.bytes < bytes.len() {
-        return Err(Reason::TooMuch);
-    }
+    if limits.bytes < bytes.len() { return Err(Reason::TooMuch); }
     let text = core::str::from_utf8(bytes).map_err(|_| Reason::NoJson)?;
     let mut taken = Vec::new();
     let rest = take_value(&mut taken, String::new(), text, limits, limits.deep)?;
@@ -75,47 +77,38 @@ pub fn read(bytes: &[u8], limits: Limits) -> Result<Document, Reason>
 fn take_value<'a>(taken: &mut Document, key: String, rest: &'a str, limits: Limits, deep: u8) -> Result<&'a str, Reason>
     ensures never_more_values { length taken.old ≤ limits.values → length taken.new ≤ limits.values }
 {
-    let (kind, text, rest) = take_one(after_space(rest), limits.in_a_text)?;
+    let (kind, rest) = take_one(after_space(rest), limits.in_a_text)?;
+    let object = matches!(kind, Kind::Object);
+    let list = matches!(kind, Kind::List);
     let place = taken.len();
-    if limits.values <= place {
-        return Err(Reason::TooMuch);
-    }
-    taken.push(Entry { key, kind, text, inside: 0 });
-    if !matches!(kind, Kind::List | Kind::Object) {
-        return Ok(after_space(rest));
-    }
-    let rest = take_inside(taken, kind, rest, limits, deep.checked_sub(1).ok_or(Reason::TooMuch)?)?;
+    if limits.values <= place { return Err(Reason::TooMuch); }
+    taken.push(Entry { key, kind, inside: 0 });
+    if !object && !list { return Ok(after_space(rest)); }
+    let deep = deep.checked_sub(1).ok_or(Reason::TooMuch)?;
+    let rest = take_inside(taken, object, rest, limits, deep)?;
     let inside = taken.len().saturating_sub(place + 1);
-    if let Some(entry) = taken.get_mut(place) {
-        entry.inside = inside;
-    }
+    if let Some(entry) = taken.get_mut(place) { entry.inside = inside; }
     Ok(after_space(rest))
 }
 
-/// Takes what is inside of a list or an object, and its last mark.
+/// Takes what is inside of an object or a list, and its last mark.
 #[total]
-fn take_inside<'a>(taken: &mut Document, kind: Kind, rest: &'a str, limits: Limits, deep: u8) -> Result<&'a str, Reason>
+fn take_inside<'a>(taken: &mut Document, object: bool, rest: &'a str, limits: Limits, deep: u8) -> Result<&'a str, Reason>
     ensures never_more_values { length taken.old ≤ limits.values → length taken.new ≤ limits.values }
 {
-    let object = matches!(kind, Kind::Object);
     let (end, most) = if object { ('}', limits.keys) } else { (']', limits.in_a_list) };
     let start = taken.len();
     let mut rest = after_space(rest);
-    if let Some(rest) = rest.strip_prefix(end) {
-        return Ok(rest);
-    }
+    if let Some(rest) = rest.strip_prefix(end) { return Ok(rest); }
     for _ in 0..most {
         let mut key = String::new();
         if object {
             (key, rest) = take_key(after_space(rest), limits.in_a_text)?;
-            if taken.get(start..).and_then(|beside| find(beside, &key)).is_some() {
-                return Err(Reason::KeyTwice);
-            }
+            let twice = taken.get(start..).and_then(|beside| find(beside, &key)).is_some();
+            if twice { return Err(Reason::KeyTwice); }
         }
         rest = take_value(taken, key, rest, limits, deep)?;
-        if let Some(rest) = rest.strip_prefix(end) {
-            return Ok(rest);
-        }
+        if let Some(rest) = rest.strip_prefix(end) { return Ok(rest); }
         rest = rest.strip_prefix(',').ok_or(Reason::NoJson)?;
     }
     Err(Reason::TooMuch)
@@ -129,27 +122,20 @@ fn take_key(rest: &str, most: usize) -> Result<(String, &str), Reason> {
     Ok((key, rest))
 }
 
-/// Takes a word, a text, a number, or the first mark of a list or an object.
+/// Takes a word, a text, a number, or only the first mark of a list or an object.
 #[total]
-fn take_one(rest: &str, most: usize) -> Result<(Kind, String, &str), Reason> {
-    let marks = [
-        ("null", Kind::Null),
-        ("true", Kind::Truth(true)),
-        ("false", Kind::Truth(false)),
-        ("[", Kind::List),
-        ("{", Kind::Object),
-    ];
-    for (mark, kind) in marks {
-        if let Some(rest) = rest.strip_prefix(mark) {
-            return Ok((kind, String::new(), rest));
-        }
+fn take_one(rest: &str, most: usize) -> Result<(Kind, &str), Reason> {
+    let words = [("null", Kind::Null), ("true", Kind::Truth(true)), ("false", Kind::Truth(false))];
+    let marks = [("[", Kind::List), ("{", Kind::Object)];
+    for (word, kind) in words.into_iter().chain(marks) {
+        if let Some(rest) = rest.strip_prefix(word) { return Ok((kind, rest)); }
     }
     if let Some(rest) = rest.strip_prefix('"') {
         let (text, rest) = take_text(rest, most)?;
-        return Ok((Kind::Text, text, rest));
+        return Ok((Kind::Text(text), rest));
     }
     let (number, rest) = take_number(rest)?;
-    Ok((Kind::Number, String::from(number), rest))
+    Ok((Kind::Number(String::from(number)), rest))
 }
 
 /// Takes a text from behind its first quote.
@@ -170,9 +156,7 @@ fn take_text(rest: &str, most: usize) -> Result<(String, &str), Reason>
             }
             _ => text.push(next),
         }
-        if most < text.len() {
-            return Err(Reason::TooMuch);
-        }
+        if most < text.len() { return Err(Reason::TooMuch); }
     }
     Err(Reason::NoJson)
 }
@@ -202,9 +186,7 @@ fn take_code(rest: &str) -> Result<(char, &str), Reason>
     ensures always_goes_on { (it : _) → result ≡ Ok it → length it.1.now < length rest.now }
 {
     let (code, rest) = take_four_digits(rest)?;
-    if let Some(meant) = char::from_u32(code.into()) {
-        return Ok((meant, rest));
-    }
+    if let Some(meant) = char::from_u32(code.into()) { return Ok((meant, rest)); }
     let (other, rest) = take_four_digits(rest.strip_prefix("\\u").ok_or(Reason::NoJson)?)?;
     match char::decode_utf16([code, other]).next() {
         Some(Ok(meant)) => Ok((meant, rest)),
@@ -219,29 +201,24 @@ fn take_four_digits(rest: &str) -> Result<(u16, &str), Reason>
 {
     let (digits, rest) = rest.split_at_checked(4).ok_or(Reason::NoJson)?;
     // `from_str_radix` would take a plus.
-    if digits.starts_with('+') {
-        return Err(Reason::NoJson);
-    }
+    if digits.starts_with('+') { return Err(Reason::NoJson); }
     let code = u16::from_str_radix(digits, 16).map_err(|_| Reason::NoJson)?;
     Ok((code, rest))
 }
 
 /// Takes a number, which stays the text that it is.
 #[total]
-fn take_number(rest: &str) -> Result<(&str, &str), Reason> {
-    let number = rest;
-    let whole = rest.strip_prefix('-').unwrap_or(rest);
+fn take_number(all: &str) -> Result<(&str, &str), Reason> {
+    let whole = all.strip_prefix('-').unwrap_or(all);
     let mut rest = match whole.strip_prefix('0') {
         Some(rest) => rest,
         None => after_digits(whole)?,
     };
-    if let Some(part) = rest.strip_prefix('.') {
-        rest = after_digits(part)?;
-    }
+    if let Some(part) = rest.strip_prefix('.') { rest = after_digits(part)?; }
     if let Some(power) = rest.strip_prefix(['e', 'E']) {
         rest = after_digits(power.strip_prefix(['+', '-']).unwrap_or(power))?;
     }
-    number.split_at_checked(number.len().saturating_sub(rest.len())).ok_or(Reason::NoJson)
+    all.split_at_checked(all.len().saturating_sub(rest.len())).ok_or(Reason::NoJson)
 }
 
 /// What stands behind the digits. There has to be one at least.
@@ -256,7 +233,7 @@ fn after_space(rest: &str) -> &str {
     rest.trim_start_matches([' ', '\t', '\n', '\r'])
 }
 
-/// A value with everything inside of it. What is not there or is of another kind is `None`.
+/// A value with everything inside of it. What is not there and what is of another kind is `None`.
 #[derive(Clone, Copy)]
 pub struct Value<'a> {
     pub entry: &'a Entry,
@@ -264,53 +241,51 @@ pub struct Value<'a> {
 }
 
 impl<'a> Value<'a> {
-    /// The document as one value.
+    /// The whole document as one value.
     #[total]
     pub fn of(document: &'a [Entry]) -> Option<Value<'a>> {
         Some(first(document)?.0)
     }
 
-    /// The value under this key of an object.
+    /// What stands under this key of an object.
     #[total]
     pub fn key(self, key: &str) -> Option<Value<'a>>
-        ensures only_of_an_object { self.entry.now.kind ≢ types.Object → result ≡ None }
+        ensures only_of_an_object { (it : _) → result ≡ Some it → self.entry.now.kind ≡ types.Object }
         ensures it_has_this_key { (it : _) → result ≡ Some it → it.entry.now.key ≡ key.now }
     {
         if matches!(self.entry.kind, Kind::Object) { find(self.inside, key) } else { None }
     }
 
-    /// The value in this place of a list, counted from 0.
+    /// What stands in this place of a list. The first place is 0.
     #[total]
     pub fn place(self, place: usize) -> Option<Value<'a>>
-        ensures only_of_a_list { self.entry.now.kind ≢ types.List → result ≡ None }
+        ensures only_of_a_list { (it : _) → result ≡ Some it → self.entry.now.kind ≡ types.List }
     {
-        if !matches!(self.entry.kind, Kind::List) {
-            return None;
-        }
+        if !matches!(self.entry.kind, Kind::List) { return None; }
         let mut rest = self.inside;
-        for _ in 0..place {
-            rest = first(rest)?.1;
-        }
+        for _ in 0..place { rest = first(rest)?.1; }
         Some(first(rest)?.0)
     }
 
     #[total]
-    pub fn truth(self) -> Option<bool> {
+    pub fn truth(self) -> Option<bool>
+        ensures only_a_truth { (it : _) → result ≡ Some it → self.entry.now.kind ≡ types.Truth it }
+    {
         if let Kind::Truth(truth) = self.entry.kind { Some(truth) } else { None }
     }
 
     #[total]
     pub fn number(self) -> Option<&'a str>
-        ensures only_a_number { self.entry.now.kind ≢ types.Number → result ≡ None }
+        ensures only_a_number { (it : _) → result ≡ Some it → self.entry.now.kind ≡ types.Number it.now }
     {
-        if matches!(self.entry.kind, Kind::Number) { Some(&self.entry.text) } else { None }
+        if let Kind::Number(number) = &self.entry.kind { Some(number) } else { None }
     }
 
     #[total]
     pub fn text(self) -> Option<&'a str>
-        ensures only_a_text { self.entry.now.kind ≢ types.Text → result ≡ None }
+        ensures only_a_text { (it : _) → result ≡ Some it → self.entry.now.kind ≡ types.Text it.now }
     {
-        if matches!(self.entry.kind, Kind::Text) { Some(&self.entry.text) } else { None }
+        if let Kind::Text(text) = &self.entry.kind { Some(text) } else { None }
     }
 }
 
@@ -331,42 +306,38 @@ fn find<'a>(beside: &'a [Entry], key: &str) -> Option<Value<'a>>
 {
     let mut rest = beside;
     while let Some((value, after)) = first(rest) {
-        if value.entry.key == key {
-            return Some(value);
-        }
+        if value.entry.key == key { return Some(value); }
         rest = after;
     }
     None
 }
 
-/// A number in hundredths. Half of one is rounded up. Nothing for a number below zero, for one with
-/// an exponent, for one that does not fit, and for what is no number.
+/// A number in hundredths. Half of one is rounded up. Nothing for a number below zero, for one with an exponent, for one
+/// that does not fit, and for what is no number.
 #[total]
 pub fn hundredths(number: &str) -> Option<u32>
     ensures near_enough { (it : _) → result ≡ Some it → specs.is_near it (specs.fraction 0 0 number.now) }
+    ensures not_below_zero { (it rest : _) → result ≡ Some it → number.now ≡ 45 ∷ rest → (specs.fraction 0 0 rest).0 ≡ 0 }
 {
-    let (_, "") = take_number(number).ok()? else {
-        return None;
+    let (_, "") = take_number(number).ok()? else { return None };
+    // -0 is not below zero.
+    let (minus, digits) = match number.as_bytes() {
+        [b'-', digits @ ..] => (true, digits),
+        digits => (false, digits),
     };
     let mut thousandths: u64 = 0;
     // How much a one is worth in its place. Behind the third digit after the point it is nothing.
     let mut worth = 1_000;
     let mut behind = false;
-    for byte in number.bytes() {
+    for &byte in digits {
         if byte == b'.' && !behind {
             (worth, behind) = (100, true);
             continue;
         }
-        if !byte.is_ascii_digit() {
-            return None;
-        }
-        if !behind {
-            thousandths = thousandths.checked_mul(10)?;
-        }
+        if !byte.is_ascii_digit() || minus && byte != b'0' { return None; }
+        if !behind { thousandths = thousandths.checked_mul(10)?; }
         thousandths = thousandths.checked_add(u64::from(byte - b'0') * worth)?;
-        if behind {
-            worth /= 10;
-        }
+        if behind { worth /= 10; }
     }
     u32::try_from(thousandths / 10 + thousandths % 10 / 5).ok()
 }

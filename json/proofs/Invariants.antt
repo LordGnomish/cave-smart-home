@@ -49,5 +49,6 @@ abbrev pub hundredths {𝓁} : hundredths-given {𝓁, _}
 hundredths = record {
   loop-byte = λ now. (digits : ℕ) × (parts : ℕ)
       × (fraction digits parts now.byte-iterator ≡ fraction 0 0 now.number.now)
+      × (now.minus ≡ true → digits ≡ 0)
       × stands now.thousandths now.worth now.behind digits parts;
 }
