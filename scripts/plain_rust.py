@@ -312,7 +312,7 @@ def paths_into(libraries, code):
     after = [token.text for token in code[1:]] + [""]
     return [
         (token.start, token.start, "crate::")
-        for token, left, right in zip(code, before, after)
+        for token, left, right in zip(code, before, after, strict=False)
         if token.text in libraries and right == "::" and left != "::"
     ]
 
