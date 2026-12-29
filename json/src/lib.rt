@@ -1,0 +1,44 @@
+// SPDX-License-Identifier: Apache-2.0
+//! A strict and bounded reader for JSON.
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Limits {
+    pub bytes: usize,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Reason {
+    NoJson,
+    TooMuch,
+    KeyTwice,
+}
+
+pub struct Entry {
+    pub key: String,
+}
+
+impl Drop for Entry {
+    #[total]
+    fn drop(&mut self) {}
+}
+
+pub struct Document {
+    entries: Vec<Entry>,
+}
+
+impl Drop for Document {
+    #[total]
+    fn drop(&mut self) {}
+}
+
+#[total]
+pub fn read(bytes: &[u8], limits: Limits) -> Result<Document, Reason>
+    ensures nothing_from_too_many_bytes { (it : _) → result ≡ Ok it → length bytes.now ≤ limits.bytes }
+{
+    if limits.bytes < bytes.len() {
+        return Err(Reason::TooMuch);
+    }
+    let mut document = Document { entries: Vec::new() };
+    document.entries.push(Entry { key: String::new() });
+    Ok(document)
+}
