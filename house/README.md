@@ -15,6 +15,7 @@ The parts of the house, each in a file of its own. Most of them have no network,
 - `asks`: what is asked at the door, from the name of a question and its body to one of sixteen questions. Whatever has another form is no question.
 - `written`: the book as it stands on the disk, in its second form: people with their keys, and who has signed in. It knows the text and decides nothing. A refusal names the place and never what stands there.
 - `door_says`: the answers of the door as texts, and the words, marks, digits and ids in them.
+- `book_2`: that book while the house runs, and what the door does in it: somebody signs in, says yes, gets a key or loses one. All of such a step happens, or nothing. It takes the place of `book` when the house uses it.
 - `forms`: the forms of the small texts that these parts hand to each other.
 - `line`: which word goes out on an open line, and when. Before each word the proved decision is asked again. `Places` counts the open lines.
 - `settings`: what the owner has written down for the program: our own address, the port, the file of the book, and which home it is. A refusal names the place and says how it has to look, and never what stands there.
