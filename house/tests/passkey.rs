@@ -1,10 +1,12 @@
 mod device;
 
-use device::{Device, HANDLE, HOST, ORIGIN, UP, b64, decode, parse, ready};
+use device::{BE, BS, Cose, Device, HANDLE, HOST, ORIGIN, UP, UV, b64, decode, parse, ready};
 use house::passkey::{Handle, Key, Passkeys, Why};
 use house::question::Address;
 use serde_json::Value;
 use std::collections::HashSet;
+
+const OTHER_HANDLE: Handle = [4; 16];
 
 /// One thing in an answer that is not right, and a word for it.
 type Change = (&'static str, fn(&mut Device));
@@ -44,6 +46,13 @@ fn try_way(way: Way, device: &Device, key: &Key, handle: Handle) -> Result<Key, 
             passkeys.says_yes(state, &answer, handle, key)
         }
     }
+}
+
+fn without_field(text: &str, nested: bool, field: &str) -> String {
+    let mut value = parse(text);
+    let target = if nested { &mut value["response"] } else { &mut value };
+    target.as_object_mut().unwrap().remove(field);
+    value.to_string()
 }
 
 fn remember_challenge(options: &Value, seen: &mut HashSet<String>, case: &str) {
@@ -199,4 +208,199 @@ fn embedded_pages_are_refused_and_cross_origin_false_is_accepted() {
         let signed = Device { cross_origin: Some(false), count: 1, ..Device::default() };
         assert!(try_way(way, &signed, &made, HANDLE).is_ok(), "crossOrigin false, {way:?}");
     }
+}
+
+#[test]
+fn handle_person_and_key_must_match() {
+    let key = make_key();
+    for (name, handle) in [("missing", None), ("15 bytes", Some(vec![0; 15])), ("17 bytes", Some(vec![0; 17]))] {
+        let device = Device { handle, challenge: b64(&[4; 32]), ..Device::default() };
+        assert_eq!(passkeys().who(&device.authentication()).err(), Some(Why::NoHandle), "who: {name}");
+        for way in [Way::Sign, Way::Yes] {
+            assert_eq!(try_way(way, &device, &key, HANDLE).err(), Some(Why::NoHandle), "{name}, {way:?}");
+        }
+    }
+
+    let unchecked = Device {
+        challenge: b64(&[4; 32]),
+        origin: "https://other.example".to_owned(),
+        hurt_signature: true,
+        ..Device::default()
+    }
+    .authentication();
+    assert_eq!(passkeys().who(&unchecked).unwrap(), (HANDLE, key.id().to_owned()));
+
+    let other_person = Device { handle: Some(OTHER_HANDLE.to_vec()), ..Device::default() };
+    let other_key = bring(&Device { id: b"other-key".to_vec(), ..Device::default() }, &[]).unwrap();
+    let other_public = bring(&Device { seed: [8; 32], ..Device::default() }, &[]).unwrap();
+    assert_eq!(other_public.id(), key.id());
+    for way in [Way::Sign, Way::Yes] {
+        assert_eq!(try_way(way, &other_person, &key, HANDLE).err(), Some(Why::OtherPerson), "response handle, {way:?}");
+        assert_eq!(
+            try_way(way, &Device::default(), &key, OTHER_HANDLE).err(),
+            Some(Why::OtherPerson),
+            "passed handle, {way:?}"
+        );
+        assert_eq!(
+            try_way(way, &Device::default(), &other_key, HANDLE).err(),
+            Some(Why::OtherKey),
+            "other key, {way:?}"
+        );
+        assert!(try_way(way, &Device::default(), &other_public, HANDLE).is_err(), "other public half, {way:?}");
+    }
+}
+
+#[test]
+fn a_state_only_accepts_its_own_answer() {
+    let passkeys = passkeys();
+    let (first, _) = passkeys.to_bring(HANDLE, "Alice", &[]).unwrap();
+    let (_, wrong) = passkeys.to_bring(HANDLE, "Alice", &[]).unwrap();
+    let answer = ready(&Device::default(), &parse(&first)).registration();
+    assert!(passkeys.brings(wrong, &answer).is_err(), "another creation state");
+
+    let key = make_key();
+    let (first, _) = passkeys.to_sign_in().unwrap();
+    let (_, wrong) = passkeys.to_sign_in().unwrap();
+    let answer = ready(&Device::default(), &parse(&first)).authentication();
+    assert!(passkeys.signs_in(wrong, &answer, HANDLE, &key).is_err(), "another sign-in state");
+
+    let (first, _) = passkeys.to_yes(std::slice::from_ref(&key)).unwrap();
+    let (_, wrong) = passkeys.to_yes(std::slice::from_ref(&key)).unwrap();
+    let answer = ready(&Device::default(), &parse(&first)).authentication();
+    assert!(passkeys.says_yes(wrong, &answer, HANDLE, &key).is_err(), "another yes state");
+}
+
+#[test]
+fn counter_rules_for_sign_in_and_yes() {
+    let zero = make_key();
+    let five = try_way(Way::Sign, &Device { count: 5, ..Device::default() }, &zero, HANDLE).unwrap();
+    let cases = [(0, 0, Some(0)), (0, 5, Some(5)), (5, 6, Some(6)), (5, 5, None), (5, 4, None), (5, 0, None)];
+    for (stored, incoming, expected) in cases {
+        let old = if stored == 0 { &zero } else { &five };
+        for way in [Way::Sign, Way::Yes] {
+            let result = try_way(way, &Device { count: incoming, ..Device::default() }, old, HANDLE);
+            match expected {
+                Some(count) => assert_eq!(result.unwrap().count(), count, "counts {stored}/{incoming}, {way:?}"),
+                None => assert_eq!(result.err(), Some(Why::CountDoesNotGrow), "counts {stored}/{incoming}, {way:?}"),
+            }
+        }
+        assert_eq!(old.count(), stored, "stored key changed for {stored}/{incoming}");
+    }
+}
+
+#[test]
+fn creation_algorithm_id_length_and_known_id_are_checked() {
+    for (name, cose) in [("RS256", Cose::Rs256), ("ES384", Cose::Es384)] {
+        let device = Device { cose, ..Device::default() };
+        assert_eq!(bring(&device, &[]).err(), Some(Why::Library), "algorithm {name}");
+    }
+    for length in [0_usize, 129] {
+        let device = Device { id: vec![4; length], ..Device::default() };
+        assert_eq!(bring(&device, &[]).err(), Some(Why::Library), "id length {length}");
+    }
+    for length in [1_usize, 128] {
+        let device = Device { id: vec![4; length], ..Device::default() };
+        let key = bring(&device, &[]).unwrap();
+        assert_eq!(decode(key.id()).len(), length, "accepted id length {length}");
+    }
+    let existing = make_key();
+    assert_eq!(bring(&Device::default(), &[existing]).err(), Some(Why::KnownAlready), "known id");
+}
+
+#[test]
+fn key_text_round_trip_and_bad_key_texts() {
+    let key = make_key();
+    let saved = key.write();
+    assert!(parse(&saved).is_object());
+    assert!(!saved.ends_with('\n') && !saved.ends_with('\r'));
+    assert_eq!(format!("{key:?}"), "Key { .. }");
+    assert_eq!(key.clone().write(), saved);
+    let restored = Key::read(&saved).unwrap();
+    assert_eq!(restored.write(), saved);
+    let opened = try_way(Way::Sign, &Device { count: 1, ..Device::default() }, &restored, HANDLE).unwrap();
+    assert_eq!(opened.count(), 1);
+
+    let mut bytes = saved.as_bytes().to_vec();
+    let at = bytes.len() / 2;
+    bytes[at] = if bytes[at] == b'z' { b'y' } else { b'z' };
+    let changed = String::from_utf8(bytes).unwrap();
+    for (name, text) in [
+        ("one byte changed", changed),
+        ("empty", String::new()),
+        ("null", "null".to_owned()),
+        ("list", "[]".to_owned()),
+        ("other JSON", r#"{"other":true}"#.to_owned()),
+    ] {
+        if let Some(candidate) = Key::read(&text) {
+            let device = Device { count: 2, ..Device::default() };
+            assert!(try_way(Way::Sign, &device, &candidate, HANDLE).is_err(), "bad key text: {name}");
+        }
+    }
+}
+
+#[test]
+fn bad_response_texts_and_missing_fields_never_stop_the_program() {
+    let passkeys = passkeys();
+    let key = make_key();
+    let bad = [
+        ("not JSON", "not json".to_owned()),
+        ("empty", String::new()),
+        ("null", "null".to_owned()),
+        ("list", "[]".to_owned()),
+        ("8192 brackets", "[".repeat(8192)),
+        ("long field", format!(r#"{{"id":"{}"}}"#, "x".repeat(8000))),
+    ];
+    for (name, text) in bad {
+        assert!(passkeys.who(&text).is_err(), "who: {name}");
+        let (_, state) = passkeys.to_bring(HANDLE, "Alice", &[]).unwrap();
+        assert!(passkeys.brings(state, &text).is_err(), "creation: {name}");
+        let (_, state) = passkeys.to_sign_in().unwrap();
+        assert!(passkeys.signs_in(state, &text, HANDLE, &key).is_err(), "sign in: {name}");
+        let (_, state) = passkeys.to_yes(std::slice::from_ref(&key)).unwrap();
+        assert!(passkeys.says_yes(state, &text, HANDLE, &key).is_err(), "yes: {name}");
+    }
+
+    // clientExtensionResults may be missing. The library takes that, and nothing here looks at it.
+    let creation_fields = [
+        ("id", false),
+        ("rawId", false),
+        ("response", false),
+        ("type", false),
+        ("clientDataJSON", true),
+        ("attestationObject", true),
+    ];
+    for (field, nested) in creation_fields {
+        let (text, state) = passkeys.to_bring(HANDLE, "Alice", &[]).unwrap();
+        let answer = ready(&Device::default(), &parse(&text)).registration();
+        let answer = without_field(&answer, nested, field);
+        assert!(passkeys.brings(state, &answer).is_err(), "creation missing {field}");
+    }
+    let authentication_fields = [
+        ("id", false),
+        ("rawId", false),
+        ("response", false),
+        ("type", false),
+        ("clientDataJSON", true),
+        ("authenticatorData", true),
+        ("signature", true),
+        ("userHandle", true),
+    ];
+    for (field, nested) in authentication_fields {
+        let (text, state) = passkeys.to_sign_in().unwrap();
+        let answer = ready(&Device::default(), &parse(&text)).authentication();
+        let answer = without_field(&answer, nested, field);
+        assert!(passkeys.signs_in(state, &answer, HANDLE, &key).is_err(), "signature missing {field}");
+    }
+}
+
+#[test]
+fn backup_flags_determine_syncs_and_invalid_backup_is_refused() {
+    for (name, flags, expected) in
+        [("BE without BS", UP | UV | BE, true), ("BE with BS", UP | UV | BE | BS, true), ("neither", UP | UV, false)]
+    {
+        let key = bring(&Device { flags, ..Device::default() }, &[]).unwrap();
+        assert_eq!(key.syncs(), expected, "{name}");
+    }
+    let invalid = Device { flags: UP | UV | BS, ..Device::default() };
+    assert!(bring(&invalid, &[]).is_err(), "BS without BE");
 }
