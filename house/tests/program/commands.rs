@@ -73,6 +73,20 @@ fn repairs(house: &mut House) {
 }
 
 #[test]
+fn book_from_backup_asks_nothing_and_changes_nothing_while_the_house_runs() {
+    let mut house = a_house("running-house");
+    let before = [fs::read(house.book()).unwrap(), fs::read(house.last_book()).unwrap()];
+    house.starts(&WITH_A_CLOCK);
+    let output = restoration(&house, &house.book()).output().unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty(), "a question was asked: {output:?}");
+    assert_eq!(String::from_utf8(output.stderr).unwrap().trim_end(), HELD);
+    let after = [fs::read(house.book()).unwrap(), fs::read(house.last_book()).unwrap()];
+    assert_eq!(after, before);
+    house.is_killed_after(&[]);
+}
+
+#[test]
 fn the_second_file_is_locked_before_the_book_can_change() {
     let house = a_house("second-lock");
     let backup = backup(&house);
@@ -137,7 +151,7 @@ fn both_locks_are_held_while_either_file_is_written() {
         let mut command = restoration(&house, &backup);
         command.env("HOUSE_STEP_WAIT", step.to_string());
         command.stdout(Stdio::null()).stderr(Stdio::piped());
-        let mut child = command.spawn().unwrap();
+        let child = command.spawn().unwrap();
         waits_until("the played disk waits", || house.folder.join("waiting").exists());
         assert_eq!(sentence(&house, &WITH_A_CLOCK), HELD, "house at step {step}");
         assert_eq!(says(&house, &words), Err(HELD.to_owned()), "second command at step {step}");

@@ -76,7 +76,9 @@ pub fn first(settings: &Settings, clock: &Clock) -> Result<(), String> {
         [false, false] => {
             lie_on_two_disks(settings)?;
             let latest = clock.look().machine.ok_or(NO_CLOCK)?;
-            writes_both(settings, &Written { latest, new_owner_key: None, people: Vec::new(), sessions: Vec::new() })?;
+            let keepers = takes_both(settings)?;
+            let book = Written { latest, new_owner_key: None, people: Vec::new(), sessions: Vec::new() };
+            writes_both(&book, keepers)?;
             says(
                 "A new book was made. Nobody is known here yet.\nStart the house now. Then this command gets the first link.\n",
             )
@@ -117,6 +119,7 @@ fn gets_a_link(settings: &Settings, what: &str, explains: &str, no: &str) -> Res
 pub fn book_from_backup(settings: &Settings, file: &OsStr, clock: &Clock) -> Result<(), String> {
     only_the_user(settings)?;
     lie_on_two_disks(settings)?;
+    let keepers = takes_both(settings)?;
     let book = TwoFiles::book_in(&reads("backup", file, keep::LIMIT as usize)?);
     let book = book.ok_or("backup: it is no copy of a book.")?;
     let people = Written::read(&book).map_err(|sentence| format!("backup: {sentence}"))?.only_people();
@@ -126,15 +129,22 @@ pub fn book_from_backup(settings: &Settings, file: &OsStr, clock: &Clock) -> Res
          in again, with the command owner-again.\n",
         people.people.len()
     ))?;
-    writes_both(settings, &Written { latest, ..people })?;
+    writes_both(&Written { latest, ..people }, keepers)?;
     says("A new book was made out of the backup. Start the house now, and then say owner-again.\n")
 }
 
-/// Both rights are taken before anything changes and stay here until both files are written. The book itself comes first.
-fn writes_both(settings: &Settings, written: &Written) -> Result<(), String> {
+/// Both rights are taken before anything changes, with the book first. For a backup this happens before it is read and
+/// before anybody is asked.
+fn takes_both(settings: &Settings) -> Result<(Keeper, Keeper), String> {
+    let book = Keeper::over(settings.book()).map_err(|no| format!("book: {no}"))?;
+    let last = Keeper::over(settings.last_book()).map_err(|no| format!("last_book: {no}"))?;
+    Ok((book, last))
+}
+
+/// The book is written first, and both keepers stay here until the second file is written.
+fn writes_both(written: &Written, keepers: (Keeper, Keeper)) -> Result<(), String> {
+    let (mut book_keeper, mut last_keeper) = keepers;
     let (book, last) = TwoFiles::first(&written.write());
-    let mut book_keeper = Keeper::over(settings.book()).map_err(|no| format!("book: {no}"))?;
-    let mut last_keeper = Keeper::over(settings.last_book()).map_err(|no| format!("last_book: {no}"))?;
     book_keeper.keep(&book).map_err(|no| format!("book: {no}"))?;
     last_keeper.keep(&last).map_err(|no| format!("last_book: {no}"))?;
     Ok(())
