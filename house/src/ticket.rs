@@ -9,6 +9,8 @@ const SIGN_IN_AND_YES_LIFE: Moment = 120_000;
 const KEY_LIFE: Moment = 600_000;
 const SIGN_IN_LIMIT: usize = 64;
 const ADDRESS_LIMIT: usize = 8;
+/// Of all kinds together. A home has at most 256 sessions and five links, so nobody gets here.
+const LIMIT: usize = 512;
 
 /// What a ticket is for: somebody at this address signs in, somebody in this session says yes, or a device brings a new
 /// key with this link. Sessions and links are marks.
@@ -56,6 +58,9 @@ impl<T> Tickets<T> {
             return false;
         }
         self.make_room(&what);
+        if self.remembered.len() >= LIMIT {
+            return false;
+        }
         let life = match &what {
             For::SignIn { .. } | For::Yes { .. } => SIGN_IN_AND_YES_LIFE,
             For::Key { .. } => KEY_LIFE,
@@ -65,7 +70,8 @@ impl<T> Tickets<T> {
         true
     }
 
-    /// Whatever comes of it, the ticket is used up. The same is true for the next two.
+    /// Whatever comes of it, the ticket is used up. The same is true for the next two. From which address it comes does not
+    /// count here, because one phone can have two of them.
     pub fn signs_in(&mut self, ticket: &str, now: Moment) -> Option<T> {
         let Remembered { what, thing, .. } = self.take(ticket, now)?;
         if matches!(what, For::SignIn { .. }) { Some(thing) } else { None }

@@ -179,6 +179,18 @@ fn case_ninth_for_one_address(_t: &mut Tickets<Opaque>) -> Result<(), String> {
     want(t.makes(&tix(8), sign_in("home"), Opaque(50), 200_000), "ninth after one died refused".to_owned())?;
     same_answer(t.signs_in(&tix(8), 200_000), Some(50))
 }
+fn case_all_kinds_together_have_an_end(t: &mut Tickets<Opaque>) -> Result<(), String> {
+    for i in 0..512 {
+        let made = t.makes(&tix(i), yes(&format!("session{i}")), Opaque(i as u64), 1_000);
+        want(made, format!("yes {i} of 512 refused"))?;
+    }
+    want(!t.makes(&tix(512), yes("one more"), Opaque(512), 1_000), "a yes too many".to_owned())?;
+    want(!t.makes(&tix(512), key("a link"), Opaque(512), 1_000), "a key too many".to_owned())?;
+    want(!t.makes(&tix(512), sign_in("home"), Opaque(512), 1_000), "a sign-in too many".to_owned())?;
+    want(t.makes(&tix(512), yes("session7"), Opaque(512), 1_000), "a new one for the same session".to_owned())?;
+    same_answer(t.says_yes(&tix(0), "session0", 1_000), Some(0))?;
+    want(t.makes(&tix(513), key("a link"), Opaque(513), 1_000), "there is room again".to_owned())
+}
 fn case_sixty_four_evict_the_oldest(t: &mut Tickets<Opaque>) -> Result<(), String> {
     for i in 0..64 {
         want(
@@ -493,6 +505,7 @@ cases! {
     "each kind one before its end and at its end" => ends_of_life, case_ends_of_life;
     "the ninth ticket for one address, and the others" => ninth_for_one_address, case_ninth_for_one_address;
     "sixty-four sign-ins evict the oldest" => sixty_four_evict_the_oldest, case_sixty_four_evict_the_oldest;
+    "five hundred and twelve of all kinds, and not one more" => all_kinds_together_have_an_end, case_all_kinds_together_have_an_end;
     "a second ticket for a session or a link replaces the first" => replacement, case_replacement;
     "session_ended and link_ended take only their own" => session_and_link_ended, case_session_and_link_ended;
     "a now that goes back in each function" => backward_now, case_backward_now;

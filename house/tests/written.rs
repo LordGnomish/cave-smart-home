@@ -691,6 +691,15 @@ fn thousand_random_books_round_trip() {
 }
 
 #[test]
+fn the_bytes_of_a_handle_stand_from_left_to_right() {
+    let mut book = base();
+    book.people[0].handle = std::array::from_fn(|place| place as u8);
+    let text = book.write();
+    assert!(text.contains(r#""handle":"AAECAwQFBgcICQoLDA0ODw""#), "{text}");
+    accept(&book, "sixteen different bytes");
+}
+
+#[test]
 fn public_traits_and_debug_names() {
     fn traits<T: Clone + Eq>() {}
     traits::<Written>();
