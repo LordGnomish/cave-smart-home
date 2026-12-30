@@ -150,7 +150,7 @@ pub fn looks_at(way: &Path) -> io::Result<Found> {
     }
     let length = (std::mem::offset_of!(libc::sockaddr_un, sun_path) + bytes.len() + 1) as libc::socklen_t;
     // SAFETY: `address` is a whole `sockaddr_un` with the way in its `sun_path`, and the kernel reads `length` bytes of it.
-    let state = unsafe { libc::connect(fd, (&raw address).cast(), length) };
+    let state = unsafe { libc::connect(fd, (&raw const address).cast(), length) };
     let error = io::Error::last_os_error();
     // SAFETY: the file number is ours and open, and it is closed exactly once here.
     unsafe { libc::close(fd) };

@@ -74,7 +74,10 @@ fn a_boot_id(text: &str) -> Option<String> {
     let body = text.strip_suffix('\n').unwrap_or(text);
     let parts: Vec<&str> = body.split('-').collect();
     let is_right = parts.len() == GROUPS.len()
-        && parts.iter().zip(GROUPS).all(|(part, len)| part.len() == len && part.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')));
+        && parts
+            .iter()
+            .zip(GROUPS)
+            .all(|(part, len)| part.len() == len && part.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')));
     is_right.then(|| body.to_owned())
 }
 
