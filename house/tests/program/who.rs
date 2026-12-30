@@ -31,9 +31,8 @@ impl House {
         self.has_a_port();
         let log = File::create(self.folder.join("log")).unwrap();
         let mut program = self.program(&RUN);
-        self.child = Some(
-            program.uid(uid).gid(gid).stdin(Stdio::null()).stdout(Stdio::null()).stderr(log.into()).spawn().unwrap(),
-        );
+        self.child =
+            Some(program.uid(uid).gid(gid).stdin(Stdio::null()).stdout(Stdio::null()).stderr(log).spawn().unwrap());
         waits_until("a line in the log", || self.log().ends_with('\n'));
         if self.log() == "port: address in use.\n" {
             self.starts_as(uid, gid);
@@ -302,7 +301,7 @@ fn only_a_whole_lower_hexadecimal_number_of_this_start_gets_a_note() {
 
 #[test]
 fn unknown_users_and_a_short_answer_of_the_kernel_get_in_nowhere() {
-    let house = with_readers("unknown-settings", READERS);
+    let mut house = with_readers("unknown-settings", READERS);
     house.has_a_port();
     let right = house.settings();
     let mut refusal = None;
