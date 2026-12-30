@@ -69,7 +69,8 @@ pub(super) fn open_socket_folder(way: &Path, closed: u32) -> io::Result<(Folder,
     let (folder_way, name) = folder::plain(way).map_err(folder::No::denied)?;
     let open = Folder::open(Path::new(folder_way)).map_err(folder::No::denied)?;
     open.is_safe(Path::new(folder_way), ours, closed, false).map_err(folder::No::denied)?;
-    Ok((open, open.file(name, "")))
+    let file = open.file(name, "");
+    Ok((open, file))
 }
 
 /// A house that was killed has left it behind, and nobody answers there. Everything else stays where it is.
