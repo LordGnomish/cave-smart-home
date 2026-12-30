@@ -88,7 +88,7 @@ impl House {
 
     fn stays_on_the_line(&self, number: u64, stream: &mut TcpStream) {
         let _open = OpenLine { house: self, number };
-        let mut goes_on = sends(stream, &wire::answer(200, Kind::Line, b""));
+        let mut goes_on = self.ties(number, stream).is_ok() && sends(stream, &wire::answer(200, Kind::Line, b""));
         while goes_on {
             goes_on = match self.next_word(number) {
                 Next::Say(word) => sends(stream, word.as_bytes()),
@@ -96,6 +96,13 @@ impl House {
                 Next::End => false,
             };
         }
+    }
+
+    /// From here on the line may speak. Its connection ends in the same step in which the house ends the line.
+    fn ties(&self, number: u64, stream: &TcpStream) -> io::Result<()> {
+        let connection = Ends(stream.try_clone()?);
+        unbroken(self.inside.lock()).ties(number, Box::new(connection));
+        Ok(())
     }
 
     /// What comes on a line. When no word is due it waits here for a while, and then the line has to ask again.
@@ -158,6 +165,16 @@ impl Drop for OpenLine<'_> {
     }
 }
 
+/// The connection of an open line, as the house holds it. When the house lets go of the line, the connection ends in the
+/// same step. A word that was taken before and has not left yet stays here then, and no slow client holds anything up.
+struct Ends(TcpStream);
+
+impl Drop for Ends {
+    fn drop(&mut self) {
+        let _ = self.0.shutdown(Shutdown::Both);
+    }
+}
+
 /// Hands on every word of the home, and says whether one of them was new.
 fn hands_on(inside: &mut Inside, words: Vec<invented::Said>, now: Moment) -> bool {
     let mut is_new = false;
@@ -198,6 +215,7 @@ mod tests {
     use house::heard::{Report, Values, Why};
     use house::home::Home;
     use house::question::Address;
+    use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
     use std::sync::mpsc;
 
     fn with_an_empty_book(keep: impl FnMut(&str) -> bool + Send + 'static) -> Inside {
@@ -229,6 +247,67 @@ mod tests {
         let start = Instant::now();
         assert!(!sends(&mut stream, &vec![b' '; 50_000_000]));
         assert!((10..12).contains(&start.elapsed().as_secs()), "{:?}", start.elapsed());
+    }
+
+    /// A house with one open line that has not said anything yet. Its disk says no from the moment on that the test says.
+    fn with_an_open_line() -> (&'static House, u64, TcpStream, TcpStream, &'static AtomicBool) {
+        let mark = "0f007385b6f9d4b7eeb2748605afe1a984a0a3bfa3f014d09e2a784ce9e5cd1a"; // of the word with 43 times A
+        let now = clocks::time().unwrap();
+        let book = format!(
+            r#"{{"form":"house-book-1","latest":{now},"people":[{{"id":"a","owner":true,"rooms":null,"key_taken_away":null}}],
+            "sessions":[{{"mark":"{mark}","person":"a","began":{now},"last_used":{now},"closed":false,"last_yes":null}}]}}"#
+        );
+        let disk_is_full: &'static AtomicBool = Box::leak(Box::default());
+        let (address, home) = (Address::new("https://house.test").unwrap(), Home::read(invented::HOME).unwrap());
+        let keep = |_: &str| !disk_is_full.load(Relaxed);
+        let inside = Inside::new(address, home, Book::read(&book).unwrap(), Box::new(keep));
+        let house = House::new(inside, Clock::new(true)).unwrap();
+        let head = format!(
+            "GET /api/home/v2/changes HTTP/1.1\r\nHost: house.test\r\nSec-Fetch-Site: same-origin\r\nCookie: __Host-cave={}\r\n\r\n",
+            "A".repeat(43)
+        );
+        let pieces = Pieces::of(head.as_bytes()).unwrap();
+        let Said::Line(number) = house.step(|inside, clocks| inside.asked(&pieces.head(), clocks)) else {
+            panic!("this session may have a line");
+        };
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (stream, _) = listener.accept().unwrap();
+        house.ties(number, &stream).unwrap();
+        (house, number, stream, client, disk_is_full)
+    }
+
+    #[test]
+    fn a_word_that_was_taken_before_the_end_does_not_leave_after_it() {
+        for leaves_in_time in [true, false] {
+            let (house, number, mut stream, mut client, disk_is_full) = with_an_open_line();
+            let Next::Say(word) = house.next_word(number) else { panic!("the first word is due at once") };
+            assert!(!leaves_in_time || sends(&mut stream, word.as_bytes()), "the line is open");
+            // Now the step in which all lines end comes in between.
+            disk_is_full.store(true, Relaxed);
+            assert!(!house.step(|inside, clocks| inside.keeps(clocks)));
+            assert!(!sends(&mut stream, word.as_bytes()), "the word was taken while the line was open");
+            assert!(matches!(house.next_word(number), Next::End));
+            let expected = if leaves_in_time { word } else { String::new() };
+            assert_eq!(
+                io::read_to_string(&mut client).unwrap(),
+                expected,
+                "what has left in time arrives, and nothing else"
+            );
+        }
+    }
+
+    #[test]
+    fn a_client_that_reads_nothing_does_not_hold_up_the_end() {
+        let (house, _, mut stream, _client, disk_is_full) = with_an_open_line();
+        let writes = thread::spawn(move || (sends(&mut stream, &vec![b' '; 50_000_000]), Instant::now()));
+        thread::sleep(Duration::from_millis(200));
+        assert!(!writes.is_finished(), "nobody reads, so it waits");
+        disk_is_full.store(true, Relaxed);
+        let start = Instant::now();
+        house.step(|inside, clocks| inside.keeps(clocks));
+        let (got_through, end) = writes.join().unwrap();
+        assert!(!got_through && end - start < Duration::from_secs(2), "{:?}", end - start);
     }
 
     #[test]

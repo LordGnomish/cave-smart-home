@@ -141,7 +141,11 @@ impl Ask {
 
     fn of(&self, inside: &mut Inside, clocks: Clocks) -> Said {
         let headers: Vec<(&str, &[u8])> = self.headers.iter().map(|(name, value)| (*name, value.as_bytes())).collect();
-        inside.asked(&Head { method: self.method, target: &self.target, headers: &headers }, clocks)
+        let said = inside.asked(&Head { method: self.method, target: &self.target, headers: &headers }, clocks);
+        if let Said::Line(number) = said {
+            inside.ties(number, Box::new(())); // Here stands no connection behind it.
+        }
+        said
     }
 }
 

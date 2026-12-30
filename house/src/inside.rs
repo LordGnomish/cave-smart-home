@@ -8,7 +8,7 @@ use crate::line::{Line, Next, Place, Places};
 use crate::question::{Address, Asked, Head};
 use crate::wire::Kind;
 use crate::{question, says};
-use decisions::answer::{self, Decision, Right};
+use decisions::answer::{self, Decision, OnTheLine, Right};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeSet, HashMap};
 use std::fmt;
@@ -56,6 +56,7 @@ struct OpenLine {
     line: Line,
     _place: Place,
     mark: String,
+    tied: Option<Box<dyn Send>>,
 }
 
 pub struct Inside {
@@ -118,6 +119,7 @@ impl Inside {
         if !self.write_down(&found) {
             return empty(503);
         }
+        self.lets_go_of_lines();
 
         match (decision, parsed.asked.as_ref()) {
             (Decision::SignedOut, _) => empty(401),
@@ -143,7 +145,7 @@ impl Inside {
         if !self.read_clock(clocks) || (self.behind && !self.keep_book()) {
             return Next::End;
         }
-        let Some(open) = self.lines.get_mut(&number) else {
+        let Some(open) = self.lines.get_mut(&number).filter(|open| open.tied.is_some()) else {
             return Next::End;
         };
         let found = self.book.finds(Some(&open.mark), true);
@@ -161,6 +163,15 @@ impl Inside {
             self.end_line(number);
         }
         next
+    }
+
+    /// Ties something to an open line, and before that the line says nothing. It is dropped in the same step in which the
+    /// line ends, whoever ends it. So its connection can end there, and a word that was taken before does not go out
+    /// afterwards.
+    pub fn ties(&mut self, number: u64, thing: Box<dyn Send>) {
+        if let Some(open) = self.lines.get_mut(&number) {
+            open.tied = Some(thing);
+        }
     }
 
     /// The client of a line is gone.
@@ -221,9 +232,18 @@ impl Inside {
         };
         let number = self.next_line;
         self.next_line = next;
-        let open = OpenLine { line: Line::opens(now), _place: place, mark: mark.to_owned() };
+        let open = OpenLine { line: Line::opens(now), _place: place, mark: mark.to_owned(), tied: None };
         self.lines.insert(number, open);
         Said::Line(number)
+    }
+
+    /// Whoever is not signed in any more has no open line either, from the step on that has found it out.
+    fn lets_go_of_lines(&mut self) {
+        let book = &self.book;
+        self.lines.retain(|_, open| {
+            let found = book.finds(Some(&open.mark), true);
+            book.may_say(&found, Right::MaySee) == OnTheLine::Say
+        });
     }
 
     /// The end of a line is a use of its session, too.
@@ -297,6 +317,8 @@ fn mark_of(word: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
     const WORD: &str = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
     const ROOM_NAME: &str = "private-room-name";
@@ -354,5 +376,63 @@ mod tests {
         assert_eq!(format!("{:?}", inside.places), "Places { open: 0 }");
         assert_eq!(inside.word(number, clocks), Next::End);
         assert_eq!(inside.asked(&head, clocks), Said::Line(2));
+    }
+
+    #[test]
+    fn what_is_tied_to_a_line_goes_in_the_step_that_ends_it() {
+        struct Tied(Arc<AtomicBool>);
+        impl Drop for Tied {
+            fn drop(&mut self) {
+                self.0.store(true, Relaxed);
+            }
+        }
+        const MONTH: u64 = 30 * 24 * 60 * 60 * 1_000;
+        let other = "B".repeat(43);
+        let people = ["one", "two"]
+            .map(|id| format!(r#"{{"id":"{id}","owner":{},"rooms":null,"key_taken_away":null}}"#, id == "one"));
+        // The first one was here last at the beginning, and the second one a day later.
+        let sessions = [(WORD, "one", 0), (&other, "two", MONTH / 30)].map(|(word, person, used)| {
+            format!(
+                r#"{{"mark":"{}","person":"{person}","began":0,"last_used":{used},"closed":false,"last_yes":null}}"#,
+                mark_of(word)
+            )
+        });
+        let book = format!(
+            r#"{{"form":"house-book-1","latest":{},"people":[{}],"sessions":[{}]}}"#,
+            MONTH / 30,
+            people.join(","),
+            sessions.join(",")
+        );
+        let mut inside = Inside { book: Book::read(&book).unwrap(), ..house() };
+        let asks = |inside: &mut Inside, word: &str, at: u64| {
+            let cookie = format!("__Host-cave={word}");
+            let headers: [(&str, &[u8]); 3] =
+                [("host", b"house.test"), ("origin", b"https://house.test"), ("cookie", cookie.as_bytes())];
+            let head = Head { method: "GET", target: "/api/home/v2/changes", headers: &headers };
+            inside.asked(&head, Clocks { stopwatch: 1, machine: Some(at) })
+        };
+        let gone = [WORD, &other].map(|word| {
+            // This opens the line without a use of the session: the place in the house is made by hand.
+            let gone = Arc::new(AtomicBool::new(false));
+            let Said::Line(number) = inside.open_line(Some(&mark_of(word)), 1) else { panic!("there is a place") };
+            assert_eq!(
+                inside.word(number, Clocks { stopwatch: 1, machine: Some(MONTH - 1) }),
+                Next::End,
+                "nothing is tied yet"
+            );
+            inside.ties(number, Box::new(Tied(gone.clone())));
+            gone
+        });
+        let is_gone = || [gone[0].load(Relaxed), gone[1].load(Relaxed)];
+        assert_eq!((asks(&mut inside, &other, MONTH - 1), is_gone()), (Said::Line(3), [false, false]));
+        // Somebody else asks one millisecond later, and the first session is over by then.
+        assert_eq!((asks(&mut inside, &other, MONTH), is_gone()), (Said::Line(4), [true, false]));
+        assert_eq!((asks(&mut inside, WORD, MONTH), is_gone()), (empty(401), [true, false]));
+        inside.keep = Box::new(|_| false);
+        assert!(!inside.keeps(Clocks { stopwatch: 1, machine: Some(MONTH) }));
+        assert_eq!(is_gone(), [true, true], "the disk says no, so all lines end");
+        let late = Arc::new(AtomicBool::new(false));
+        inside.ties(1, Box::new(Tied(late.clone())));
+        assert!(late.load(Relaxed), "it comes too late for a line that has ended already");
     }
 }
