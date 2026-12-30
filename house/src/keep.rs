@@ -10,7 +10,7 @@ use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
 /// More bytes than this are too large, in the file and in a new text.
-const LIMIT: u64 = 1_048_576;
+pub const LIMIT: u64 = 1_048_576;
 /// What stands behind the name of the lock file, and of the new file.
 const LOCK: &str = ".lock";
 const NEW: &str = ".new";
@@ -79,15 +79,33 @@ impl fmt::Debug for Keeper {
 impl Keeper {
     /// Gives the right to keep the file, and the text of today.
     pub fn open(path: &Path) -> Result<(Keeper, String), No> {
+        plain(path)?;
+        what_is_there(path)?.ok_or(No::NotThere)?;
+        let (mut keeper, ours) = Keeper::of(path)?;
+        let text = read_today(&keeper.folder.file(&keeper.name, ""), ours)?;
+        keeper.kept = Some(text.clone());
+        Ok((keeper, text))
+    }
+
+    /// Puts a first text into a file that nobody keeps, whatever stood there before. It comes back when the file and its
+    /// folder are on the disk.
+    pub fn puts(path: &Path, text: &str) -> Result<(), No> {
+        let (mut keeper, _) = Keeper::of(path)?;
+        if what_is_there(path)?.is_some_and(|about| !about.is_file()) {
+            return Err(No::NotAFile);
+        }
+        keeper.keep(text)
+    }
+
+    /// The right to keep a file here, before anybody has looked at the file itself, and the number of our user.
+    fn of(path: &Path) -> Result<(Keeper, u32), No> {
         let (way, name) = plain(path)?;
         let ours = fs::metadata("/proc/self").map_err(|_| No::Disk)?.uid();
         let way = PathBuf::from(way);
         let folder = Folder::open(&way)?;
         folder.is_ours(&way, ours)?;
         let lock = take_lock(&folder.file(name, LOCK), ours)?;
-        let text = read_today(&folder.file(name, ""), ours)?;
-        let keeper = Keeper { way, folder, name: name.to_os_string(), lock, kept: Some(text.clone()) };
-        Ok((keeper, text))
+        Ok((Keeper { way, folder, name: name.to_os_string(), lock, kept: None }, ours))
     }
 
     /// Keeps another text in the place of the old one.
@@ -168,8 +186,7 @@ impl Folder {
     }
 }
 
-/// The way is plain: the path begins at the top, the folder stands as written,
-/// and the last part is no link. Gives the folder and the name.
+/// The way is plain: the path begins at the top, and the folder stands as written. Gives the folder and the name.
 fn plain(path: &Path) -> Result<(&OsStr, &OsStr), No> {
     let bytes = path.as_os_str().as_bytes();
     let cut = bytes.iter().rposition(|b| *b == b'/').ok_or(No::NotPlain)?;
@@ -184,10 +201,16 @@ fn plain(path: &Path) -> Result<(&OsStr, &OsStr), No> {
     if canonical.as_os_str() != folder {
         return Err(No::NotPlain);
     }
+    Ok((folder, name))
+}
+
+/// What has this name, or nothing. A link is never right.
+fn what_is_there(path: &Path) -> Result<Option<Metadata>, No> {
     match fs::symlink_metadata(path) {
         Ok(about) if about.file_type().is_symlink() => Err(No::NotPlain),
-        Ok(_) => Ok((folder, name)),
-        Err(e) => Err(refused(e)),
+        Ok(about) => Ok(Some(about)),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(refused(error)),
     }
 }
 

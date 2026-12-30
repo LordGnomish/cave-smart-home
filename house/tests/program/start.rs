@@ -55,7 +55,8 @@ fn a_wrong_book_wrong_settings_or_a_taken_port_get_one_sentence_and_no_start() {
 #[test]
 fn only_a_program_that_was_built_for_its_tests_knows_the_word_for_the_clock() {
     let house = House::new("words", now(), &[]);
-    let usage = "Say: house run SETTINGS, or house the-clock-is-right SETTINGS.";
+    let usage = "Say: house run SETTINGS. At the machine itself also: house first SETTINGS, house owner-again SETTINGS, \
+        house the-clock-is-right SETTINGS, or house book-from-backup SETTINGS FILE.";
     for words in [&[][..], &["run"], &["walk", "settings"], &["run", "settings", "clock-was-set"]] {
         assert_eq!(sentence(&house, words), usage, "{words:?}");
     }
@@ -273,12 +274,18 @@ fn it_listens_on_127_0_0_1_only_and_nothing_is_left_of_thirty_connections_that_b
         let links = fs::read_dir(about("fd")).unwrap().flatten().flat_map(|link| fs::read_link(link.path()));
         links.map(|file| file.display().to_string()).collect::<Vec<_>>()
     };
-    // It has one socket. In the list of the kernel that one stands with 127.0.0.1, its port, and the state that listens.
+    // It has two sockets. One is for the owner at the machine, and no other machine can reach it. The other one stands in the
+    // list of the kernel with 127.0.0.1, its port, and the state that listens.
     let sockets: Vec<_> = files().into_iter().filter(|file| file.starts_with("socket:")).collect();
     let all = fs::read_to_string(about("net/tcp")).unwrap();
-    let ours = all.lines().filter(|line| sockets == [format!("socket:[{}]", line.split_whitespace().nth(9).unwrap())]);
+    let is_ours = |line: &&str| sockets.contains(&format!("socket:[{}]", line.split_whitespace().nth(9).unwrap()));
     let place = format!(" 0100007F:{:04X} 00000000:0000 0A ", house.port);
-    assert_eq!(ours.map(|line| line.contains(&place)).collect::<Vec<_>>(), [true], "{sockets:?}");
+    assert_eq!(all.lines().filter(is_ours).map(|line| line.contains(&place)).collect::<Vec<_>>(), [true]);
+    let machine = house.folder.join("home/machine").display().to_string();
+    let local = fs::read_to_string(about("net/unix")).unwrap();
+    let is_there =
+        |line: &str| line.ends_with(&machine) && sockets.iter().any(|one| line.contains(&one[8..one.len() - 1]));
+    assert!(local.lines().any(is_there) && sockets.len() == 2, "{sockets:?}");
 
     let before = files().len();
     for _ in 0..10 {
@@ -286,5 +293,5 @@ fn it_listens_on_127_0_0_1_only_and_nothing_is_left_of_thirty_connections_that_b
             drop(house.sends(start));
         }
     }
-    waits_until("nothing is left", || (house.threads(), files().len()) == (4, before));
+    waits_until("nothing is left", || (house.threads(), files().len()) == (5, before));
 }

@@ -33,14 +33,14 @@ Two parts touch the machine, and each one only one thing of it:
 
 ## The program
 
-`house run SETTINGS` answers on 127.0.0.1 and nowhere else. The encrypted connection stands in front of it. It carries bytes and decides nothing: each question is one step of `inside`, under one lock. `SETTINGS` is the way to a file with one JSON object. `address` is what a browser sees, and `port` is where the program listens. `book` is the whole way to the book, and `last_book` is the one to a second file. Both belong to the user of the program, and nobody else may read them or write into their folders. `machine` is the whole way to a socket for what the owner says at the machine itself. Nothing opens it yet.
+`house run SETTINGS` answers on 127.0.0.1 and nowhere else. The encrypted connection stands in front of it. It carries bytes and decides nothing: each question is one step of `inside`, under one lock. `SETTINGS` is the way to a file with one JSON object. `address` is what a browser sees, and `port` is where the program listens. `book` is the whole way to the book, and `last_book` is the one to a second file. Both belong to the user of the program, and nobody else may read them or write into their folders. `machine` is the whole way to a socket for what the owner says at the machine itself.
 
 ```json
 {"address": "https://home.example.com", "port": 8080, "book": "/srv/house/book.json",
  "last_book": "/srv/last/last.json", "machine": "/run/house-machine/machine", "home": "invented"}
 ```
 
-- **A book out of a backup is noticed.** Somebody whose key was taken away would stand in it again. The second file says which book is the last one, so it lies on another disk, and no backup may hold it. When a book is put back, or when one of the two files is missing, the program says so and does not start. The program refuses two files on the same disk. Only with the invented home they may lie there, so that everybody can try it.
+- **A book out of a backup is noticed.** Somebody whose key was taken away would stand in it again. The second file says which book is the last one, so it lies on another disk, and no backup may hold it. When a book is put back, or when one of the two files is missing, the program says so and does not start. The command `book-from-backup` below is the way on. The program refuses two files on the same disk. Only with the invented home they may lie there, so that everybody can try it.
 
 - **What comes in is bounded.** 64 connections are open at the same time. A question has ten seconds to come in, and an answer has ten to get through. When all places are taken, the connection that has waited longest without a whole question is closed for a new one. When all of them are being answered, the new one waits for a place, for one second at most. It needs up to 160 open files for that, and two more for each reader. After its answer, a connection waits for its client to close too, for one second at most. The client of an open line has nothing more to say, so any byte from it ends the line.
 - **The door is asked with a `POST`** to `/api/door/v1/` and the name of the question. Its body is one JSON object with 8192 bytes at most. The head says `Content-Type: application/json` and the length of the body, and its `Origin` is our own address, so it comes from our page or our app. Everybody else gets a plain no without a reason. The log says which kind of no it was, and nothing about who has asked.
@@ -77,9 +77,16 @@ A reader is a program of its own that asks one kind of device. It has a user of 
 - **A reader that says too much** only holds up itself. The house takes 4096 bytes from it, 20 times in a second at most.
 - The socket of a house that was killed is taken away at the next start, and nothing else that has its name. The readers have to get to its folder, and nobody but the user of the program may write into it. The folder that systemd names in `RUNTIME_DIRECTORY` is such a place.
 
-### The word of the owner
+### What only the owner can do
 
-`house the-clock-is-right SETTINGS` is for the owner at the machine itself, while the program does not run. He needs it when the house has once believed a time that was too late, because its time never goes back. It shows the time of the machine. Only the word `yes` changes the book, and then everybody has to sign in again.
+These commands are for the owner at the machine itself, as the user of the program: `sudo -u house house first SETTINGS`, for example. Each one says what will happen, and only the word `yes` lets it go on.
+
+- `house first SETTINGS` makes a book in which nobody is known, when there is none yet. That needs no yes. Then the program can start, and the same command shows a link for the very first person. Whoever opens it on the phone is the owner of this home. As soon as somebody is known here, there is no such link any more.
+- `house owner-again SETTINGS` shows a link for the owner who has lost every key. When the new key was used once, every other key of the owner is gone, and everybody has to sign in again. For 30 days everybody who is signed in is told so.
+- `house book-from-backup SETTINGS FILE` makes both files anew out of a copy of the book, while the program does not run. The people of that day are back with what they may see, and nobody has a key, because one of them may have been taken away since then. So `owner-again` comes next, and after that a look at who is known here.
+- `house the-clock-is-right SETTINGS` is for a house that has once believed a time that was too late, because its time never goes back. The program must not run. The command shows the time of the machine, and after the yes everybody has to sign in again.
+
+A link is good for ten minutes and for one new key. It stands on this screen and nowhere else: the program gets only its mark, over the socket `machine`. The kernel says who is at the other end, and only the user of the program and root are heard. Nobody else may even enter the folder of this socket. So it cannot be the one in `RUNTIME_DIRECTORY`, into which the readers have to get. `systemd-tmpfiles` can make it at each start of the machine.
 
 The program and its tests have one author. Each part was written by one of two developers, and its tests in `tests/` by the other one, from the same description and without seeing the program.
 

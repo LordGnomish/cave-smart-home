@@ -59,7 +59,7 @@ impl Readers {
 }
 
 /// A house that was killed has left it behind, and nobody answers there. Everything else stays where it is.
-fn take_away_an_old_socket(way: &Path) -> io::Result<()> {
+pub(super) fn take_away_an_old_socket(way: &Path) -> io::Result<()> {
     let is_socket = fs::symlink_metadata(way).is_ok_and(|about| about.file_type().is_socket());
     let is_old = is_socket && UnixStream::connect(way).is_err_and(|error| error.kind() == ErrorKind::ConnectionRefused);
     if is_old { fs::remove_file(way) } else { Ok(()) }

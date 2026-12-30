@@ -80,6 +80,8 @@ fn while_the_folder_of_the_book_is_away_nobody_hears_that_his_session_is_over() 
 
 #[test]
 fn a_book_that_is_not_the_last_one_does_not_start() {
+    let from_a_backup = " The command book-from-backup makes a new pair out of a backup. Then the people stay, and \
+        everybody has to sign in again.";
     let latest = now();
     let mut house = House::new("last-book", latest, &[unused(0, latest)]);
     let both = |house: &House| [house.book(), house.last_book()].map(|way| fs::read_to_string(way).unwrap());
@@ -91,7 +93,8 @@ fn a_book_that_is_not_the_last_one_does_not_start() {
     let puts = |book: &str, last: &str| {
         fs::write(house.book(), book).unwrap();
         fs::write(house.last_book(), last).unwrap();
-        sentence(&house, &WITH_A_CLOCK)
+        let said = sentence(&house, &WITH_A_CLOCK);
+        said.strip_suffix(from_a_backup).unwrap_or(&said).to_owned()
     };
     assert_eq!(puts(&first, &second_last), "book: it is older than the last one of this house.");
     assert_eq!(puts(&second, &first_last), "book: it is not the last one of this house.");
@@ -99,7 +102,10 @@ fn a_book_that_is_not_the_last_one_does_not_start() {
     let not_right = "last_book: it is not right, so nobody knows which book is the last one.";
     assert_eq!(puts(&second, "{}"), not_right);
     fs::remove_file(house.last_book()).unwrap();
-    assert_eq!(sentence(&house, &WITH_A_CLOCK), "last_book: The folder or the file is not there.");
+    let is_missing = format!("last_book: The folder or the file is not there.{from_a_backup}");
+    assert_eq!(sentence(&house, &WITH_A_CLOCK), is_missing);
+    let one_is_missing = format!("book: one of its two files is there, and the other one is not.{from_a_backup}");
+    assert_eq!(sentence(&house, &["first", "settings", "clock-is-set"]), one_is_missing);
 }
 
 #[test]
@@ -117,7 +123,9 @@ fn a_real_home_has_its_two_files_on_two_disks() {
     fs::copy(house.last_book(), &same).unwrap();
     fs::write(&settings, right.replace(&format!("{:?}", house.last_book()), &format!("{same:?}"))).unwrap();
     let said = "last_book: it lies on the same disk as the book, so one backup brings both back.";
-    for words in [&WITH_A_CLOCK[..], &["the-clock-is-right", "settings"]] {
+    for words in
+        [&WITH_A_CLOCK[..], &["the-clock-is-right", "settings"], &["book-from-backup", "settings", "home/book"]]
+    {
         assert_eq!(sentence(&house, words), said, "{words:?}");
     }
 }

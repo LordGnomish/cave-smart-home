@@ -1,5 +1,7 @@
 //! The program itself, started with a folder and a port of its own, and asked over real connections.
 
+#[cfg(debug_assertions)]
+mod device;
 mod program {
     mod readers;
     mod start;
@@ -217,7 +219,7 @@ impl House {
         }
     }
 
-    /// One for the connections, one for the home, one for the minute, one for the log, and one for each open connection.
+    /// One each for the connections, the home, the minute, the log and the owner, and one for each open connection.
     fn threads(&self) -> usize {
         fs::read_dir(format!("/proc/{}/task", self.child.as_ref().unwrap().id())).unwrap().count()
     }

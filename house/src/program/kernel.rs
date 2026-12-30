@@ -5,11 +5,11 @@ use super::note::Note;
 use super::{log, unbroken};
 use house::heard::Moment;
 use house::inside::Clocks;
-use std::env;
-use std::os::{fd::AsRawFd, unix::net::UnixStream};
+use std::os::{fd::AsRawFd, unix::fs::MetadataExt, unix::net::UnixStream};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::{SystemTime, UNIX_EPOCH};
+use std::{env, fs, io};
 
 /// The clock of the machine. It counts when it was set once since the machine has started. The kernel takes its word back
 /// after some hours without a time service, and a clock that was right does not become wrong by that.
@@ -86,6 +86,16 @@ pub fn chance() -> [u8; 32] {
     // SAFETY: the kernel writes at most 32 bytes into `bytes`. For so few it gives all of them or none.
     let count = unsafe { libc::getrandom(bytes.as_mut_ptr().cast(), bytes.len(), 0) };
     if count == 32 { bytes } else { log::ends("chance: the kernel gives none.") }
+}
+
+/// The user of this program.
+pub fn our_user() -> io::Result<u32> {
+    fs::metadata("/proc/self").map(|about| about.uid())
+}
+
+/// Whether our own user or root is at the other end.
+pub fn is_ours(stream: &UnixStream) -> bool {
+    user_behind(stream).is_some_and(|user| user == 0 || our_user().is_ok_and(|ours| ours == user))
 }
 
 /// The number of the user who has opened the other end. Nobody but root can take the number of somebody else.

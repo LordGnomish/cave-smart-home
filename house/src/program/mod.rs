@@ -5,6 +5,7 @@ mod door;
 #[allow(unsafe_code)] // Four questions to the kernel. Everywhere else it is refused.
 pub mod kernel;
 pub mod log;
+pub mod machine;
 mod note;
 pub mod readers;
 
@@ -21,8 +22,11 @@ use kernel::Clock;
 use log::Log;
 use readers::Readers;
 use std::convert::Infallible;
+use std::ffi::OsStr;
+use std::fs::File;
 use std::io::{self, Read};
 use std::net::{Shutdown, TcpListener, TcpStream};
+use std::os::unix::fs::OpenOptionsExt;
 use std::sync::{Condvar, LockResult, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -261,6 +265,17 @@ fn body_of(head: &Head<'_>, begun: &[u8], stream: &mut TcpStream, until: Instant
         Err(Trouble::TooLong) => Some(Vec::new()),
         Err(Trouble::TooLate | Trouble::Gone) => None,
     }
+}
+
+/// An ordinary file. One byte over the limit is enough to see that it is too long.
+pub fn reads(place: &str, file: &OsStr, most: usize) -> Result<String, String> {
+    let refused = |error: io::Error| format!("{place}: {}.", error.kind());
+    // Without O_NONBLOCK, a pipe would hold the start until somebody writes into it.
+    let file = File::options().read(true).custom_flags(libc::O_NONBLOCK).open(file).map_err(refused)?;
+    if !file.metadata().map_err(refused)?.is_file() {
+        return Err(format!("{place}: it is no ordinary file."));
+    }
+    io::read_to_string(file.take(most as u64 + 1)).map_err(refused)
 }
 
 /// Whether all of it got through in time.

@@ -581,3 +581,43 @@ fn same_text_does_not_rewrite_the_file() {
     keeper.keep("different").unwrap();
     assert_eq!(identity(&path), before, "acknowledged text was rewritten");
 }
+
+#[test]
+fn a_first_text_is_put_there_whatever_stands_there_and_only_where_nobody_else_can_write() {
+    let _alone = alone();
+    let folder = Folder::new("puts");
+    let (path, other_name) = (folder.path.join("text"), folder.path.join("other-name"));
+    assert_eq!(Keeper::puts(&path, "first"), Ok(()));
+    // Now something is there that nobody could open.
+    fs::write(&path, [0xff]).unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+    fs::hard_link(&path, &other_name).unwrap();
+    assert_eq!(Keeper::open(&path).err(), Some(No::SecondName));
+    assert_eq!(Keeper::puts(&path, "second"), Ok(()));
+    let about = fs::symlink_metadata(&path).unwrap();
+    assert_eq!((about.mode() & 0o777, about.nlink()), (0o600, 1), "ours only");
+    assert_eq!((fs::read(&path).unwrap(), fs::read(&other_name).unwrap()), (b"second".to_vec(), vec![0xff]));
+    let (keeper, text) = Keeper::open(&path).expect("the lock is free again");
+    assert_eq!(text, "second");
+    assert_eq!(Keeper::puts(&path, "third"), Err(No::Held), "while somebody keeps it");
+    drop(keeper);
+    type Puts = fn(&Path);
+    let others: [(&str, Puts, No); 3] = [
+        ("a folder", |way| fs::create_dir(way).unwrap(), No::NotAFile),
+        ("a link to nothing", |way| symlink("nothing", way).unwrap(), No::NotPlain),
+        ("a link to a file", |way| symlink("text", way).unwrap(), No::NotPlain),
+    ];
+    for (number, (case, puts, wanted)) in others.into_iter().enumerate() {
+        let way = folder.path.join(format!("other-{number}"));
+        puts(&way);
+        assert_eq!(Keeper::puts(&way, "new"), Err(wanted), "{case}");
+    }
+    assert_eq!(fs::read_to_string(&path).unwrap(), "second", "nothing is written through a link");
+    assert_eq!(Keeper::puts(&folder.path.join("no-folder/text"), "new"), Err(No::NotThere));
+    assert_eq!(Keeper::puts(&folder.path.join("text.new"), "new"), Err(No::NotPlain));
+    assert_eq!(Keeper::puts(&folder.path.join("large"), &"x".repeat(LIMIT + 1)), Err(No::TooLarge));
+    assert!(!folder.path.join("large").exists());
+    fs::set_permissions(&folder.path, fs::Permissions::from_mode(0o770)).unwrap();
+    assert_eq!(Keeper::puts(&folder.path.join("open"), "new"), Err(No::OpenToOthers));
+    fs::set_permissions(&folder.path, fs::Permissions::from_mode(0o700)).unwrap();
+}

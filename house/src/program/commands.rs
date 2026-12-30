@@ -1,13 +1,16 @@
-//! What only the owner can do, and only at the machine itself. Up to now that is his word that the clock is right. He needs
-//! it when the house has once believed a time that was too late. The time of the house never goes back, so it would answer
-//! nobody until that time has come.
+//! What only the owner can do, and only at the machine itself: the first book of a home, a link for its very first person, one
+//! for himself when he has lost every key, a book out of a backup, and his word that the clock is right.
 
 use super::kernel::{self, Clock};
+use super::{machine, reads};
 use house::book_2::Book;
-use house::keep::Keeper;
+use house::door_says;
+use house::forms::mark;
+use house::keep::{self, Keeper};
 use house::settings::{Settings, Which};
 use house::two_files::{self, TwoFiles};
 use house::written::Written;
+use std::ffi::OsStr;
 use std::fs;
 use std::io::{self, Write};
 use std::os::unix::fs::MetadataExt;
@@ -16,19 +19,29 @@ use std::path::Path;
 const MONTHS: &str = "January February March April May June July August September October November December";
 const DAYS: [u64; 12] = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 
+const FROM_A_BACKUP: &str = "The command book-from-backup makes a new pair out of a backup. Then the people stay, and \
+    everybody has to sign in again.";
+const ONE_IS_MISSING: &str = "book: one of its two files is there, and the other one is not.";
 const SAME_DISK: &str = "last_book: it lies on the same disk as the book, so one backup brings both back.";
-/// Both files, each with its keeper, and the book that counts. The house and its command begin with it.
+const NO_CLOCK: &str = "clock: nobody has set it since this machine has started. A new book needs the right time.";
+
+/// Both files, each with its keeper, and the book that counts. The house and every command begin with it.
 pub fn opens_the_book(settings: &Settings) -> Result<(TwoFiles, Written), String> {
     lie_on_two_disks(settings)?;
     let (book_keeper, book) = Keeper::open(settings.book()).map_err(|no| format!("book: {no}"))?;
-    let (last_keeper, last) = Keeper::open(settings.last_book()).map_err(|no| format!("last_book: {no}"))?;
-    let (files, text) =
-        TwoFiles::starts(&book, &last, keeps(book_keeper), keeps(last_keeper)).map_err(|no| match no {
+    let (last_keeper, last) = Keeper::open(settings.last_book()).map_err(|no| match no {
+        keep::No::NotThere | keep::No::NotText | keep::No::TooLarge => format!("last_book: {no} {FROM_A_BACKUP}"),
+        _ => format!("last_book: {no}"),
+    })?;
+    let (files, text) = TwoFiles::starts(&book, &last, keeps(book_keeper), keeps(last_keeper)).map_err(|no| {
+        let sentence = match no {
             two_files::No::SecondFile => "last_book: it is not right, so nobody knows which book is the last one.",
             two_files::No::OldBook => "book: it is older than the last one of this house.",
             two_files::No::OtherBook => "book: it is not the last one of this house.",
-            two_files::No::Disk => "last_book: The disk refused it.",
-        })?;
+            two_files::No::Disk => return "last_book: The disk refused it.".to_owned(),
+        };
+        format!("{sentence} {FROM_A_BACKUP}")
+    })?;
     let written = Written::read(&text).map_err(|sentence| format!("book: {sentence}"))?;
     Ok((files, written))
 }
@@ -45,6 +58,74 @@ fn lie_on_two_disks(settings: &Settings) -> Result<(), String> {
     };
     let is_the_same = disk("book", settings.book())? == disk("last_book", settings.last_book())?;
     if is_the_same && settings.home() != Which::Invented { Err(SAME_DISK.to_owned()) } else { Ok(()) }
+}
+
+/// Without a book it makes one, in which nobody is known. With one it gets the link for the very first person.
+pub fn first(settings: &Settings, clock: &Clock) -> Result<(), String> {
+    match [settings.book(), settings.last_book()].map(|way| fs::symlink_metadata(way).is_ok()) {
+        [false, false] => {
+            lie_on_two_disks(settings)?;
+            let latest = clock.look().machine.ok_or(NO_CLOCK)?;
+            writes_both(settings, &Written { latest, new_owner_key: None, people: Vec::new(), sessions: Vec::new() })?;
+            says(
+                "A new book was made. Nobody is known here yet.\nStart the house now. Then this command gets the first link.\n",
+            )
+        }
+        [true, true] => gets_a_link(
+            settings,
+            "first",
+            "This gets a link for the very first person. Whoever opens it is the owner of this home.\n",
+            "The house says no. Somebody is known here already, or its clock does not count.",
+        ),
+        _ => Err(format!("{ONE_IS_MISSING} {FROM_A_BACKUP}")),
+    }
+}
+
+pub fn owner_again(settings: &Settings) -> Result<(), String> {
+    gets_a_link(
+        settings,
+        "owner-again",
+        "This gets a link for the owner, who has lost every key. As soon as the new key was used once, every other key of\n\
+         the owner is gone, and everybody has to sign in again. For 30 days everybody is told so.\n",
+        "The house says no. Nobody is known here yet, or its clock does not count.",
+    )
+}
+
+/// Only the mark of the link goes to the house. The link itself is on this screen and nowhere else.
+fn gets_a_link(settings: &Settings, what: &str, explains: &str, no: &str) -> Result<(), String> {
+    says_yes(explains)?;
+    let word = door_says::word(kernel::chance());
+    if !machine::asks(settings.machine(), what, &mark(&word))? {
+        return Err(no.to_owned());
+    }
+    let address = settings.address().text();
+    says(&format!("\n{address}/new#{word}\n\nOpen it on the phone within ten minutes. It works once.\n"))
+}
+
+/// The people of a backup, without a key and without a session, because one of them could have been taken away since then.
+pub fn book_from_backup(settings: &Settings, file: &OsStr, clock: &Clock) -> Result<(), String> {
+    lie_on_two_disks(settings)?;
+    let book = TwoFiles::book_in(&reads("backup", file, keep::LIMIT as usize)?);
+    let book = book.ok_or("backup: it is no copy of a book.")?;
+    let people = Written::read(&book).map_err(|sentence| format!("backup: {sentence}"))?.only_people();
+    let latest = clock.look().machine.ok_or(NO_CLOCK)?.max(people.latest);
+    says_yes(&format!(
+        "This backup knows {} people. They stay, and all their keys and sessions are gone.\nThe owner is the first who gets \
+         in again, with the command owner-again.\n",
+        people.people.len()
+    ))?;
+    writes_both(settings, &Written { latest, ..people })?;
+    says("A new book was made out of the backup. Start the house now, and then say owner-again.\n")
+}
+
+/// The first book of a new pair, whatever stands in the two files. The book itself comes first. The running house has its
+/// lock, and then nothing has changed.
+fn writes_both(settings: &Settings, written: &Written) -> Result<(), String> {
+    let (book, last) = TwoFiles::first(&written.write());
+    for (place, way, text) in [("book", settings.book(), book), ("last_book", settings.last_book(), last)] {
+        Keeper::puts(way, &text).map_err(|no| format!("{place}: {no}"))?;
+    }
+    Ok(())
 }
 
 pub fn the_clock_is_right(settings: &Settings, clock: &Clock) -> Result<(), String> {
