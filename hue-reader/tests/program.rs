@@ -401,18 +401,19 @@ fn a_house_that_comes_and_goes(mut stage: Stage) {
     let talk = comes(&house, 1_000..2_500);
     waits_until("a first question", || stage.asked().1.len() == 1);
     drop(talk);
-    // This is the third pause. The bridge got nothing more than the question that was on its way.
-    let mut talk = comes(&house, 4_000..5_500);
+    // In the third pause the bridge gets nothing more than the question that was on its way.
+    thread::sleep(Duration::from_millis(3_500));
     assert_eq!(stage.asked().1, FOUR[..1]);
+    let mut talk = comes(&house, 500..2_000);
     assert_eq!(hears(&mut talk, 0..3_000).1, KNOWN);
-
     // After more than 30 seconds the house goes away, and comes back with a new socket.
     thread::sleep(Duration::from_secs(32));
     let count = stage.asked().1.len();
     drop((talk, house));
     let house = stage.house();
-    let mut talk = comes(&house, 900..1_900);
+    thread::sleep(Duration::from_millis(800));
     assert_eq!(stage.asked().1.len(), count, "nobody asks the bridge when nobody listens");
+    let mut talk = comes(&house, 100..1_100);
     assert_eq!(hears(&mut talk, 0..3_000).1, KNOWN);
     assert_eq!(stage.asked().1[count..], FOUR, "it has forgotten what it has heard");
     stage.ends(&["The house does not listen: entity not found.", CLOSED, NOT_THERE]);
