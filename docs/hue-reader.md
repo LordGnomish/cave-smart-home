@@ -39,3 +39,6 @@ IPAddressAllow=192.168.0.2
 ProtectSystem=strict
 NoNewPrivileges=yes
 LimitCORE=0
+```
+
+The user needs a number that stays the same, because the house looks at it, so there is no `DynamicUser=`. It has to be allowed to write into the socket. The unit must not take away the network (`PrivateNetwork=`), `/proc`, its three threads (`TasksMax=`), or the other users (`PrivateUsers=`): with this one all of them look the same, and then the reader takes nobody for the house. The house opens its socket by itself. Behind a socket unit it would be root who listens. The program writes no file, opens no port and starts no other program, so the unit can take away much more. `LimitCORE=0` keeps the key out of a picture of its memory after a mistake. Whoever wants the program to end kills it, at any moment.
