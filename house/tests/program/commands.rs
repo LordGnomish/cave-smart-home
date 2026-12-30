@@ -164,6 +164,30 @@ fn both_locks_are_held_while_either_file_is_written() {
 }
 
 #[test]
+fn two_first_commands_at_once_leave_one_good_pair() {
+    let mut house = House::without_a_book("two-first");
+    house.has_a_port();
+    fs::write(house.folder.join("yes"), "yes\n").unwrap();
+    house.asks_no_kernel(PLAYED_DISK);
+    let words = ["first", "settings", "clock-is-set"];
+    let mut command = house.program(&words);
+    command.env("HOUSE_STEP_WAIT", "2").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
+    let child = command.spawn().unwrap();
+    waits_until("the first command waits", || house.folder.join("waiting").exists());
+
+    assert_eq!(says(&house, &words), Err(HELD.to_owned()));
+    assert!(!house.book().exists(), "the second command made a book");
+    assert!(!house.last_book().exists(), "the second command made a second file");
+
+    fs::write(house.folder.join("go"), "").unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert!(house.reads_the_book().people.is_empty());
+    house.starts(&WITH_A_CLOCK);
+    house.is_killed_after(&[]);
+}
+
+#[test]
 fn only_the_user_of_the_program_can_say_a_command() {
     if fs::metadata("/proc/self").unwrap().uid() != 0 {
         println!("only_the_user_of_the_program_can_say_a_command needs root; nothing was done.");

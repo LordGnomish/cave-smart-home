@@ -72,23 +72,37 @@ fn only_the_user(settings: &Settings) -> Result<(), String> {
 /// Without a book it makes one, in which nobody is known. With one it gets the link for the very first person.
 pub fn first(settings: &Settings, clock: &Clock) -> Result<(), String> {
     only_the_user(settings)?;
-    match [settings.book(), settings.last_book()].map(|way| fs::symlink_metadata(way).is_ok()) {
-        [false, false] => {
-            lie_on_two_disks(settings)?;
-            let latest = clock.look().machine.ok_or(NO_CLOCK)?;
-            let keepers = takes_both(settings)?;
-            let book = Written { latest, new_owner_key: None, people: Vec::new(), sessions: Vec::new() };
-            writes_both(&book, keepers)?;
-            says(
-                "A new book was made. Nobody is known here yet.\nStart the house now. Then this command gets the first link.\n",
-            )
-        }
-        [true, true] => gets_a_link(
+    let link = || {
+        gets_a_link(
             settings,
             "first",
             "This gets a link for the very first person. Whoever opens it is the owner of this home.\n",
             "The house says no. Somebody is known here already, or its clock does not count.",
-        ),
+        )
+    };
+    match [settings.book(), settings.last_book()].map(|way| fs::symlink_metadata(way).is_ok()) {
+        [false, false] => {
+            lie_on_two_disks(settings)?;
+            let keepers = takes_both(settings)?;
+            // The first look was without the locks. Another command may have made a pair in between.
+            match [settings.book(), settings.last_book()].map(|way| fs::symlink_metadata(way).is_ok()) {
+                [false, false] => {
+                    let latest = clock.look().machine.ok_or(NO_CLOCK)?;
+                    let book = Written { latest, new_owner_key: None, people: Vec::new(), sessions: Vec::new() };
+                    writes_both(&book, keepers)?;
+                    says(
+                        "A new book was made. Nobody is known here yet.\nStart the house now. Then this command gets the first link.\n",
+                    )
+                }
+                [true, true] => {
+                    // The running house needs both locks before it can hear the request for this link.
+                    drop(keepers);
+                    link()
+                }
+                _ => Err(format!("{ONE_IS_MISSING} {FROM_A_BACKUP}")),
+            }
+        }
+        [true, true] => link(),
         _ => Err(format!("{ONE_IS_MISSING} {FROM_A_BACKUP}")),
     }
 }
