@@ -204,6 +204,26 @@ fn a_thousand_addresses_stay_bounded_and_a_late_one_can_enter() {
     assert!(measure.lets("late", 200), "case many-addresses: new address refused at 200");
 }
 
+/// Nothing is wasted here: each address asks just often enough to be remembered until the end, and the reserve of all is
+/// full again when the last thirty come.
+#[test]
+fn whoever_plans_it_well_is_remembered_with_43_addresses_and_that_is_below_the_fixed_end_of_64() {
+    let mut measure = Measure::new();
+    let end: Moment = 10_000;
+    let before = [(4_700, 10), (3_700, 8), (2_900, 6), (2_300, 5), (1_800, 4), (1_400, 3), (1_100, 3)];
+    let twice = [(800, 2), (800, 2)];
+    let once = [(400, 1); 4];
+    for (number, (earlier, times)) in before.into_iter().chain(twice).chain(once).enumerate() {
+        for _ in 0..times {
+            assert!(measure.lets(&format!("planned-{number}"), end - earlier), "case planned-{number}");
+        }
+    }
+    for number in 0..30 {
+        assert!(measure.lets(&format!("last-{number}"), end), "case last-{number}");
+    }
+    assert_eq!(remembered(&measure), 43, "case planned");
+}
+
 #[test]
 fn overlong_addresses_are_refused_without_side_effects() {
     let utf8_64 = "é".repeat(32);
