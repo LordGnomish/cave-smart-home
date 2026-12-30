@@ -10,6 +10,7 @@ The parts of the house, each in a file of its own. Most of them have no network,
 - `passkey`: what a browser is asked for when somebody brings a passkey, signs in or says yes, and whether its answer is right. The library `webauthn-rs` checks the answer. This part looks itself at what the library leaves out, such as a page that stands inside of another one, and it says nothing about who may do what.
 - `measure`: how often somebody may knock at the door who has not signed in. Each address has a reserve, and so have all together. No more than 64 addresses are remembered.
 - `ticket`: what the house has asked a device, until its signature comes. Each ticket is good for one try and for a few minutes.
+- `link`: how a new device gets in. The owner asks for a link, both screens show the same six digits, he accepts, and the first signature makes the key count. After a few minutes, five wrong tries or the end of his session a link is dead.
 - `two_files`: the book, and a second file on another disk that says which book is the last one. So a backup that is put back is noticed.
 - `forms`: the forms of the small texts that these parts hand to each other.
 - `line`: which word goes out on an open line, and when. Before each word the proved decision is asked again. `Places` counts the open lines.
