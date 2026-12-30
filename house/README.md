@@ -17,6 +17,7 @@ The parts of the house, each in a file of its own. Most of them have no network,
 - `door_says`: the answers of the door as texts, and the words, marks, digits and ids in them.
 - `book_2`: that book while the house runs, and what the door does in it: somebody signs in, says yes, gets a key or loses one. All of such a step happens, or nothing. It takes the place of `book` when the house uses it.
 - `forms`: the forms of the small texts that these parts hand to each other.
+- `door`: the parts of the door together. Somebody signs in, brings a new device, or is the owner and lets people in and out. It answers each of the sixteen questions, and when one step goes wrong, nothing is half done.
 - `line`: which word goes out on an open line, and when. Before each word the proved decision is asked again. `Places` counts the open lines.
 - `settings`: what the owner has written down for the program: our own address, the port, the file of the book, and which home it is. A refusal names the place and says how it has to look, and never what stands there.
 - `invented`: a home that does not exist, with twelve lamps and three thermometers that speak like real ones. With it two people can try the panel and the app before anything touches a real lamp.

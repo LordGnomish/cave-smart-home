@@ -10,9 +10,9 @@ use decisions::answer;
 use std::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-const MOST_PEOPLE: usize = 16;
+pub(crate) const MOST_PEOPLE: usize = 16;
 /// Of one person, as the next one.
-const MOST_KEYS: usize = 8;
+pub(crate) const MOST_KEYS: usize = 8;
 const MOST_SESSIONS: usize = 16;
 
 /// One counter for the whole program, so a look of one book is never a look of another one.
@@ -339,7 +339,7 @@ impl Book {
         self.written.sessions.iter().find(|session| Some(session.mark.as_str()) == mark)
     }
 
-    fn find_person(&self, id: &str) -> Option<&Person> {
+    pub(crate) fn find_person(&self, id: &str) -> Option<&Person> {
         self.written.people.iter().find(|person| person.id == id)
     }
 }
