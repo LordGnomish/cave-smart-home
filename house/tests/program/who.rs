@@ -30,7 +30,11 @@ impl House {
         self.dies();
         self.has_a_port();
         let log = File::create(self.folder.join("log")).unwrap();
-        let mut program = self.program(&RUN);
+        // This user may not go to where cargo has built it, so he gets a copy that belongs to root.
+        let copy = self.folder.join("program");
+        fs::copy(env!("CARGO_BIN_EXE_house"), &copy).unwrap();
+        let mut program = Command::new(copy);
+        program.args(RUN).current_dir(&self.folder).env_remove("RUNTIME_DIRECTORY").envs(self.environment.clone());
         self.child =
             Some(program.uid(uid).gid(gid).stdin(Stdio::null()).stdout(Stdio::null()).stderr(log).spawn().unwrap());
         waits_until("a line in the log", || self.log().ends_with('\n'));
