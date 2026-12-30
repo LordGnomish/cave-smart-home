@@ -10,7 +10,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, UNIX_EPOCH};
 
-const LIMIT: usize = 262_144;
+const LIMIT: usize = 1_048_576;
 const LOCK_TEST: &str = "lock_is_held_until_keeper_or_process_ends";
 const CRASH_TEST: &str = "crashes_leave_a_whole_new_enough_text";
 const UMASK_TEST: &str = "rights_are_600_with_umask_zero";

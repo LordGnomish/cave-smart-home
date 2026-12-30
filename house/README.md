@@ -6,20 +6,19 @@ The parts of the house, each in a file of its own. Most of them have no network,
 - `heard`: the last report of each thing, and every doubt about it. An older word changes nothing, and what cannot be true is a doubt that only a newer report takes away.
 - `says`: the two answers of the contract `cave-home-2`, the values and the names. A room that a person may not see is missing with everything in it. No value is sent that no report had, and numbers are written exactly.
 - `question`: what a question is, which session it names, and whether it comes from our own page or app. It says these three things and decides nothing.
-- `book`: the people, what each of them may see, the sessions, and the latest moment that the house has believed. The time of the house never goes back. For each question it gives out one thing, what it has found. Nobody else can make one, and after the next look at the clock it is worth nothing.
 - `passkey`: what a browser is asked for when somebody brings a passkey, signs in or says yes, and whether its answer is right. The library `webauthn-rs` checks the answer. This part looks itself at what the library leaves out, such as a page that stands inside of another one, and it says nothing about who may do what.
 - `measure`: how often somebody may knock at the door who has not signed in. Each address has a reserve, and so have all together. No more than 64 addresses are remembered.
 - `ticket`: what the house has asked a device, until its signature comes. Each ticket is good for one try and for a few minutes.
 - `link`: how a new device gets in. The owner asks for a link, both screens show the same six digits, he accepts, and the first signature makes the key count. After a few minutes, five wrong tries or the end of his session a link is dead.
 - `two_files`: the book, and a second file on another disk that says which book is the last one. So a backup that is put back is noticed.
 - `asks`: what is asked at the door, from the name of a question and its body to one of sixteen questions. Whatever has another form is no question.
-- `written`: the book as it stands on the disk, in its second form: people with their keys, and who has signed in. It knows the text and decides nothing. A refusal names the place and never what stands there.
+- `written`: the book as it stands on the disk: people with their keys, what each of them may see, and who has signed in. It knows the text and decides nothing. A refusal names the place and never what stands there.
 - `door_says`: the answers of the door as texts, and the words, marks, digits and ids in them.
-- `book_2`: that book while the house runs, and what the door does in it: somebody signs in, says yes, gets a key or loses one. All of such a step happens, or nothing. It takes the place of `book` when the house uses it.
+- `book_2`: that book while the house runs, and what the door does in it: somebody signs in, says yes, gets a key or loses one. All of such a step happens, or nothing. The time of the house never goes back. For each question the book gives out one thing, what it has found. Nobody else can make one, and after the next look at the clock it is worth nothing.
 - `forms`: the forms of the small texts that these parts hand to each other.
 - `door`: the parts of the door together. Somebody signs in, brings a new device, or is the owner and lets people in and out. It answers each of the sixteen questions, and when one step goes wrong, nothing is half done.
 - `line`: which word goes out on an open line, and when. Before each word the proved decision is asked again. `Places` counts the open lines.
-- `settings`: what the owner has written down for the program: our own address, the port, the file of the book, and which home it is, with its readers. A refusal names the place and says how it has to look, and never what stands there.
+- `settings`: what the owner has written down for the program: our own address, the port, the two files of the book, a socket for the machine itself, and which home it is, with its readers. A refusal names the place and says how it has to look, and never what stands there.
 - `told`: what a reader says over its connection, one word in a line. A line, the things and the numbers have a bound, and after one wrong line nothing of it counts any more.
 - `invented`: a home that does not exist, with twelve lamps and three thermometers that speak like real ones. With it two people can try the panel and the app before anything touches a real lamp.
 
@@ -34,11 +33,14 @@ Two parts touch the machine, and each one only one thing of it:
 
 ## The program
 
-`house run SETTINGS` answers on 127.0.0.1 and nowhere else. The encrypted connection stands in front of it. It carries bytes and decides nothing: each question is one step of `inside`, under one lock. `SETTINGS` is the way to a file with one JSON object. `address` is what a browser sees, and `port` is where the program listens. `book` is the whole way to the book. It belongs to the user of the program, and nobody else may read it or write into its folder.
+`house run SETTINGS` answers on 127.0.0.1 and nowhere else. The encrypted connection stands in front of it. It carries bytes and decides nothing: each question is one step of `inside`, under one lock. `SETTINGS` is the way to a file with one JSON object. `address` is what a browser sees, and `port` is where the program listens. `book` is the whole way to the book, and `last_book` is the one to a second file. Both belong to the user of the program, and nobody else may read them or write into their folders. `machine` is the whole way to a socket for what the owner says at the machine itself. Nothing opens it yet.
 
 ```json
-{"address": "https://home.example.com", "port": 8080, "book": "/srv/house/book.json", "home": "invented"}
+{"address": "https://home.example.com", "port": 8080, "book": "/srv/house/book.json",
+ "last_book": "/srv/last/last.json", "machine": "/run/house-machine/machine", "home": "invented"}
 ```
+
+- **A book out of a backup is noticed.** Somebody whose key was taken away would stand in it again. The second file says which book is the last one, so it lies on another disk, and no backup may hold it. When a book is put back, or when one of the two files is missing, the program says so and does not start. The program refuses two files on the same disk. Only with the invented home they may lie there, so that everybody can try it.
 
 - **What comes in is bounded.** 64 connections are open at the same time. A head has ten seconds to come in, and an answer has ten to get through. When all places are taken, the connection that has waited longest without a whole head is closed for a new one. When all of them are being answered, the new one waits for a place, for one second at most. It needs up to 160 open files for that, and two more for each reader. After its answer, a connection waits for its client to close too, for one second at most. The client of an open line has nothing more to say, so any byte from it ends the line.
 - **It needs a clock that was set once since the machine has started.** Only the kernel can say so, and it does while a time service such as `chrony` or `systemd-timesyncd` runs. Until then every question gets 503. After that the house needs no internet for its time. It also leaves a note, `clock-was-set`, in the folder that systemd names in `RUNTIME_DIRECTORY`, and finds it when it starts anew. In it stands the number that the kernel gives to each start of the machine, so an old note is worth nothing. It counts only when it belongs to the user of the program, nobody else can read or write it, and nobody else but root can write into its folder. The unit needs `RuntimeDirectory=` with one folder for that. With `RuntimeDirectoryPreserve=yes` the note is still there after a stop of the unit. Without that the house is as safe, but it has to hear from the kernel again that the clock was set. The same holds with `ProcSubset=pid`, because then it cannot read that number. The unit must not have `ProtectClock=yes`: it forbids the question to the kernel, and then nobody gets an answer. Nobody has tried this under systemd yet. For its tests, a debug build takes the word `clock-is-set` behind `SETTINGS` instead.
@@ -52,6 +54,7 @@ A real home stands in a file that looks like `HOME` in `src/invented.rs`, and `h
 
 ```json
 {"address": "https://home.example.com", "port": 8080, "book": "/srv/house/book.json",
+ "last_book": "/srv/last/last.json", "machine": "/run/house-machine/machine",
  "home": "/srv/house/home.json", "socket": "/run/house/readers",
  "readers": [{"user": 1001, "things": ["lamp-1", "lamp-2"]}, {"user": 1002, "things": ["air-1"]}]}
 ```

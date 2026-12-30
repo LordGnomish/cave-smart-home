@@ -1,7 +1,8 @@
 //! Everything that the house knows, and one step for each question. The program around it has one [`Inside`] under one
 //! lock, so nothing can change between the look at the session and the answer.
 
-use crate::book::{Book, Found};
+use crate::book_2::{Book, Found};
+use crate::forms::mark as mark_of;
 use crate::heard::{Heard, Moment, Report, Taken, Why};
 use crate::home::Home;
 use crate::line::{Line, Next, Place, Places};
@@ -9,7 +10,6 @@ use crate::question::{Address, Asked, Head};
 use crate::wire::Kind;
 use crate::{question, says};
 use decisions::answer::{self, Decision, OnTheLine, Right};
-use sha2::{Digest, Sha256};
 use std::collections::{BTreeSet, HashMap};
 use std::fmt;
 
@@ -273,7 +273,7 @@ impl Inside {
     }
 
     fn keep_book(&mut self) -> bool {
-        let text = self.book.write();
+        let text = self.book.written().write();
         let kept = (self.keep)(&text);
         self.behind = !kept;
         if kept {
@@ -304,19 +304,10 @@ fn empty(status: u16) -> Said {
     Said::Whole { status, kind: Kind::Nothing, body: Vec::new() }
 }
 
-fn mark_of(word: &str) -> String {
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-    let mut mark = String::with_capacity(64);
-    for byte in Sha256::digest(word.as_bytes()) {
-        mark.push(char::from(HEX[usize::from(byte >> 4)]));
-        mark.push(char::from(HEX[usize::from(byte & 15)]));
-    }
-    mark
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::written::{Key, Person, Session, Written};
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
@@ -326,13 +317,24 @@ mod tests {
     fn house() -> Inside {
         let home =
             Home::read(r#"{"site":"site","rooms":[{"id":"room","name":"private-room-name"}],"things":[]}"#).unwrap();
-        let text = format!(
-            "{{\"form\":\"house-book-1\",\"latest\":1000000,\"people\":[{{\"id\":\"person\",\"owner\":true,\"rooms\":null,\"key_taken_away\":null}}],\"sessions\":[{{\"mark\":\"{}\",\"person\":\"person\",\"began\":0,\"last_used\":0,\"closed\":false,\"last_yes\":null}}]}}",
-            mark_of(WORD)
-        );
-        let book = Book::read(&text).unwrap();
         let address = Address::new("https://house.test").unwrap();
-        Inside::new(address, home, book, Box::new(|_| true))
+        Inside::new(address, home, book(1_000_000, &[(WORD, "person", 0)]), Box::new(|_| true))
+    }
+
+    /// The first person is the owner. Each session has its word, its person, and the moment of its last use.
+    fn book(latest: u64, all: &[(&str, &str, u64)]) -> Book {
+        let mut people: Vec<Person> = Vec::new();
+        for (_, id, _) in all {
+            let (id, number, owner) = ((*id).to_owned(), people.len() as u8, people.is_empty());
+            let keys = vec![Key { id: format!("key{number}"), made: 0, passkey: "{}".to_owned() }];
+            people.push(Person { name: id.clone(), id, handle: [number; 16], owner, rooms: None, keys });
+        }
+        let sessions = all.iter().enumerate().map(|(number, (word, person, last_used))| {
+            let (mark, person, key) = (mark_of(word), (*person).to_owned(), format!("key{number}"));
+            Session { mark, person, key, began: 0, last_used: *last_used, last_yes: 0 }
+        });
+        let written = Written { latest, new_owner_key: None, people, sessions: sessions.collect() };
+        Book::new(Written::read(&written.write()).unwrap())
     }
 
     #[test]
@@ -343,15 +345,6 @@ mod tests {
         let printed = format!("{said:?}");
         assert!(!printed.contains(ROOM_NAME));
         assert!(printed.contains("200") && printed.contains("Json") && printed.contains("17"));
-    }
-
-    #[test]
-    fn session_word_marks() {
-        assert_eq!(mark_of(WORD), "0f007385b6f9d4b7eeb2748605afe1a984a0a3bfa3f014d09e2a784ce9e5cd1a");
-        assert_eq!(
-            mark_of("abcdefghijklmnopqrstuvwxyz-ABCDEFGHIJ_01234"),
-            "df70eb7107a2cd214361b2e5a6fd1ddda3ce756c76c803952ecbd7215e2f0f6b"
-        );
     }
 
     #[test]
@@ -388,22 +381,9 @@ mod tests {
         }
         const MONTH: u64 = 30 * 24 * 60 * 60 * 1_000;
         let other = "B".repeat(43);
-        let people = ["one", "two"]
-            .map(|id| format!(r#"{{"id":"{id}","owner":{},"rooms":null,"key_taken_away":null}}"#, id == "one"));
         // The first one was here last at the beginning, and the second one a day later.
-        let sessions = [(WORD, "one", 0), (&other, "two", MONTH / 30)].map(|(word, person, used)| {
-            format!(
-                r#"{{"mark":"{}","person":"{person}","began":0,"last_used":{used},"closed":false,"last_yes":null}}"#,
-                mark_of(word)
-            )
-        });
-        let book = format!(
-            r#"{{"form":"house-book-1","latest":{},"people":[{}],"sessions":[{}]}}"#,
-            MONTH / 30,
-            people.join(","),
-            sessions.join(",")
-        );
-        let mut inside = Inside { book: Book::read(&book).unwrap(), ..house() };
+        let book = book(MONTH / 30, &[(WORD, "one", 0), (&other, "two", MONTH / 30)]);
+        let mut inside = Inside { book, ..house() };
         let asks = |inside: &mut Inside, word: &str, at: u64| {
             let cookie = format!("__Host-cave={word}");
             let headers: [(&str, &[u8]); 3] =

@@ -5,7 +5,6 @@
 //! `src/main.rs`.
 
 pub mod asks;
-pub mod book;
 pub mod book_2;
 pub mod door;
 pub mod door_says;

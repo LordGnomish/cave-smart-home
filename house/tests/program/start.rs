@@ -1,7 +1,6 @@
 //! The start, what the program holds open, and the word of the owner. No test here needs a clock that was set.
 
 use crate::*;
-use serde_json::Value;
 use std::fs::Permissions;
 use std::io::{PipeReader, PipeWriter};
 use std::os::fd::AsRawFd;
@@ -37,9 +36,10 @@ fn a_wrong_book_wrong_settings_or_a_taken_port_get_one_sentence_and_no_start() {
     fs::set_permissions(house.book(), Permissions::from_mode(0o644)).unwrap();
     assert_eq!(sentence(&house, &RUN), "book: Others may read, write or start it.");
     fs::set_permissions(house.book(), Permissions::from_mode(0o600)).unwrap();
-    let book = fs::read_to_string(house.book()).unwrap();
-    fs::write(house.book(), book.replace(r#""rooms":["room-1"]"#, r#""rooms":["room-1","Attic"]"#)).unwrap();
-    assert_eq!(sentence(&house, &RUN), "book: people[1] has another form.");
+    let book = house.reads_the_book().write();
+    house.has_the_book(&book.replace(r#""rooms":["room-1"]"#, r#""rooms":["room-1","Attic"]"#));
+    assert_eq!(sentence(&house, &RUN), "book: people[1] has a room of another form.");
+    house.has_the_book(&book);
 
     fs::write(house.folder.join("settings"), house.settings().replace("invented", "castle")).unwrap();
     let wanted =
@@ -259,9 +259,9 @@ fn a_house_that_has_believed_tomorrow_answers_nobody_until_the_owner_says_yes() 
     let [question, date] = [output, date].map(|output| String::from_utf8(output.stdout).unwrap());
     assert!(question.contains(date.trim()), "{question}");
     assert_eq!(question.contains("nobody has set the clock"), !kernel_says_the_clock_is_set(), "{question}");
-    let after: Value = serde_json::from_str(&book()).unwrap();
-    assert!((earliest..=now()).contains(&after["latest"].as_u64().unwrap()));
-    assert!(after["sessions"].as_array().unwrap().iter().all(|session| session["closed"] == true));
+    let after = house.reads_the_book();
+    assert!((earliest..=now()).contains(&after.latest));
+    assert!(after.sessions.is_empty() && after.people.len() == 2);
 }
 
 #[test]

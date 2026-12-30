@@ -9,21 +9,26 @@ use std::{fmt, iter};
 
 /// More bytes than this are no settings.
 pub const MOST_BYTES: usize = 32_768;
-/// 16 readers with 256 things in all, because no home has more. One thing more fits in, so that its place can be said.
+/// 16 readers with 256 things in all, because no home has more. One thing and one field more fit in, so that the sentence can
+/// say what is wrong.
 const LIMITS: json::Limits =
-    json::Limits { bytes: MOST_BYTES, deep: 4, values: 312, in_a_list: 257, keys: 8, in_a_text: 4096 };
+    json::Limits { bytes: MOST_BYTES, deep: 4, values: 315, in_a_list: 257, keys: 9, in_a_text: 4096 };
 
 // Each sentence begins with the place, and none of them holds anything that the owner has written: an address or a way
 // says something about his home, and others read a log.
 const NO_JSON: &str = "settings: the text is no right JSON.";
 const TOO_MUCH: &str = "settings: the text is more than the house reads.";
 const KEY_TWICE: &str = "settings: a key stands twice in the text.";
-const SHAPE: &str = "settings: the text has to be one object with address, port, book and home, with socket and readers only \
-    when the home is a file, and with nothing else.";
+const SHAPE: &str = "settings: the text has to be one object with address, port, book, last_book, machine and home, with \
+    socket and readers only when the home is a file, and with nothing else.";
 const ADDRESS: &str =
     "address: there has to be one with https and a name in small letters, and with nothing behind it.";
 const PORT: &str = "port: there has to be a whole number from 1024 to 65535, written with digits only.";
 const BOOK: &str = "book: there has to be the whole way to a file, which does not end with .lock or .new.";
+const LAST_BOOK: &str =
+    "last_book: there has to be the whole way to another file than the book, which does not end with .lock or .new.";
+const MACHINE: &str = "machine: there has to be the whole way to a socket that nothing else here names, with 107 bytes at \
+    most, which does not end with .lock or .new.";
 const HOME: &str =
     "home: there has to be the word invented, or the whole way to a file that does not end with .lock or .new.";
 const SOCKET: &str = "socket: there has to be the whole way to a socket beside the file of a home, with 107 bytes at most, \
@@ -62,6 +67,8 @@ pub struct Settings {
     address: Address,
     port: u16,
     book: PathBuf,
+    last_book: PathBuf,
+    machine: PathBuf,
     /// Nothing for the invented one.
     real: Option<Real>,
 }
@@ -89,12 +96,20 @@ impl Settings {
         let address = root.key("address").and_then(Value::text).and_then(Address::new).ok_or(ADDRESS)?;
         let port = root.key("port").and_then(port_of).ok_or(PORT)?;
         let book = root.key("book").and_then(way_of).ok_or(BOOK)?;
+        let last_book = root.key("last_book").and_then(way_of).ok_or(LAST_BOOK)?;
         let is_invented = root.key("home").and_then(Value::text) == Some("invented");
         let real = if is_invented { None } else { Some(real_of(root)?) };
-        if inside(root).count() != if is_invented { 4 } else { 6 } {
+        let machine = root.key("machine").and_then(socket_of).ok_or(MACHINE)?;
+        if inside(root).count() != if is_invented { 6 } else { 8 } {
             return Err(SHAPE.to_owned());
         }
-        Ok(Settings { address, port, book, real })
+        let of_the_home = real.iter().flat_map(|real| [(&real.file, HOME), (&real.socket, SOCKET)]);
+        let ways = [(&book, BOOK), (&last_book, LAST_BOOK)].into_iter().chain(of_the_home).chain([(&machine, MACHINE)]);
+        let mut known = HashSet::new();
+        if let Some((_, sentence)) = ways.into_iter().find(|(way, _)| !known.insert(*way)) {
+            return Err(sentence.to_owned());
+        }
+        Ok(Settings { address, port, book, last_book, machine, real })
     }
 
     /// Our own address, as a browser sees it.
@@ -110,6 +125,16 @@ impl Settings {
     /// The way to the file of the book.
     pub fn book(&self) -> &Path {
         &self.book
+    }
+
+    /// The way to the second file, which says which book is the last one.
+    pub fn last_book(&self) -> &Path {
+        &self.last_book
+    }
+
+    /// The way to the socket for the commands of the owner at the machine itself.
+    pub fn machine(&self) -> &Path {
+        &self.machine
     }
 
     pub fn home(&self) -> Which<'_> {
@@ -139,10 +164,14 @@ fn way_of(value: Value<'_>) -> Option<PathBuf> {
     (are_plain && !last.ends_with(".lock") && !last.ends_with(".new")).then(|| PathBuf::from(way))
 }
 
+/// The kernel takes no longer way to a socket.
+fn socket_of(value: Value<'_>) -> Option<PathBuf> {
+    way_of(value).filter(|way| way.as_os_str().len() <= 107)
+}
+
 fn real_of(root: Value<'_>) -> Result<Real, String> {
     let file = root.key("home").and_then(way_of).ok_or(HOME)?;
-    // The kernel takes no longer way to a socket.
-    let socket = root.key("socket").and_then(way_of).filter(|way| way.as_os_str().len() <= 107).ok_or(SOCKET)?;
+    let socket = root.key("socket").and_then(socket_of).ok_or(SOCKET)?;
     let list = root.key("readers").filter(|value| matches!(value.entry.kind, Kind::List)).ok_or(READERS)?;
     let (mut readers, mut users, mut things) = (Vec::new(), HashSet::new(), HashSet::new());
     for (place, value) in inside(list).enumerate() {
@@ -178,8 +207,8 @@ fn inside(value: Value<'_>) -> impl Iterator<Item = Value<'_>> {
 mod tests {
     use super::*;
 
-    const GOOD: &str =
-        r#"{"address": "https://home.example.com", "port": 8080, "book": "/srv/house/book.json", "home": "invented"}"#;
+    const GOOD: &str = r#"{"address": "https://home.example.com", "port": 8080, "book": "/srv/house/book.json",
+        "last_book": "/srv/last/last.json", "machine": "/run/house-machine/machine", "home": "invented"}"#;
 
     fn refusal(text: &str) -> String {
         Settings::read(text).expect_err(text)

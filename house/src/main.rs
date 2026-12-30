@@ -7,15 +7,14 @@
 
 mod program;
 
-use house::book::Book;
+use house::book_2::Book;
 use house::home::Home;
 use house::inside::Inside;
 use house::invented;
-use house::keep::Keeper;
 use house::settings::{self, Real, Settings, Which};
 use program::kernel::{self, Clock};
 use program::readers::Readers;
-use program::{House, log, owner};
+use program::{House, commands, log};
 use std::ffi::{OsStr, OsString};
 use std::io::{self, Read};
 use std::net::{Ipv4Addr, TcpListener};
@@ -41,8 +40,7 @@ fn does(mut arguments: Vec<OsString>) -> Result<(), String> {
     match &arguments[..] {
         [command, settings] if command == "run" => runs(settings, clock),
         [command, settings] if command == "the-clock-is-right" => {
-            let (keeper, book) = opens_the_book(&reads_the_settings(settings)?)?;
-            owner::says_that_the_clock_is_right(keeper, book, &clock)
+            commands::the_clock_is_right(&reads_the_settings(settings)?, &clock)
         }
         _ => Err("Say: house run SETTINGS, or house the-clock-is-right SETTINGS.".to_owned()),
     }
@@ -53,7 +51,7 @@ fn runs(settings: &OsStr, clock: Clock) -> Result<(), String> {
     // Without a stopwatch the program ends here, before it has opened anything.
     kernel::stopwatch();
     let settings = reads_the_settings(settings)?;
-    let (mut keeper, book) = opens_the_book(&settings)?;
+    let (mut files, written) = commands::opens_the_book(&settings)?;
     let home = match settings.home() {
         Which::Invented => Home::read(invented::HOME)?,
         Which::Real(real) => reads_the_home(real)?,
@@ -64,8 +62,8 @@ fn runs(settings: &OsStr, clock: Clock) -> Result<(), String> {
         Which::Invented => None,
         Which::Real(real) => Some(Readers::open(real, &home).map_err(|error| format!("socket: {}.", error.kind()))?),
     };
-    let keep = Box::new(move |text: &str| keeper.keep(text).is_ok());
-    let inside = Inside::new(settings.address().clone(), home, book, keep);
+    let keep = Box::new(move |text: &str| files.keeps(text));
+    let inside = Inside::new(settings.address().clone(), home, Book::new(written), keep);
     let Err(error) = House::new(inside, clock).and_then(|house| house.opens(&listener, readers));
     Err(format!("start: {}.", error.kind()))
 }
@@ -94,10 +92,4 @@ fn reads(place: &str, file: &OsStr, most: usize) -> Result<String, String> {
         return Err(format!("{place}: it is no ordinary file."));
     }
     io::read_to_string(file.take(most as u64 + 1)).map_err(refused)
-}
-
-fn opens_the_book(settings: &Settings) -> Result<(Keeper, Book), String> {
-    let (keeper, text) = Keeper::open(settings.book()).map_err(|no| format!("book: {no}"))?;
-    let book = Book::read(&text).map_err(|sentence| format!("book: {sentence}."))?;
-    Ok((keeper, book))
 }

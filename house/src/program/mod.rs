@@ -1,11 +1,11 @@
 //! The program around the parts. It carries bytes and decides nothing: each question is one step of [`Inside`].
 
+pub mod commands;
 mod door;
 #[allow(unsafe_code)] // Three questions to the kernel. Everywhere else it is refused.
 pub mod kernel;
 pub mod log;
 mod note;
-pub mod owner;
 pub mod readers;
 
 use door::{Door, Visit};
@@ -236,22 +236,24 @@ fn unbroken<T>(lock: LockResult<T>) -> T {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use house::book::Book;
+    use house::book_2::Book;
     use house::heard::{Report, Values, Why};
     use house::home::Home;
     use house::question::Address;
+    use house::written::{Key, Person, Session, Written};
     use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
     use std::sync::mpsc;
 
-    fn with_an_empty_book(keep: impl FnMut(&str) -> bool + Send + 'static) -> Inside {
-        let book = Book::read(r#"{"form":"house-book-1","latest":0,"people":[],"sessions":[]}"#).unwrap();
+    const NOBODY: Written = Written { latest: 0, new_owner_key: None, people: Vec::new(), sessions: Vec::new() };
+
+    fn with_a_book(written: Written, keep: impl FnMut(&str) -> bool + Send + 'static) -> Inside {
         let (address, home) = (Address::new("https://house.test").unwrap(), Home::read(invented::HOME).unwrap());
-        Inside::new(address, home, book, Box::new(keep))
+        Inside::new(address, home, Book::new(written), Box::new(keep))
     }
 
     #[test]
     fn every_word_of_the_home_is_handed_on() {
-        let mut inside = with_an_empty_book(|_| true);
+        let mut inside = with_a_book(NOBODY, |_| true);
         let lamp = |thing: &str| {
             let values = Values::Lamp { on: Some(true), brightness: None };
             Word::Report(Report { thing: thing.to_owned(), at: 5, holds: 60, values })
@@ -276,20 +278,18 @@ mod tests {
 
     /// A house with one open line that has not said anything yet. Its disk says no from the moment on that the test says.
     fn with_an_open_line() -> (&'static House, u64, TcpStream, TcpStream, &'static AtomicBool) {
-        let mark = "0f007385b6f9d4b7eeb2748605afe1a984a0a3bfa3f014d09e2a784ce9e5cd1a"; // of the word with 43 times A
-        let now = kernel::time().unwrap();
-        let book = format!(
-            r#"{{"form":"house-book-1","latest":{now},"people":[{{"id":"a","owner":true,"rooms":null,"key_taken_away":null}}],
-            "sessions":[{{"mark":"{mark}","person":"a","began":{now},"last_used":{now},"closed":false,"last_yes":null}}]}}"#
-        );
+        let (word, now) = ("A".repeat(43), kernel::time().unwrap());
+        let keys = vec![Key { id: "key1".to_owned(), made: now, passkey: "{}".to_owned() }];
+        let [id, name] = ["a", "A"].map(str::to_owned);
+        let owner = Person { id: id.clone(), name, handle: [1; 16], owner: true, rooms: None, keys };
+        let (mark, key) = (house::forms::mark(&word), "key1".to_owned());
+        let session = Session { mark, person: id, key, began: now, last_used: now, last_yes: now };
+        let written = Written { latest: now, people: vec![owner], sessions: vec![session], ..NOBODY };
         let disk_is_full: &'static AtomicBool = Box::leak(Box::default());
-        let (address, home) = (Address::new("https://house.test").unwrap(), Home::read(invented::HOME).unwrap());
-        let keep = |_: &str| !disk_is_full.load(Relaxed);
-        let inside = Inside::new(address, home, Book::read(&book).unwrap(), Box::new(keep));
+        let inside = with_a_book(written, |_| !disk_is_full.load(Relaxed));
         let house = House::new(inside, Clock::new(true)).unwrap();
         let head = format!(
-            "GET /api/home/v2/changes HTTP/1.1\r\nHost: house.test\r\nSec-Fetch-Site: same-origin\r\nCookie: __Host-cave={}\r\n\r\n",
-            "A".repeat(43)
+            "GET /api/home/v2/changes HTTP/1.1\r\nHost: house.test\r\nSec-Fetch-Site: same-origin\r\nCookie: __Host-cave={word}\r\n\r\n"
         );
         let pieces = Pieces::of(head.as_bytes()).unwrap();
         let Said::Line(number) = house.step(|inside, clocks| inside.asked(&pieces.head(), clocks)) else {
@@ -338,7 +338,7 @@ mod tests {
     #[test]
     fn the_book_is_kept_again_and_again() {
         let (tells, hears) = mpsc::channel();
-        let inside = with_an_empty_book(move |_| tells.send(()).is_ok());
+        let inside = with_a_book(NOBODY, move |_| tells.send(()).is_ok());
         thread::spawn(|| House::new(inside, Clock::new(true)).unwrap().keeps_the_book(Duration::from_millis(1)));
         for time in 1..=3 {
             assert_eq!(hears.recv_timeout(PATIENCE), Ok(()), "time {time}");

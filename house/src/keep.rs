@@ -10,7 +10,7 @@ use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
 /// More bytes than this are too large, in the file and in a new text.
-const LIMIT: u64 = 262_144;
+const LIMIT: u64 = 1_048_576;
 /// What stands behind the name of the lock file, and of the new file.
 const LOCK: &str = ".lock";
 const NEW: &str = ".new";

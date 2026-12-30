@@ -78,6 +78,11 @@ impl TwoFiles {
         (book.file(), second_text(&book, None))
     }
 
+    /// The book in a copy of its file, as a backup has it. Whether it is the last one nobody can say.
+    pub fn book_in(book_file: &str) -> Option<String> {
+        read_book(book_file).map(|book| book.text)
+    }
+
     /// The two files as they stand on their disks, and the text of the book that counts.
     pub fn starts(
         book_file: &str,

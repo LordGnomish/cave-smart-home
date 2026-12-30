@@ -10,8 +10,11 @@ mod program {
     mod connections;
 }
 
+use house::two_files::TwoFiles;
 use house::wire::{Kind, answer};
+use house::written::{Key, Person, Session, Written};
 use sha2::{Digest, Sha256};
+use std::collections::BTreeSet;
 use std::fs::{self, DirBuilder, File};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -41,12 +44,6 @@ const APP: &str = "GET WAY HTTP/1.1\r\nHost: house.test:8443\r\nOrigin: https://
     Cookie: __Host-cave=WORD\r\nAccept: */*\r\nUser-Agent: Cave/7 CFNetwork/3860.200.71 Darwin/25.1.0\r\n\
     Accept-Language: de-DE,de;q=0.9\r\nAccept-Encoding: gzip, deflate, br\r\nConnection: keep-alive\r\n\r\n";
 
-/// The owner, a guest who may see one room, and somebody whose key was just taken away.
-const BOOK: &str = r#"{"form":"house-book-1","latest":LATEST,"people":[
-    {"id":"ada","owner":true,"rooms":null,"key_taken_away":null},
-    {"id":"ben","owner":false,"rooms":["room-1"],"key_taken_away":null},
-    {"id":"cem","owner":false,"rooms":[],"key_taken_away":LATEST}],"sessions":[SESSIONS]}"#;
-
 fn head(from: &str, way: &str, session: &str) -> String {
     from.replace("WAY", way).replace("WORD", &word(session))
 }
@@ -57,10 +54,29 @@ fn word(session: &str) -> String {
 }
 
 /// A session as it stands in the book.
-fn session(name: &str, person: &str, began: u64, last_used: u64) -> String {
-    let mark: String = Sha256::digest(word(name)).iter().map(|byte| format!("{byte:02x}")).collect();
-    let moments = format!(r#""began":{began},"last_used":{last_used},"closed":false,"last_yes":null"#);
-    format!(r#"{{"mark":"{mark}","person":"{person}",{moments}}}"#)
+fn session(name: &str, person: &str, began: u64, last_used: u64) -> Session {
+    let mark = Sha256::digest(word(name)).iter().map(|byte| format!("{byte:02x}")).collect();
+    Session { mark, person: person.to_owned(), key: key_of(person), began, last_used, last_yes: began }
+}
+
+/// Everybody has one key, since the beginning of time.
+fn key_of(person: &str) -> String {
+    format!("{person:A<12}")
+}
+
+/// Ada is the owner, and ben is a guest who may see one room. Whoever else has a session may see everything.
+fn written(latest: u64, sessions: Vec<Session>) -> Written {
+    let known = ["ada", "ben"].into_iter().chain(sessions.iter().map(|session| session.person.as_str()));
+    let ids: BTreeSet<&str> = known.collect();
+    let people = ids.into_iter().enumerate().map(|(number, id)| Person {
+        id: id.to_owned(),
+        name: id.to_owned(),
+        handle: [number as u8; 16],
+        owner: id == "ada",
+        rooms: (id == "ben").then(|| vec!["room-1".to_owned()]),
+        keys: vec![Key { id: key_of(id), made: 0, passkey: "{}".to_owned() }],
+    });
+    Written { latest, new_owner_key: None, people: people.collect(), sessions }
 }
 
 fn now() -> u64 {
@@ -96,9 +112,11 @@ fn sentence(house: &House, words: &[&str]) -> String {
     said.trim_end().to_owned()
 }
 
-/// The program and its folder. Both go away with the test, also when it fails.
+/// The program and its folders. All of them go away with the test, also when it fails.
 struct House {
     folder: PathBuf,
+    /// Here lies the second file of the book. It is another disk than the one of the folder: the memory of the machine.
+    other_disk: PathBuf,
     port: u16,
     /// What the settings say about the home.
     home: String,
@@ -109,26 +127,53 @@ struct House {
 
 impl House {
     /// It does not run yet. Its book has the sessions `owner` and `guest`, and these.
-    fn new(name: &str, latest: u64, more: &[String]) -> House {
-        let folder = env::temp_dir().join(format!("house-program-{name}-{}", std::process::id()));
-        let home = r#""home":"invented""#.to_owned();
-        let house = House { folder, port: 0, home, child: None, environment: Vec::new() };
-        DirBuilder::new().recursive(true).mode(0o700).create(house.folder.join("home")).unwrap();
+    fn new(name: &str, latest: u64, more: &[Session]) -> House {
+        let house = House::without_a_book(name);
         let own = [session("owner", "ada", latest - DAY, latest), session("guest", "ben", latest - DAY, latest)];
-        let sessions = [&own[..], more].concat().join(",");
-        let book = BOOK.replace("LATEST", &latest.to_string()).replace("SESSIONS", &sessions);
-        let mut file = File::options().write(true).create_new(true).mode(0o600).open(house.book()).unwrap();
-        file.write_all(book.as_bytes()).unwrap();
+        house.has_the_book(&written(latest, [&own[..], more].concat()).write());
         house
+    }
+
+    fn without_a_book(name: &str) -> House {
+        let name = format!("house-program-{name}-{}", std::process::id());
+        let (folder, other_disk) = (env::temp_dir().join(&name), PathBuf::from("/dev/shm").join(&name));
+        let home = r#""home":"invented""#.to_owned();
+        let house = House { folder, other_disk, port: 0, home, child: None, environment: Vec::new() };
+        for folder in [&house.folder.join("home"), &house.other_disk] {
+            DirBuilder::new().recursive(true).mode(0o700).create(folder).unwrap();
+        }
+        house
+    }
+
+    /// Both files, as the house itself writes them.
+    fn has_the_book(&self, text: &str) {
+        let (book, last) = TwoFiles::first(text);
+        for (way, text) in [(self.book(), book), (self.last_book(), last)] {
+            let mut file = File::options().write(true).create(true).truncate(true).mode(0o600).open(way).unwrap();
+            file.write_all(text.as_bytes()).unwrap();
+        }
     }
 
     fn book(&self) -> PathBuf {
         self.folder.join("home/book")
     }
 
+    fn last_book(&self) -> PathBuf {
+        self.other_disk.join("last")
+    }
+
+    /// The book as it lies on the disk.
+    fn reads_the_book(&self) -> Written {
+        let file = fs::read_to_string(self.book()).unwrap();
+        Written::read(&TwoFiles::book_in(&file).expect("a file of a book")).unwrap()
+    }
+
     fn settings(&self) -> String {
-        let (port, book, home) = (self.port, self.book(), &self.home);
-        format!(r#"{{"address":"https://house.test:8443","port":{port},"book":{book:?},{home}}}"#)
+        let (port, book, last, home) = (self.port, self.book(), self.last_book(), &self.home);
+        let machine = self.folder.join("home/machine");
+        format!(
+            r#"{{"address":"https://house.test:8443","port":{port},"book":{book:?},"last_book":{last:?},"machine":{machine:?},{home}}}"#
+        )
     }
 
     fn program(&self, words: &[&str]) -> Command {
@@ -147,11 +192,16 @@ impl House {
         self.environment = vec![("LD_PRELOAD", library)];
     }
 
+    /// A free port, and the settings with it.
+    fn has_a_port(&mut self) {
+        self.port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        fs::write(self.folder.join("settings"), self.settings()).unwrap();
+    }
+
     /// Starts it on a free port, and its log goes here.
     fn runs(&mut self, words: &[&str], log: Stdio) {
         self.dies();
-        self.port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-        fs::write(self.folder.join("settings"), self.settings()).unwrap();
+        self.has_a_port();
         let mut program = self.program(words);
         self.child = Some(program.stdin(Stdio::null()).stdout(Stdio::null()).stderr(log).spawn().unwrap());
     }
@@ -208,7 +258,7 @@ impl House {
 impl Drop for House {
     fn drop(&mut self) {
         self.dies();
-        let _ = fs::remove_dir_all(&self.folder);
+        let _ = (fs::remove_dir_all(&self.folder), fs::remove_dir_all(&self.other_disk));
     }
 }
 
@@ -216,8 +266,7 @@ impl Drop for House {
 fn asks_everything(name: &str, words: &[&str], clock_is_set: bool) {
     let latest = now();
     let of = |name, person, began, last_used| session(name, person, latest - began * DAY, latest - last_used * DAY);
-    let closed = of("closed", "ada", 1, 0).replace(r#""closed":false"#, r#""closed":true"#);
-    let over = [closed, of("unused", "ada", 31, 30), of("old", "ada", 180, 0), of("no-key", "cem", 1, 0)];
+    let over = [of("unused", "ada", 31, 30), of("old", "ada", 180, 0)];
     let mut house = House::new(name, latest, &over);
     house.environment.push(("RUNTIME_DIRECTORY", house.folder.clone()));
     house.starts(words);
@@ -233,10 +282,8 @@ fn asks_everything(name: &str, words: &[&str], clock_is_set: bool) {
             (400, "another method", head(&from.replace("GET", "POST"), VALUES, "owner")),
             (401, "no session", head(&from.replace("__Host-cave", "cave"), VALUES, "owner")),
             (401, "a session that nobody knows", head(from, VALUES, "nobody")),
-            (401, "a session that was closed", head(from, VALUES, "closed")),
             (401, "a session that nobody has used for 30 days", head(from, VALUES, "unused")),
             (401, "a session of 180 days", head(from, VALUES, "old")),
-            (401, "a session whose key was taken away", head(from, VALUES, "no-key")),
             (403, "from the page of somebody else", head(&other, VALUES, "owner")),
             (403, "for another host", head(&from.replace("Host: house", "Host: other"), VALUES, "owner")),
             (403, "a room that he may not see", head(from, &room("room-2"), "guest")),
