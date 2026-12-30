@@ -2,15 +2,16 @@
 //! socket what it has heard. The kernel says who it is, and the house hears it only about its own things.
 
 use super::{House, kernel, unbroken};
+use house::folder::{self, Folder};
 use house::heard::Why;
 use house::home::Home;
 use house::settings::{self, Real};
 use house::told::{Told, Word};
 use std::fs::{self, Permissions};
-use std::io::{self, ErrorKind, Read};
+use std::io::{self, Read};
 use std::os::unix::fs::{FileTypeExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Condvar, Mutex};
 use std::thread;
 use std::time::Duration;
@@ -42,11 +43,14 @@ struct Reader {
 }
 
 impl Readers {
-    /// Everybody on the machine may open the socket, because the house looks at the user who does.
+    /// The folder of the socket is for the readers: whoever is neither our user nor in the group of the folder has no
+    /// right in it, and the group cannot write there. The socket itself has the rights 0660. The look, the taking away,
+    /// the new socket and its rights go through the open folder itself.
     pub fn open(real: &Real, home: &Home) -> io::Result<Readers> {
-        take_away_an_old_socket(&real.socket)?;
-        let listener = UnixListener::bind(&real.socket)?;
-        fs::set_permissions(&real.socket, Permissions::from_mode(0o666))?;
+        let (_folder, socket) = open_socket_folder(&real.socket, 0o027)?;
+        take_away_an_old_socket(&socket)?;
+        let listener = UnixListener::bind(&socket)?;
+        fs::set_permissions(&socket, Permissions::from_mode(0o660))?;
         let all = real.readers.iter().map(|about| Reader {
             about: about.clone(),
             newest: Mutex::default(),
@@ -58,10 +62,20 @@ impl Readers {
     }
 }
 
+/// Opens the folder of a socket, and gives the way to the socket through the open folder itself, so nobody can put
+/// another folder in its place. The `closed` bits must be zero in the folder itself.
+pub(super) fn open_socket_folder(way: &Path, closed: u32) -> io::Result<(Folder, PathBuf)> {
+    let ours = kernel::our_user()?;
+    let (folder_way, name) = folder::plain(way).map_err(folder::No::denied)?;
+    let open = Folder::open(Path::new(folder_way)).map_err(folder::No::denied)?;
+    open.is_safe(Path::new(folder_way), ours, closed, false).map_err(folder::No::denied)?;
+    Ok((open, open.file(name, "")))
+}
+
 /// A house that was killed has left it behind, and nobody answers there. Everything else stays where it is.
 pub(super) fn take_away_an_old_socket(way: &Path) -> io::Result<()> {
     let is_socket = fs::symlink_metadata(way).is_ok_and(|about| about.file_type().is_socket());
-    let is_old = is_socket && UnixStream::connect(way).is_err_and(|error| error.kind() == ErrorKind::ConnectionRefused);
+    let is_old = is_socket && matches!(kernel::looks_at(way), Ok(kernel::Found::Refused));
     if is_old { fs::remove_file(way) } else { Ok(()) }
 }
 
@@ -125,7 +139,7 @@ impl House {
                     things = all;
                     self.takes(|_| words);
                 }
-                Err(error) if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::Interrupted) => {}
+                Err(error) if matches!(error.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted) => {}
                 Err(_) => break CLOSED,
             }
             // The house itself can have been held up since then, by a slow disk for example. Then words wait to be read.
@@ -135,5 +149,62 @@ impl House {
         };
         self.takes(|now| things.into_iter().map(|thing| Word::Doubt { thing, at: now, why: Why::Apart }).collect());
         self.log.tell(end, kernel::stopwatch());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::ErrorKind;
+    use std::os::unix::fs::PermissionsExt;
+    use std::time::Instant;
+
+    #[test]
+    fn the_folder_of_the_socket_is_for_the_readers() {
+        let dir = std::env::temp_dir().join(format!("house-socket-folder-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir(&dir).unwrap();
+        let way = dir.join("socket");
+        let cases = [(0o750, true), (0o700, true), (0o770, false), (0o755, false), (0o705, false), (0o777, false)];
+        for (mode, is_right) in cases {
+            fs::set_permissions(&dir, PermissionsExt::from_mode(mode)).unwrap();
+            let opened = open_socket_folder(&way, 0o027);
+            assert_eq!(opened.is_ok(), is_right, "{mode:o}: {:?}", opened.err());
+        }
+        let link = dir.join("link");
+        std::os::unix::fs::symlink(&dir, &link).unwrap();
+        let through_a_link = open_socket_folder(&link.join("socket"), 0o027);
+        assert_eq!(through_a_link.err().map(|error| error.kind()), Some(ErrorKind::PermissionDenied));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_socket_whose_queue_is_full_still_has_somebody_and_the_look_does_not_wait() {
+        let dir = std::env::temp_dir().join(format!("house-socket-queue-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir(&dir).unwrap();
+        let way = dir.join("socket");
+        let listener = UnixListener::bind(&way).unwrap();
+        // Each connect that is answered at once takes a place in the queue of the listener.
+        let start = Instant::now();
+        let mut found = None;
+        for _ in 0..10_000 {
+            match kernel::looks_at(&way).unwrap() {
+                kernel::Found::Answered => {}
+                other => {
+                    found = Some(other);
+                    break;
+                }
+            }
+        }
+        assert_eq!(found, Some(kernel::Found::Full), "the queue fills up");
+        assert!(start.elapsed() < Duration::from_secs(10), "the look does not wait: {:?}", start.elapsed());
+        take_away_an_old_socket(&way).unwrap();
+        assert!(fs::symlink_metadata(&way).unwrap().file_type().is_socket(), "a full queue is somebody there");
+        // When the listener is gone, nobody answers there, and the socket is taken away.
+        drop(listener);
+        take_away_an_old_socket(&way).unwrap();
+        assert!(fs::symlink_metadata(&way).is_err());
+        fs::remove_dir_all(&dir).unwrap();
     }
 }

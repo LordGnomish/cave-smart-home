@@ -34,8 +34,8 @@ const HOME: &str =
 const SOCKET: &str = "socket: there has to be the whole way to a socket beside the file of a home, with 107 bytes at most, \
     which does not end with .lock or .new.";
 const READERS: &str = "readers: there has to be a list of 1 to 16 readers beside the file of a home.";
-const READER: &str = "there has to be an object with user, a whole number from 1 to 4294967294 with digits only, and with \
-    things, a list of 1 to 256 ids, and with nothing else.";
+const READER: &str = "there has to be an object with user, a whole number from 1 to 4294967294 other than 65534, with \
+    digits only, and with things, a list of 1 to 256 ids, and with nothing else.";
 const TWICE: &str = "its user or one of its things stands there twice.";
 
 /// The home that the program shows.
@@ -184,13 +184,18 @@ fn real_of(root: Value<'_>) -> Result<Real, String> {
     if (1..=16).contains(&readers.len()) { Ok(Real { file, socket, readers }) } else { Err(READERS.to_owned()) }
 }
 
-/// Root is no reader, and the kernel gives the last number to nobody.
+/// Root is no reader, and the kernel gives 65534 and 4294967295 to nobody.
 fn reader_of(value: Value<'_>) -> Option<Reader> {
-    let user = value.key("user")?.number()?.parse().ok().filter(|user| (1..u32::MAX).contains(user))?;
+    let user = value.key("user")?.number()?.parse().ok().filter(|user| is_known(*user))?;
     let list = value.key("things").filter(|value| matches!(value.entry.kind, Kind::List))?;
     let id_of = |value: Value<'_>| value.text().filter(|text| is_id(text)).map(str::to_owned);
     let things = inside(list).map(id_of).collect::<Option<Vec<_>>>()?;
     ((1..=256).contains(&things.len()) && inside(value).count() == 2).then_some(Reader { user, things })
+}
+
+/// A user is known, or he is nobody: 0, 65534 and 4294967295 are refused, as the kernel says that it does not know them.
+fn is_known(user: u32) -> bool {
+    (1..u32::MAX).contains(&user) && user != 65534
 }
 
 /// What stands beside each other inside of an object or a list.
@@ -254,5 +259,22 @@ mod tests {
             assert_eq!(refusal(&GOOD.replace("8080", written)), PORT, "{written}");
         }
         assert_eq!(refusal(&GOOD.replace("8080", "08080")), NO_JSON, "a 0 in front is no JSON");
+    }
+
+    #[test]
+    fn a_user_is_known_or_he_is_nobody() {
+        let with_reader = |user: &str| {
+            let more = format!(
+                r#""home": "/srv/house/home.json", "socket": "/run/house/readers", "readers": [{{"user": {user}, "things": ["a"]}}]"#
+            );
+            GOOD.replace(r#""home": "invented""#, &more)
+        };
+        // 0, 65534 and 4294967295 are refused with the same sentence.
+        let refused = ["0", "65534", "4294967295"].map(|user| refusal(&with_reader(user)));
+        assert!(refused.iter().all(|said| said.starts_with("readers[0]: ")), "{refused:?}");
+        assert!(refused.windows(2).all(|two| two[0] == two[1]), "the same sentence: {refused:?}");
+        for user in ["1", "65533", "4294967294"] {
+            assert!(Settings::read(&with_reader(user)).is_ok(), "{user}");
+        }
     }
 }

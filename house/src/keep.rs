@@ -1,10 +1,10 @@
 //! One text in one file, whole at every moment: a new file is renamed into place.
 
+use crate::folder::{self, Folder};
 use std::ffi::{OsStr, OsString};
 use std::fmt;
 use std::fs::{self, File, Metadata, OpenOptions, TryLockError};
 use std::io::{Error, ErrorKind, Read, Write, read_to_string};
-use std::os::fd::AsRawFd;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
@@ -16,14 +16,8 @@ const LOCK: &str = ".lock";
 const NEW: &str = ".new";
 /// Rights of the lock file and of every new file, from the first moment.
 const OURS_ONLY: u32 = 0o600;
-// Linux flags: the folder itself, never a link, never a pipe that waits. Other machines have other numbers for them.
-#[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
-compile_error!("the numbers of these flags are those of Linux on x86_64");
-const O_DIRECTORY: i32 = 0o200_000;
-const O_NOFOLLOW: i32 = 0o400_000;
-const O_NONBLOCK: i32 = 0o4_000;
-// What Linux says when the last part of a way is a link and O_NOFOLLOW is set.
-const ELOOP: i32 = 40;
+/// The bits that must be zero in the folder of the book and of the second file: nobody else may write there.
+const CLOSED: u32 = 0o022;
 
 /// Why the keeper says no.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -54,6 +48,18 @@ impl fmt::Display for No {
             No::Held => "Another keeper holds the lock.",
             No::Disk => "The disk refused it.",
         })
+    }
+}
+
+impl From<folder::No> for No {
+    fn from(one: folder::No) -> No {
+        match one {
+            folder::No::NotThere => No::NotThere,
+            folder::No::NotPlain => No::NotPlain,
+            folder::No::NotOurs => No::NotOurs,
+            folder::No::OpenToOthers => No::OpenToOthers,
+            folder::No::Disk => No::Disk,
+        }
     }
 }
 
@@ -102,7 +108,8 @@ impl Keeper {
         let ours = fs::metadata("/proc/self").map_err(|_| No::Disk)?.uid();
         let way = PathBuf::from(way);
         let folder = Folder::open(&way)?;
-        folder.is_ours(&way, ours)?;
+        // The folder of the book and of the second file belongs to our own user, and not to root.
+        folder.is_safe(&way, ours, CLOSED, true)?;
         let lock = take_lock(&folder.file(name, LOCK), ours)?;
         Ok((Keeper { way, folder, name: name.to_os_string(), lock, kept: None }, ours))
     }
@@ -128,7 +135,7 @@ impl Keeper {
     fn is_in_its_place(&self) -> Result<(), No> {
         let lock = self.lock.metadata().map_err(|_| No::Disk)?;
         let there = fs::symlink_metadata(self.folder.file(&self.name, LOCK)).map_err(|_| No::Disk)?;
-        if self.folder.is_at(&self.way) && same_file(&there, &lock) { Ok(()) } else { Err(No::Disk) }
+        if self.folder.is_at(&self.way) && folder::same_file(&there, &lock) { Ok(()) } else { Err(No::Disk) }
     }
 
     /// Writes the text into a new file beside the old one and renames it in.
@@ -143,61 +150,15 @@ impl Keeper {
             let _ = fs::remove_file(&fresh);
             return Err(No::Disk);
         }
-        self.folder.0.sync_all().map_err(|_| No::Disk)
+        self.folder.sync().map_err(|_| No::Disk)
     }
 }
 
-/// An open folder. It stays the same one, wherever somebody moves it.
-struct Folder(File);
-
-impl Folder {
-    fn open(way: &Path) -> Result<Self, No> {
-        let flags = O_DIRECTORY | O_NOFOLLOW | O_NONBLOCK;
-        let folder = Self(File::options().read(true).custom_flags(flags).open(way).map_err(refused)?);
-        if folder.is_at(way) { Ok(folder) } else { Err(No::NotPlain) }
-    }
-
-    fn is_at(&self, way: &Path) -> bool {
-        matches!((fs::symlink_metadata(way), self.0.metadata()), (Ok(there), Ok(held)) if same_file(&there, &held))
-    }
-
-    /// The folder belongs to us and is closed to others. Each one above it belongs to us or to root, and lets nobody
-    /// else write, or it has the sticky bit as `/tmp` has it: then nobody can take away what is not his.
-    fn is_ours(&self, way: &Path, ours: u32) -> Result<(), No> {
-        let own = self.0.metadata().map_err(|_| No::Disk)?;
-        let above: Result<Vec<Metadata>, Error> = way.ancestors().skip(1).map(fs::metadata).collect();
-        let above = above.map_err(|_| No::Disk)?;
-        if own.uid() != ours || above.iter().any(|one| one.uid() != ours && one.uid() != 0) {
-            return Err(No::NotOurs);
-        }
-        let is_open = |one: &Metadata| one.mode() & 0o022 != 0;
-        if is_open(&own) || above.iter().any(|one| is_open(one) && one.mode() & 0o1000 == 0) {
-            return Err(No::OpenToOthers);
-        }
-        Ok(())
-    }
-
-    /// The way to a file of this folder, through the open folder itself.
-    fn file(&self, name: &OsStr, end: &str) -> PathBuf {
-        let mut name = name.to_os_string();
-        name.push(end);
-        PathBuf::from(format!("/proc/self/fd/{}", self.0.as_raw_fd())).join(name)
-    }
-}
-
-/// The way is plain: the path begins at the top, and the folder stands as written. Gives the folder and the name.
+/// The way is plain, and the name is no name of a file beside the book. Gives the folder and the name.
 fn plain(path: &Path) -> Result<(&OsStr, &OsStr), No> {
-    let bytes = path.as_os_str().as_bytes();
-    let cut = bytes.iter().rposition(|b| *b == b'/').ok_or(No::NotPlain)?;
-    let folder = OsStr::from_bytes(&bytes[..cut.max(1)]);
-    let name = OsStr::from_bytes(&bytes[cut + 1..]);
+    let (folder, name) = folder::plain(path)?;
     // The files beside it have these names, and one keeper must not take the file of another for his own.
-    if name.is_empty() || [LOCK, NEW].iter().any(|end| name.as_bytes().ends_with(end.as_bytes())) {
-        return Err(No::NotPlain);
-    }
-    let canonical = fs::canonicalize(folder).map_err(refused)?;
-    // This also refuses a way that does not begin at the top.
-    if canonical.as_os_str() != folder {
+    if [LOCK, NEW].iter().any(|end| name.as_bytes().ends_with(end.as_bytes())) {
         return Err(No::NotPlain);
     }
     Ok((folder, name))
@@ -222,7 +183,7 @@ fn take_lock(lock_file: &Path, ours: u32) -> Result<File, No> {
             return Err(if matches!(e, TryLockError::WouldBlock) { No::Held } else { No::Disk });
         }
         let about = lock.metadata().map_err(|_| No::Disk)?;
-        let leads = fs::symlink_metadata(lock_file).is_ok_and(|m| same_file(&m, &about));
+        let leads = fs::symlink_metadata(lock_file).is_ok_and(|m| folder::same_file(&m, &about));
         if !leads {
             continue;
         }
@@ -243,7 +204,7 @@ fn open_lock(path: &Path) -> Result<File, No> {
 
 /// Opens for reading only, never following a link at the last part.
 fn open_read(path: &Path) -> Result<File, No> {
-    File::options().read(true).custom_flags(O_NOFOLLOW | O_NONBLOCK).open(path).map_err(refused)
+    File::options().read(true).custom_flags(0o400_000 | 0o4_000).open(path).map_err(refused)
 }
 
 /// Opens the file only now and reads the text of today.
@@ -252,7 +213,7 @@ fn read_today(path: &Path, ours: u32) -> Result<String, No> {
     plain_file(&looked, ours)?;
     let file = open_read(path)?;
     let held = file.metadata().map_err(|_| No::Disk)?;
-    if !same_file(&looked, &held) {
+    if !folder::same_file(&looked, &held) {
         return Err(No::NotPlain);
     }
     // One byte more than the limit is enough to know, also when the file grows while it is read.
@@ -281,11 +242,6 @@ fn plain_file(about: &Metadata, ours: u32) -> Result<(), No> {
     Ok(())
 }
 
-/// One file seen by the path and by the open file: same device and number.
-fn same_file(looked: &Metadata, held: &Metadata) -> bool {
-    looked.dev() == held.dev() && looked.ino() == held.ino()
-}
-
 /// Takes away a .new from an earlier crash, also a link, and makes the new file.
 fn fresh_file(path: &Path) -> Result<File, No> {
     match fs::remove_file(path) {
@@ -298,11 +254,7 @@ fn fresh_file(path: &Path) -> Result<File, No> {
 
 /// What the system refuses on a way that is walked here.
 fn refused(e: Error) -> No {
-    match e.kind() {
-        ErrorKind::NotFound | ErrorKind::NotADirectory => No::NotThere,
-        _ if e.raw_os_error() == Some(ELOOP) => No::NotPlain,
-        _ => No::Disk,
-    }
+    folder::refused(e).into()
 }
 
 #[cfg(test)]

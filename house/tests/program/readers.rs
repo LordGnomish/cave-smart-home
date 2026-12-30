@@ -317,7 +317,10 @@ fn the_kernel_says_who_a_reader_is_and_everybody_else_is_closed_at_once() {
     let readers = |user: u32| format!(r#"[{{"user":{user},"things":["lamp-1"]}}]"#);
     let mut house = with_readers("real-kernel", &readers(user + 1));
     house.asks_no_kernel("int adjtimex() { return 0; }");
-    fs::set_permissions(&house.folder, PermissionsExt::from_mode(0o711)).unwrap();
+    // The folder of the socket is for the readers: our user and the group of the folder, and nobody else. As root the
+    // reader is in the group of the folder, and otherwise he owns it.
+    let folder_mode = if us == 0 { 0o750 } else { 0o700 };
+    fs::set_permissions(&house.folder, PermissionsExt::from_mode(folder_mode)).unwrap();
     let reads = |house: &House| {
         let program = "import socket, sys; house = socket.socket(socket.AF_UNIX); house.settimeout(5); \
             house.connect('socket'); house.send(sys.argv[1].encode()); house.recv(1)";
@@ -328,7 +331,7 @@ fn the_kernel_says_who_a_reader_is_and_everybody_else_is_closed_at_once() {
     };
     house.starts(&RUN);
     let mode = fs::metadata(house.folder.join("socket")).unwrap().mode();
-    assert_eq!(mode & 0o777, 0o666, "everybody may open it");
+    assert_eq!(mode & 0o777, 0o660, "our user and the group of the folder may open it");
     let start = Instant::now();
     reads(&house).wait().unwrap();
     assert!(start.elapsed() < Duration::from_secs(3), "{:?}", start.elapsed());
@@ -419,6 +422,7 @@ fn a_wrong_setting_about_the_home_gets_one_sentence_with_its_place() {
         ("readers", READERS, &format!("[{}]", seventeen.join(","))),
         ("readers[1]", "\"user\":1002", "\"user\":0"),
         ("readers[1]", "\"user\":1002", "\"user\":4294967295"),
+        ("readers[1]", "\"user\":1002", "\"user\":65534"),
         ("readers[1]", "\"user\":1002", "\"user\":-1"),
         ("readers[1]", "\"user\":1002", "\"user\":1002.0"),
         ("readers[1]", "\"user\":1002", "\"user\":\"1002\""),
