@@ -140,9 +140,9 @@ fn only_a_newer_word_takes_a_doubt_away() {
     assert_eq!(why(&heard, 3000), json!("unfit"));
     assert_eq!(heard.hears(&h, good(3001), 3001), Taken::New, "a newer good one");
     assert_eq!(why(&heard, 3001), Value::Null);
-    assert_eq!(heard.doubts(&h, "l", Why::Apart, 3000), Taken::Dropped, "a doubt that is older than the report");
+    assert_eq!(heard.doubts(&h, "l", Why::Apart, 3000, 3000), Taken::Dropped, "a doubt that is older than the report");
     assert_eq!(why(&heard, 3001), Value::Null);
-    assert_eq!(heard.doubts(&h, "l", Why::Apart, 4000), Taken::New);
+    assert_eq!(heard.doubts(&h, "l", Why::Apart, 4000, 4000), Taken::New);
     assert_eq!(heard.hears(&h, good(3999), 4001), Taken::Dropped, "a report that is older than the doubt");
     assert_eq!(why(&heard, 4001), json!("apart"));
 }
@@ -154,7 +154,7 @@ fn a_stranger_or_another_kind_is_dropped() {
     assert_eq!(hears(&mut heard, &h, lamp("ghost", 0, 60, Some(true), None)), Taken::Dropped);
     assert_eq!(hears(&mut heard, &h, air("t1", 0, 60, Some(0), Some(0), Some(0))), Taken::Dropped);
     assert_eq!(hears(&mut heard, &h, lamp("t3", 0, 60, Some(true), None)), Taken::Dropped);
-    assert_eq!(heard.doubts(&h, "ghost", Why::Silent, 0), Taken::Dropped);
+    assert_eq!(heard.doubts(&h, "ghost", Why::Silent, 0, 0), Taken::Dropped);
     let v = answer(&says::values(&h, &heard, 0, None, "q", &|_| true));
     for t in v["things"].as_array().unwrap() {
         assert_eq!(t["why"], json!("unseen"), "a dropped report must not change anything");
@@ -225,26 +225,43 @@ fn a_doubt_stays_until_the_thing_is_heard_again() {
     let h = one_lamp_home();
     let mut heard = Heard::new();
     hears(&mut heard, &h, lamp("l", 1000, 60, Some(true), Some(4250)));
-    assert_eq!(heard.doubts(&h, "l", Why::Apart, 1500), Taken::New);
+    assert_eq!(heard.doubts(&h, "l", Why::Apart, 1500, 1500), Taken::New);
     let v = answer(&says::values(&h, &heard, 4600, None, "q", &|_| true));
     let t = &v["things"][0];
     assert_eq!(t["why"], json!("apart"));
     assert_eq!(t["values"]["on"], json!(true));
     assert_eq!(t["age"], json!(4));
     assert_eq!(t["holds"], json!(60));
-    assert_eq!(heard.doubts(&h, "l", Why::Apart, 4600), Taken::Same);
+    assert_eq!(heard.doubts(&h, "l", Why::Apart, 4600, 4600), Taken::Same);
     assert_eq!(hears(&mut heard, &h, lamp("l", 5000, 60, Some(true), Some(4250))), Taken::New);
     let v = answer(&says::values(&h, &heard, 5000, None, "q", &|_| true));
     assert_eq!(v["things"][0]["why"], Value::Null);
     let mut heard = Heard::new();
-    assert_eq!(heard.doubts(&h, "l", Why::Silent, 0), Taken::New);
+    assert_eq!(heard.doubts(&h, "l", Why::Silent, 0, 0), Taken::New);
     let v = answer(&says::values(&h, &heard, 0, None, "q", &|_| true));
     let t = &v["things"][0];
     assert_eq!(t["why"], json!("silent"));
     assert_eq!(t["values"], Value::Null);
     assert_eq!(t["age"], Value::Null);
-    assert_eq!(heard.doubts(&h, "l", Why::Silent, 0), Taken::Same);
-    assert_eq!(heard.doubts(&h, "l", Why::Unfit, 0), Taken::New);
+    assert_eq!(heard.doubts(&h, "l", Why::Silent, 0, 0), Taken::Same);
+    assert_eq!(heard.doubts(&h, "l", Why::Unfit, 0, 0), Taken::New);
+}
+
+#[test]
+fn a_doubt_from_the_future_counts_as_one_of_now() {
+    let h = one_lamp_home();
+    for (name, at) in [("a second later", 6000), ("the largest moment", Moment::MAX)] {
+        let mut heard = Heard::new();
+        assert_eq!(heard.doubts(&h, "l", Why::Silent, at, 5000), Taken::New, "{name}");
+        assert_eq!(
+            hears(&mut heard, &h, lamp("l", 4999, 60, Some(true), None)),
+            Taken::Dropped,
+            "{name}: older than now"
+        );
+        assert_eq!(hears(&mut heard, &h, lamp("l", 5000, 60, Some(true), None)), Taken::New, "{name}: heard again");
+        let v = answer(&says::values(&h, &heard, 5000, None, "q", &|_| true));
+        assert_eq!(v["things"][0]["why"], Value::Null, "{name}: the doubt is gone");
+    }
 }
 
 struct Rng(u64);
@@ -483,9 +500,9 @@ fn a_thousand_reports_and_doubts_against_a_small_model() {
         } else {
             let thing = THINGS[rng.below(THINGS.len() as u64) as usize];
             let why = [Why::Silent, Why::Apart, Why::Unfit][rng.below(3) as usize];
-            let at = moment(&mut rng, ms.get(thing).map_or(0, |m| m.last_word), now).min(now);
-            let want = model_doubts(&mut ms, thing, why, at);
-            let got = heard.doubts(&h, thing, why, at);
+            let at = moment(&mut rng, ms.get(thing).map_or(0, |m| m.last_word), now);
+            let want = model_doubts(&mut ms, thing, why, at.min(now));
+            let got = heard.doubts(&h, thing, why, at, now);
             assert_eq!(got, want, "step {step}: doubts {thing}");
         }
         let room: Option<&str> = if step % 7 == 3 { Some(if step % 14 == 3 { "r1" } else { "r3" }) } else { None };

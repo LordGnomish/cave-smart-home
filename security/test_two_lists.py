@@ -17,7 +17,7 @@ from run_program import run_program
 ROOT = Path(__file__).resolve().parents[1]
 SEMGREP = shutil.which("semgrep")
 SHARED = "security/run_program.py"
-KNOWN = [(SHARED, "B404"), (SHARED, "B603")]
+KNOWN = [(SHARED, "B404"), (SHARED, "B603"), (SHARED, "B603")]
 
 
 def read(name):
@@ -38,7 +38,8 @@ class Lists(unittest.TestCase):
         self.assertEqual(len(scan.LISTS["references"]), 9)
 
     def test_new_python_file_that_stands_in_no_list_is_red(self):
-        for name in ("in_no_list.py", "tests/in_no_list.py", "security/in_no_list.py", "scripts/in_no_list.py"):
+        for folder in ("", "tests/", "security/", "scripts/", "contracts/", "house/check/"):
+            name = folder + "in_no_list.py"
             with self.subTest(name=name), self.assertRaisesRegex(GuardError, "explicit scanner scope"):
                 source_path(name)
         with self.assertRaisesRegex(GuardError, "explicit scanner scope"):
@@ -102,11 +103,12 @@ class Verdict(unittest.TestCase):
         self.assert_red("REPORT_FINDINGS_ERRORS", "references", finding, (0, 0))
         self.assert_red("REPORT_FINDINGS_ERRORS", "references", [], (0, 0), [{"check_id": "any"}])
 
-    def test_helper_with_a_finding_is_red_except_for_the_two_of_the_shared_function(self):
+    def test_helper_with_a_finding_is_red_except_for_the_three_of_the_shared_functions(self):
         other = "tests/test_reference.py"
         self.verify("helpers", KNOWN, (0, 1))
-        for findings in ([], KNOWN[:1], [*KNOWN, KNOWN[1]], [*KNOWN, (other, "B603")], [*KNOWN, (SHARED, "B605")],
-                         [KNOWN[0], (SHARED, "B602")], [KNOWN[0], (other, "B603")]):
+        for findings in ([], KNOWN[:1], KNOWN[:2], KNOWN[1:], [*KNOWN, KNOWN[0]], [*KNOWN, KNOWN[1]],
+                         [*KNOWN, (other, "B603")], [*KNOWN, (SHARED, "B605")],
+                         [*KNOWN[:2], (SHARED, "B602")], [*KNOWN[:2], (other, "B603")]):
             self.assert_red("HELPER_FINDINGS", "helpers", findings, (0, 1))
         self.assert_red("SCANNER_EXIT", "helpers", KNOWN, (0, 0))
         self.assert_red("SCANNER_EXIT", "helpers", KNOWN, (1, 1))
