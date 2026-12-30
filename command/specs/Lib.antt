@@ -1,0 +1,83 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- The words that the promises in src/lib.rt are written in.
+
+from Rattle.command.types use
+    At, Command, Device, Different, Done, Lamp, Light, Login, Moment, Off, On, OnItsWay, Record, Report, State,
+    Unknown, Waiting
+from RattleGenerated.Prelude use Bool, None, Option, Some, false, leb, true, ℕ, ◌&&◌, ◌+◌, ◌<◌, ◌≡◌, ◌≤◌, ◌⊎◌
+
+-- There is one, and this is true of it.
+abbrev pub there_is : {A : Type 0} → Option A → (A → Type 0) → Type 0
+there_is None _ = ⊥
+there_is (Some it) holds = holds it
+
+-- The login is open at this moment, the person may do this, the wish is from our own page or app, and it is not
+-- about anything that is known to be no lamp.
+abbrev pub may_ask : Moment → Type 0
+may_ask now = there_is now.login (λ login. (login.closed_by_the_owner ≡ false) × (now.time < login.open_until))
+    × (now.allowed ≡ true) × (now.from_us ≡ true) × ((it : Device) → now.device ≡ Some it → it.kind ≡ Lamp)
+
+-- It is the writer with the highest number, and its time runs.
+abbrev pub may_write : Moment → Type 0
+may_write now = (now.writer ≡ now.highest_writer) × (now.time < now.writes_until)
+
+-- Neither the switch for maintenance nor the protection of the device itself is on.
+abbrev pub nothing_forbids_it : Moment → Type 0
+nothing_forbids_it now = (now.maintenance ≡ false) × there_is now.device (λ it. it.protects_itself ≡ false)
+
+-- The device is there. A brightness is not below the lowest one of this lamp, if it has one, and not above 10000.
+abbrev pub can_do : Moment → ℕ → Light → Type 0
+can_do now number wish = there_is now.device (λ it. (it.number ≡ number) × (it.seen_since_the_start ≡ true)
+    × ((wanted : ℕ) → wish ≡ At wanted → there_is it.lowest (λ lowest. lowest ≤ wanted) × (0 < wanted) × (wanted ≤ 10000)))
+
+-- It came in less than ten seconds ago, and has waited since.
+abbrev pub is_waiting : State → ℕ → Type 0
+is_waiting (Waiting since) now = (since ≤ now) × (now < since + 10000)
+is_waiting _ _ = ⊥
+
+abbrev pub no_hand_since : State → Option Device → Type 0
+no_hand_since (Waiting since) device = there_is device (λ it. (hand : ℕ) → it.last_hand ≡ Some hand → hand < since)
+no_hand_since _ _ = ⊥
+
+abbrev pub asked_by : Record → Option Login → Type 0
+asked_by it login = there_is login (λ login. (it.login ≡ login.number) × (it.person ≡ login.person))
+
+-- The same number with the same login, person, device, wish and time to hold.
+abbrev pub is_this : Record → Command → Option Login → Type 0
+is_this it command login = (it.number ≡ command.number) × asked_by it login × (it.device ≡ command.device)
+    × (it.wish ≡ command.wish) × (it.asks_for ≡ command.asks_for)
+
+-- Only the state may be another one.
+abbrev pub the_same_command : Record → Record → Type 0
+the_same_command one other = record one { state = other.state } ≡ other
+
+abbrev pub is_over : State → Type 0
+is_over (Waiting _) = ⊥
+is_over (OnItsWay _) = ⊥
+is_over _ = Unit
+
+-- Whether what a lamp shows is what was wanted. One that is on and does not say how bright it is does not say enough.
+abbrev pub as_wanted : (wish shown : Light) → (step : ℕ) → Option Bool
+as_wanted Off Off _ = Some true
+as_wanted Off _ _ = Some false
+as_wanted _ Off _ = Some false
+as_wanted On _ _ = Some true
+as_wanted (At _) On _ = None
+as_wanted (At wish) (At shown) step = Some (leb wish (shown + step) && leb shown (wish + step))
+
+-- The device itself has reported about itself after the command went out at `since`, and shows what was wanted, or
+-- something else. A copy that somebody kept is not a report. No lamp shows more than 10000 or has such a step.
+abbrev pub has_shown : Bool → Record → (since now step : ℕ) → Option Report → Type 0
+has_shown so it since now step report = there_is report (λ report. (report.device ≡ it.device)
+    × (report.is_only_a_copy ≡ false) × (since < report.time) × (report.time ≤ now) × (step ≤ 10000)
+    × ((shown : ℕ) → report.shows ≡ At shown → shown ≤ 10000) × (as_wanted it.wish report.shows step ≡ Some so))
+
+-- What may be said of a command that went out at `since`. That it did not happen is not among it.
+abbrev pub is_true : State → Record → (since now step : ℕ) → Option Report → Type 0
+is_true Done it since now step report = has_shown true it since now step report
+is_true Different it since now step report = has_shown false it since now step report
+is_true (OnItsWay at) it since now step report = (at ≡ since) × (since ≤ now) × (now < since + 5000)
+    × ((so : Bool) → ¬ has_shown so it since now step report)
+is_true Unknown it since now step report = ((now < since) ⊎ (since + 5000 ≤ now))
+    × ((so : Bool) → ¬ has_shown so it since now step report)
+is_true (Waiting _) _ _ _ _ _ = ⊥
