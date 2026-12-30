@@ -18,18 +18,6 @@ const NO_NUMBER: &str =
     int open64(const char *way, int flags, int mode) {
         return openat64(-100, strstr(way, \"boot_id\") ? \"/dev/null\" : way, flags, mode); }";
 
-/// The one sentence of a program that does not start. It ends with a 1 and says nothing else. One that hangs is stopped
-/// after ten seconds, and that is another number.
-fn sentence(house: &House, words: &[&str]) -> String {
-    let mut program = Command::new("timeout");
-    program.current_dir(&house.folder).envs(house.environment.clone());
-    program.args(["10", env!("CARGO_BIN_EXE_house")]).args(words);
-    let output = program.output().unwrap();
-    let said = String::from_utf8(output.stderr).unwrap();
-    assert_eq!((output.status.code(), said.lines().count(), output.stdout.len()), (Some(1), 1, 0), "{words:?}: {said}");
-    said.trim_end().to_owned()
-}
-
 #[test]
 fn a_wrong_book_wrong_settings_or_a_taken_port_get_one_sentence_and_no_start() {
     let mut house = House::new("wrong", now(), &[]);

@@ -4,19 +4,9 @@ use crate::*;
 use house::invented::HOME;
 use serde_json::Value;
 use std::collections::BTreeSet;
-use std::io::{BufRead, BufReader, ErrorKind};
+use std::io::ErrorKind;
 
-const LINE: &str = "/api/home/v2/changes";
-const HERE: &str = "event: here\ndata: {}\n\n";
 const NO_PLACE: &str = "There was no place for one more open line.";
-
-/// What comes on a line up to the end of the next word. It is empty when the line has ended.
-fn next_word(line: &mut BufReader<TcpStream>, milliseconds: u64) -> String {
-    line.get_ref().set_read_timeout(Some(Duration::from_millis(milliseconds))).unwrap();
-    let mut word = String::new();
-    while !word.ends_with("\n\n") && line.read_line(&mut word).expect("a word or an end in time") > 0 {}
-    word
-}
 
 /// Lines that say `here` at once, before the home speaks for the first time 200 milliseconds after the start. It speaks
 /// again after 45 seconds, so in between only a 401 wakes them up.

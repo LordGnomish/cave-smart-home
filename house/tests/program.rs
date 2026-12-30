@@ -1,6 +1,7 @@
 //! The program itself, started with a folder and a port of its own, and asked over real connections.
 
 mod program {
+    mod readers;
     mod start;
 
     #[cfg(debug_assertions)]
@@ -12,7 +13,7 @@ mod program {
 use house::wire::{Kind, answer};
 use sha2::{Digest, Sha256};
 use std::fs::{self, DirBuilder, File};
-use std::io::{Read, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::PathBuf;
@@ -23,6 +24,8 @@ use std::{env, thread};
 const DAY: u64 = 86_400_000;
 const VALUES: &str = "/api/home/v2/values?ask=for-this-question-only";
 const NAMES: &str = "/api/home/v2/names?ask=for-this-question-only";
+const LINE: &str = "/api/home/v2/changes";
+const HERE: &str = "event: here\ndata: {}\n\n";
 const RUN: [&str; 2] = ["run", "settings"];
 #[cfg(debug_assertions)] // Only a program that was built for its tests takes their word for the clock.
 const WITH_A_CLOCK: [&str; 3] = ["run", "settings", "clock-is-set"];
@@ -64,6 +67,14 @@ fn now() -> u64 {
     SystemTime::UNIX_EPOCH.elapsed().unwrap().as_millis() as u64
 }
 
+/// What comes on a line up to the end of the next word. It is empty when the line has ended.
+fn next_word(line: &mut BufReader<TcpStream>, milliseconds: u64) -> String {
+    line.get_ref().set_read_timeout(Some(Duration::from_millis(milliseconds))).unwrap();
+    let mut word = String::new();
+    while !word.ends_with("\n\n") && line.read_line(&mut word).expect("a word or an end in time") > 0 {}
+    word
+}
+
 /// For ten seconds at most.
 fn waits_until(what: &str, is_so: impl Fn() -> bool) {
     let start = Instant::now();
@@ -73,10 +84,24 @@ fn waits_until(what: &str, is_so: impl Fn() -> bool) {
     }
 }
 
+/// The one sentence of a program that does not start. It ends with a 1 and says nothing else. One that hangs is stopped
+/// after ten seconds, and that is another number.
+fn sentence(house: &House, words: &[&str]) -> String {
+    let mut program = Command::new("timeout");
+    program.current_dir(&house.folder).envs(house.environment.clone());
+    program.args(["10", env!("CARGO_BIN_EXE_house")]).args(words);
+    let output = program.output().unwrap();
+    let said = String::from_utf8(output.stderr).unwrap();
+    assert_eq!((output.status.code(), said.lines().count(), output.stdout.len()), (Some(1), 1, 0), "{words:?}: {said}");
+    said.trim_end().to_owned()
+}
+
 /// The program and its folder. Both go away with the test, also when it fails.
 struct House {
     folder: PathBuf,
     port: u16,
+    /// What the settings say about the home.
+    home: String,
     child: Option<Child>,
     /// What only the program finds in its environment.
     environment: Vec<(&'static str, PathBuf)>,
@@ -86,7 +111,8 @@ impl House {
     /// It does not run yet. Its book has the sessions `owner` and `guest`, and these.
     fn new(name: &str, latest: u64, more: &[String]) -> House {
         let folder = env::temp_dir().join(format!("house-program-{name}-{}", std::process::id()));
-        let house = House { folder, port: 0, child: None, environment: Vec::new() };
+        let home = r#""home":"invented""#.to_owned();
+        let house = House { folder, port: 0, home, child: None, environment: Vec::new() };
         DirBuilder::new().recursive(true).mode(0o700).create(house.folder.join("home")).unwrap();
         let own = [session("owner", "ada", latest - DAY, latest), session("guest", "ben", latest - DAY, latest)];
         let sessions = [&own[..], more].concat().join(",");
@@ -101,8 +127,8 @@ impl House {
     }
 
     fn settings(&self) -> String {
-        let (port, book) = (self.port, self.book());
-        format!(r#"{{"address":"https://house.test:8443","port":{port},"book":{book:?},"home":"invented"}}"#)
+        let (port, book, home) = (self.port, self.book(), &self.home);
+        format!(r#"{{"address":"https://house.test:8443","port":{port},"book":{book:?},{home}}}"#)
     }
 
     fn program(&self, words: &[&str]) -> Command {
@@ -159,7 +185,8 @@ impl House {
     fn is_killed_after(&mut self, troubles: &[&str]) {
         waits_until("all lines in the log", || self.log().lines().count() > troubles.len());
         self.dies();
-        let start = format!("The house answers on port {}. Its home is invented.", self.port);
+        let home = if self.home.contains("invented") { "invented" } else { "in a file" };
+        let start = format!("The house answers on port {}. Its home is {home}.", self.port);
         assert_eq!(self.log().lines().collect::<Vec<_>>(), [&[start.as_str()], troubles].concat());
     }
 
