@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 /// The most that is read before the empty line has come.
 const HEAD_LIMIT: usize = 16_384;
 const BODY_LIMIT: usize = 262_144;
+const INCOMING_BODY_LIMIT: usize = 8_192;
 const HEADER_LIMIT: usize = 64;
 const TARGET_LIMIT: usize = 256;
 
@@ -60,6 +61,14 @@ pub fn read_head(from: &mut TcpStream, until: Instant) -> Result<Vec<u8>, Troubl
     }
 }
 
+/// The head through its first empty line, and everything that came behind it.
+pub fn cut(bytes: &[u8]) -> (&[u8], &[u8]) {
+    match head_end(bytes) {
+        Some(end) => bytes.split_at(end),
+        None => (bytes, &[]),
+    }
+}
+
 fn head_end(bytes: &[u8]) -> Option<usize> {
     bytes.windows(4).position(|window| window == b"\r\n\r\n").map(|start| start + 4)
 }
@@ -69,6 +78,70 @@ fn time_left(until: Instant) -> Result<Duration, Trouble> {
         Some(left) if !left.is_zero() => Ok(left),
         _ => Err(Trouble::TooLate),
     }
+}
+
+/// The announced body length, provided that it is unambiguous and within the bound.
+pub fn length(head: &Head<'_>) -> Option<usize> {
+    let (transfer_encoding, _) = crate::question::header_value(head.headers, "transfer-encoding");
+    let (expect, _) = crate::question::header_value(head.headers, "expect");
+    if transfer_encoding > 0 || expect > 0 {
+        return None;
+    }
+
+    let (count, value) = crate::question::header_value(head.headers, "content-length");
+    match (count, value) {
+        (0, _) => Some(0),
+        (1, Some(value)) => announced_length(value),
+        _ => None,
+    }
+}
+
+fn announced_length(value: &[u8]) -> Option<usize> {
+    if !value.iter().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    if value.len() > 1 && value.starts_with(b"0") {
+        return None;
+    }
+
+    let length = std::str::from_utf8(value).ok()?.parse::<usize>().ok()?;
+    (length <= INCOMING_BODY_LIMIT).then_some(length)
+}
+
+/// The bytes already begun and exactly as many more as are missing, without reading beyond the body.
+pub fn read_body(from: &mut TcpStream, begun: &[u8], length: usize, until: Instant) -> Result<Vec<u8>, Trouble> {
+    if begun.len() > length || length > INCOMING_BODY_LIMIT {
+        return Err(Trouble::TooLong);
+    }
+
+    let mut body = Vec::with_capacity(length);
+    body.extend_from_slice(begun);
+    let mut chunk = [0_u8; 1024];
+
+    while body.len() < length {
+        let left = time_left(until)?;
+        from.set_read_timeout(Some(left)).map_err(|_| Trouble::Gone)?;
+
+        let room = length - body.len();
+        let width = room.min(chunk.len());
+        let count = match from.read(&mut chunk[..width]) {
+            Ok(0) => return Err(Trouble::Gone),
+            Ok(count) => count,
+            Err(error) => match error.kind() {
+                ErrorKind::Interrupted => continue,
+                ErrorKind::WouldBlock | ErrorKind::TimedOut => {
+                    return Err(Trouble::TooLate);
+                }
+                _ => return Err(Trouble::Gone),
+            },
+        };
+
+        body.extend_from_slice(&chunk[..count]);
+        if Instant::now() >= until {
+            return Err(Trouble::TooLate);
+        }
+    }
+    Ok(body)
 }
 
 /// A right head of HTTP/1.1, cut into its pieces.
@@ -126,6 +199,14 @@ pub enum Kind {
     Nothing,
 }
 
+/// Whether the session cookie is left alone, set to a word, or emptied.
+#[derive(Clone, Copy)]
+pub enum Cookie<'a> {
+    Stays,
+    Is(&'a str),
+    Goes,
+}
+
 /// All bytes of an answer. A number and a kind that do not belong together become a plain 500.
 pub fn answer(status: u16, kind: Kind, body: &[u8]) -> Vec<u8> {
     let valid = valid_pair(status, kind) && body.len() <= BODY_LIMIT;
@@ -154,6 +235,39 @@ pub fn answer(status: u16, kind: Kind, body: &[u8]) -> Vec<u8> {
     bytes.extend_from_slice(b"Connection: close\r\n\r\n");
     bytes.extend_from_slice(body);
     bytes
+}
+
+const COOKIE_START: &str = "Set-Cookie: __Host-cave=";
+const COOKIE_ATTRIBUTES: &str = "; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=";
+
+/// An answer with a session cookie line when one is requested and permitted.
+pub fn answer_with(status: u16, kind: Kind, body: &[u8], cookie: Cookie<'_>) -> Vec<u8> {
+    let fits = status == 200 && kind == Kind::Json && body.len() <= BODY_LIMIT;
+    let line = match cookie {
+        Cookie::Stays => return answer(status, kind, body),
+        Cookie::Is(word) if fits && is_cookie_word(word) => {
+            format!("{COOKIE_START}{word}{COOKIE_ATTRIBUTES}15552000\r\n")
+        }
+        Cookie::Goes if fits => format!("{COOKIE_START}{COOKIE_ATTRIBUTES}0\r\n"),
+        _ => return answer(500, Kind::Nothing, b""),
+    };
+
+    let mut bytes = answer(status, kind, body);
+    let at = match cookie_position(&bytes) {
+        Some(at) => at,
+        None => return answer(500, Kind::Nothing, b""),
+    };
+    drop(bytes.splice(at..at, line.into_bytes()));
+    bytes
+}
+
+fn cookie_position(bytes: &[u8]) -> Option<usize> {
+    const MARKER: &[u8] = b"Cache-Control: no-store\r\n";
+    bytes.windows(MARKER.len()).position(|window| window == MARKER)
+}
+
+fn is_cookie_word(word: &str) -> bool {
+    word.len() == 43 && word.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
 }
 
 fn valid_pair(status: u16, kind: Kind) -> bool {
@@ -221,7 +335,9 @@ pub fn is_gone(from: &TcpStream) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use super::{Cookie, answer_with, length, read_body};
     use super::{HEAD_LIMIT, Kind, Pieces, Trouble, answer, read_head, send};
+    use crate::question::Head;
     use std::io::Write;
     use std::net::{TcpListener, TcpStream};
     use std::thread;
@@ -345,5 +461,45 @@ mod tests {
             "Connection: close\r\n\r\n"
         );
         assert_eq!(bytes.as_slice(), expected.as_bytes());
+    }
+
+    #[test]
+    fn stays_is_byte_for_byte_answer_for_valid_and_invalid_inputs() {
+        let too_long = vec![b'x'; super::BODY_LIMIT + 1];
+        for status in [0, 200, 201, 400, 401, 403, 500, 503, u16::MAX] {
+            for kind in [Kind::Json, Kind::Line, Kind::Nothing] {
+                for body in [&b"body"[..], too_long.as_slice()] {
+                    assert_eq!(
+                        answer_with(status, kind, body, Cookie::Stays),
+                        answer(status, kind, body),
+                        "status {status}, kind {kind:?}, body length {}",
+                        body.len()
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn length_ignores_case_and_refuses_two_content_lengths() {
+        let upper_headers = [("CONTENT-LENGTH", &b"12"[..])];
+        let lower_headers = [("content-length", &b"12"[..])];
+        let two_headers = [("Content-Length", &b"12"[..]), ("content-length", &b"12"[..])];
+        let upper = Head { method: "POST", target: "/", headers: &upper_headers };
+        let lower = Head { method: "POST", target: "/", headers: &lower_headers };
+        let two = Head { method: "POST", target: "/", headers: &two_headers };
+
+        assert_eq!(length(&upper), Some(12));
+        assert_eq!(length(&lower), Some(12));
+        assert_eq!(length(&two), None);
+    }
+
+    #[test]
+    fn read_body_returns_a_complete_beginning_after_the_peer_is_gone() {
+        let (mut server, client) = pair();
+        drop(client);
+        let until = Instant::now() + Duration::from_secs(1);
+
+        assert_eq!(read_body(&mut server, b"body", 4, until).as_deref(), Ok(&b"body"[..]));
     }
 }
