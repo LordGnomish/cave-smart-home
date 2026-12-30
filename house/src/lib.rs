@@ -11,6 +11,7 @@ pub mod inside;
 pub mod invented;
 pub mod keep;
 pub mod line;
+pub mod measure;
 pub mod question;
 pub mod says;
 pub mod settings;
