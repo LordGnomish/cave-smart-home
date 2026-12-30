@@ -61,9 +61,11 @@ GUARD_TOOLS = frozenset({'security/check_repository.py', 'security/test_reposito
 # The check of the whole running house from outside, and the contract that it holds the house to.
 CHECK_OF_THE_HOUSE = frozenset({'contracts/home_2.py', 'house/check/watch.py', 'house/check/test_watch.py',
                                 'house/check/whole_house.py', 'house/check/test_whole_house.py'})
+# What brings a new version onto the machine at home. The owner starts it as root.
+DEPLOYMENT = frozenset({'deploy/house_release.py'})
 # The scanners get two lists with rules of their own. Those for the references are stricter.
 REFERENCES = frozenset(f'{m}.py' for m in APPLICATION_MODULES)
-HELPERS = REFERENCE_TESTS | GUARD_TOOLS | CHECK_OF_THE_HOUSE
+HELPERS = REFERENCE_TESTS | GUARD_TOOLS | CHECK_OF_THE_HOUSE | DEPLOYMENT
 APPROVED_PYTHON_PATHS = REFERENCES | HELPERS
 
 RULES = (

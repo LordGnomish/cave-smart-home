@@ -1,7 +1,6 @@
 name: Research reference tests
 on:
-  pull_request:
-    branches: [main]
+  pull_request: # Also when a part stands on another one that is not in main yet.
   push:
     branches: [main, "prototype-*"]
 

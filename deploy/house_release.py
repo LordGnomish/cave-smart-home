@@ -3,7 +3,8 @@
 
 put verifies both archives before extraction, activates NAME, and checks the API for 15 seconds.
 back exchanges now and before; a second back therefore moves forward again. shows prints the state.
---at selects /opt/house, --ask selects the API base address, and --no-units omits systemctl.
+For a trial --at names another folder than /opt/house, --port another port of the house than 8080, --systemctl
+another program than systemctl, and --no-units leaves it out. The house is asked at 127.0.0.1 and nowhere else.
 
 Examples:
   python3 deploy/house_release.py put NAME programs.tar.gz SHA256 panel.tar.gz SHA256
@@ -11,21 +12,23 @@ Examples:
   python3 deploy/house_release.py shows
 """
 import argparse
+import contextlib
 import fcntl
 import filecmp
 import hashlib
+import http.client
 import os
 from pathlib import Path
 import re
 import shutil
-import subprocess
 import sys
 import stat
 import tarfile
-import tempfile
 import time
-import urllib.error
-import urllib.request
+
+# Only security/run_program.py may start a program.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from security.run_program import ProgramError, run_program
 
 VERSION = re.compile(r"[0-9a-f]{40}")
 DIGEST = re.compile(r"[0-9a-fA-F]{64}")
@@ -111,7 +114,8 @@ def unpack(archive, target, programs):
             source = tar.extractfile(member)
             if source is None:
                 raise Problem(f"unreadable archive member: {member.name}")
-            with source, path.open("xb") as output:
+            place = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o755 if programs else 0o644)
+            with source, os.fdopen(place, "wb") as output:
                 left = member.size
                 while left:
                     block = source.read(min(1024 * 1024, left))
@@ -123,21 +127,8 @@ def unpack(archive, target, programs):
                 os.fsync(output.fileno())
     if programs and seen != PROGRAMS:
         raise Problem("the programs archive must contain exactly house and hue-reader")
-def finish_tree(top):
-    for here, folders, files in os.walk(top, topdown=False):
-        for name in files:
-            path = Path(here, name)
-            executable = path.parent == top and path.name in PROGRAMS
-            os.chown(path, 0, 0)
-            os.chmod(path, 0o755 if executable else 0o644)
-            with path.open("rb") as opened:
-                os.fsync(opened.fileno())
-        for name in folders:
-            path = Path(here, name)
-            os.chown(path, 0, 0)
-            os.chmod(path, 0o755)
-        os.chown(here, 0, 0)
-        os.chmod(here, 0o755)
+def sync_folders(top):
+    for here, _, _ in os.walk(top, topdown=False):
         sync_dir(here)
 def layout(root):
     result = {}
@@ -176,42 +167,35 @@ def prune(base):
             changed = True
     if changed:
         sync_dir(base)
-def restart(skip):
-    if skip:
+def restart(systemctl):
+    if systemctl is None:
         return True
     units = ["house.service", "hue-reader.service"]
     try:
-        subprocess.run(["systemctl", "reset-failed", *units], check=False)
-        subprocess.run(["systemctl", "restart", *units], check=True)
+        run_program([systemctl, "reset-failed", *units], timeout=60)
+        run_program([systemctl, "restart", *units], timeout=120, check=True)
         return True
-    except (OSError, subprocess.CalledProcessError):
+    except (OSError, ProgramError):
         return False
-def alive(address):
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    url = address.rstrip("/") + "/api/home/v2/names"
+def alive(port):
     deadline = time.monotonic() + 15
     while time.monotonic() < deadline:
-        try:
-            with opener.open(url, timeout=1) as response:
-                if response.status in (401, 503):
+        with contextlib.closing(http.client.HTTPConnection("127.0.0.1", port, timeout=1)) as connection:
+            with contextlib.suppress(OSError, http.client.HTTPException):
+                connection.request("GET", "/api/home/v2/names")
+                if connection.getresponse().status in (401, 503):
                     return True
-        except urllib.error.HTTPError as error:
-            code = error.code
-            error.close()
-            if code in (401, 503):
-                return True
-        except (urllib.error.URLError, OSError, ValueError):
-            pass
         time.sleep(0.2)
     return False
-def put(base, address, skip, words):
+def put(base, port, systemctl, words):
     name, programs, programs_sum, panel, panel_sum = words
     if not VERSION.fullmatch(name):
         raise Problem("NAME must be exactly 40 lowercase hexadecimal characters")
     current, previous = selected(base, "now"), selected(base, "before")
     installed, stage, created = base / name, None, False
     try:
-        stage = Path(tempfile.mkdtemp(prefix=".staging-", dir=base))
+        stage = base / f".staging-{os.getpid()}"
+        stage.mkdir()
         programs_copy, panel_copy = stage / ".programs.tar.gz", stage / ".panel.tar.gz"
         checked_archive(programs, programs_sum, programs_copy)
         checked_archive(panel, panel_sum, panel_copy)
@@ -220,7 +204,7 @@ def put(base, address, skip, words):
         unpack(panel_copy, stage / "panel", False)
         programs_copy.unlink()
         panel_copy.unlink()
-        finish_tree(stage)
+        sync_folders(stage)
         if os.path.lexists(installed):
             if not installed.is_dir() or installed.is_symlink() or not same_tree(stage, installed):
                 raise Problem(f"{name} already exists with different bytes; now is unchanged")
@@ -235,13 +219,13 @@ def put(base, address, skip, words):
         if stage is not None:
             shutil.rmtree(stage, ignore_errors=True)
     switch(base, name, current)
-    if restart(skip) and alive(address):
+    if restart(systemctl) and alive(port):
         os.utime(installed, None)
         sync_dir(installed)
         prune(base)
         print(f"{name} runs now; {selected(base, 'before') or 'no version'} is before it.")
         return 0
-    if restore(base, current, previous, address, skip):
+    if restore(base, current, previous, port, systemctl):
         old = f"{current} answers again"
     else:
         old = f"{current} has no verified sign of life" if current else "no old version"
@@ -250,21 +234,21 @@ def put(base, address, skip, words):
         sync_dir(base)
     print(f"No sign of life from {name}; {old}; {current or 'no version'} is selected now.", file=sys.stderr)
     return 1
-def restore(base, current, previous, address, skip):
+def restore(base, current, previous, port, systemctl):
     set_link(base, "before", previous)
     set_link(base, "now", current)
-    restarted = restart(skip)
-    answered = bool(current and alive(address))
+    restarted = restart(systemctl)
+    answered = bool(current and alive(port))
     return restarted and answered
-def back(base, address, skip):
+def back(base, port, systemctl):
     current, previous = selected(base, "now"), selected(base, "before")
     if not current or not previous or current == previous or not (base / previous).is_dir():
         raise Problem("there is no complete earlier version; now is unchanged")
     switch(base, previous, current)
-    if restart(skip) and alive(address):
+    if restart(systemctl) and alive(port):
         print(f"Switched from {current} to {previous}; {previous} runs now and {current} is before it.")
         return 0
-    answers = restore(base, current, previous, address, skip)
+    answers = restore(base, current, previous, port, systemctl)
     result = "answers again" if answers else "has no verified sign of life"
     print(f"{previous} showed no sign of life; {current} is selected and {result}.", file=sys.stderr)
     return 1
@@ -277,13 +261,18 @@ def shows(base):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--at", default="/opt/house", help="release folder (default: /opt/house)")
-    parser.add_argument("--ask", default="http://127.0.0.1:8080", help="API base address, including its port")
+    parser.add_argument("--port", type=int, default=8080, help="port of the house at 127.0.0.1 (default: 8080)")
+    parser.add_argument("--systemctl", default="/usr/bin/systemctl", help="the full path of systemctl")
     parser.add_argument("--no-units", action="store_true", help="do not call systemctl")
     parser.add_argument("command", choices=("put", "back", "shows"))
     parser.add_argument("words", nargs="*")
     args = parser.parse_args()
     if len(args.words) != (5 if args.command == "put" else 0):
         parser.error("put needs NAME PROGRAMS SHA256 PANEL SHA256; back and shows need no arguments")
+    if not Path(args.systemctl).is_absolute():
+        parser.error("--systemctl needs a full path")
+    systemctl = None if args.no_units else args.systemctl
+    os.umask(0o022)  # What is unpacked belongs to root, and everybody else may only read it.
     base = Path(args.at).absolute()
     try:
         base.mkdir(parents=True, exist_ok=True)
@@ -294,9 +283,9 @@ def main():
             fcntl.flock(lock, fcntl.LOCK_EX)
             cleanup(base)
             if args.command == "put":
-                return put(base, args.ask, args.no_units, args.words)
+                return put(base, args.port, systemctl, args.words)
             if args.command == "back":
-                return back(base, args.ask, args.no_units)
+                return back(base, args.port, systemctl)
             shows(base)
             return 0
     except (Problem, OSError, ValueError, tarfile.TarError) as error:

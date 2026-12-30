@@ -36,7 +36,14 @@ Caddy package must create its `caddy` user. Create the two mount points, add the
    [Service]
    IPAddressAllow=192.0.2.7
    ```
-10. Choose a new 40-character lowercase hexadecimal NAME and verify both SHA-256 values yourself:
+10. Make the book, once. The house does not start without one, and the next step waits for its sign of life.
+    Verify the SHA-256 value of `programs.tar.gz` yourself before:
+    ```sh
+    install -d /opt/house/first && tar -xzf programs.tar.gz -C /opt/house/first house
+    sudo -u house /opt/house/first/house first /etc/house/settings.json
+    rm -r /opt/house/first
+    ```
+11. Choose a new 40-character lowercase hexadecimal NAME and verify both SHA-256 values yourself:
     ```sh
     python3 deploy/house_release.py put NAME programs.tar.gz PROGRAMS_SHA256 panel.tar.gz PANEL_SHA256
     ```
