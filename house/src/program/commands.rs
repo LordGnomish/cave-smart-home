@@ -80,29 +80,28 @@ pub fn first(settings: &Settings, clock: &Clock) -> Result<(), String> {
             "The house says no. Somebody is known here already, or its clock does not count.",
         )
     };
-    match [settings.book(), settings.last_book()].map(|way| fs::symlink_metadata(way).is_ok()) {
+    let look = || [settings.book(), settings.last_book()].map(|way| fs::symlink_metadata(way).is_ok());
+    // A pair may belong to the running house, which holds both locks.
+    if matches!(look(), [true, true]) {
+        return link();
+    }
+    lie_on_two_disks(settings)?;
+    let keepers = takes_both(settings)?;
+    // The first look was without the locks. Another command may have made a pair in between.
+    match look() {
         [false, false] => {
-            lie_on_two_disks(settings)?;
-            let keepers = takes_both(settings)?;
-            // The first look was without the locks. Another command may have made a pair in between.
-            match [settings.book(), settings.last_book()].map(|way| fs::symlink_metadata(way).is_ok()) {
-                [false, false] => {
-                    let latest = clock.look().machine.ok_or(NO_CLOCK)?;
-                    let book = Written { latest, new_owner_key: None, people: Vec::new(), sessions: Vec::new() };
-                    writes_both(&book, keepers)?;
-                    says(
-                        "A new book was made. Nobody is known here yet.\nStart the house now. Then this command gets the first link.\n",
-                    )
-                }
-                [true, true] => {
-                    // The running house needs both locks before it can hear the request for this link.
-                    drop(keepers);
-                    link()
-                }
-                _ => Err(format!("{ONE_IS_MISSING} {FROM_A_BACKUP}")),
-            }
+            let latest = clock.look().machine.ok_or(NO_CLOCK)?;
+            let book = Written { latest, new_owner_key: None, people: Vec::new(), sessions: Vec::new() };
+            writes_both(&book, keepers)?;
+            says(
+                "A new book was made. Nobody is known here yet.\nStart the house now. Then this command gets the first link.\n",
+            )
         }
-        [true, true] => link(),
+        [true, true] => {
+            // The running house needs both locks before it can hear the request for this link.
+            drop(keepers);
+            link()
+        }
         _ => Err(format!("{ONE_IS_MISSING} {FROM_A_BACKUP}")),
     }
 }
