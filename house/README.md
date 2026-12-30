@@ -13,6 +13,7 @@ The parts of the house, each in a file of its own. Most of them have no network,
 - `link`: how a new device gets in. The owner asks for a link, both screens show the same six digits, he accepts, and the first signature makes the key count. After a few minutes, five wrong tries or the end of his session a link is dead.
 - `two_files`: the book, and a second file on another disk that says which book is the last one. So a backup that is put back is noticed.
 - `asks`: what is asked at the door, from the name of a question and its body to one of sixteen questions. Whatever has another form is no question.
+- `written`: the book as it stands on the disk, in its second form: people with their keys, and who has signed in. It knows the text and decides nothing. A refusal names the place and never what stands there.
 - `forms`: the forms of the small texts that these parts hand to each other.
 - `line`: which word goes out on an open line, and when. Before each word the proved decision is asked again. `Places` counts the open lines.
 - `settings`: what the owner has written down for the program: our own address, the port, the file of the book, and which home it is. A refusal names the place and says how it has to look, and never what stands there.
