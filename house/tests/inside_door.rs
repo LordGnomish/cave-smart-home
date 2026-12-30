@@ -131,7 +131,7 @@ fn ask_clocks(
     session: Option<&str>,
     clocks: Clocks,
 ) -> Reply {
-    house.inside.knocks(Knock { name, body, address, session, from_us: true }, clocks)
+    house.inside.knocks(Knock { name, body: body.as_bytes(), address, session, from_us: true }, clocks)
 }
 
 fn ask(house: &mut House, address: &str, name: &str, body: &str, session: Option<&str>, at: u64) -> Reply {
@@ -182,7 +182,7 @@ fn body(value: &Value) -> String {
     value.to_string()
 }
 
-fn to_sign_in(house: &mut House, address: &str, phone: &Device, session: Option<&str>, at: u64) -> (String, Value) {
+fn to_sign_in(house: &mut House, address: &str, session: Option<&str>, at: u64) -> (String, Value) {
     let reply = ask(house, address, "to-sign-in", "{}", session, at);
     assert_eq!((reply.status, reply.why), (200, None), "to-sign-in");
     let asked = parse(&reply.body);
@@ -191,7 +191,7 @@ fn to_sign_in(house: &mut House, address: &str, phone: &Device, session: Option<
 }
 
 fn sign_in(house: &mut House, address: &str, phone: &Device, session: Option<&str>, at: u64) -> Reply {
-    let (ticket, options) = to_sign_in(house, address, phone, session, at);
+    let (ticket, options) = to_sign_in(house, address, session, at);
     let signed = parse(&ready(phone, &options).authentication());
     let body = body(&json!({ "ticket": ticket, "signed": signed }));
     ask(house, address, "sign-in", &body, session, at)
@@ -319,12 +319,12 @@ fn sign_out_end_and_take_key_end_their_own_lines_in_the_same_step() {
 
     let reply = ask(&mut house, A1, "take-key", &body(&json!({ "person": "first", "key": "kf" })), Some(&owner), 1000);
     assert_eq!((reply.status, reply.keeps, reply.why), (200, true, None));
-    assert_eq!(flags.each_ref().map(dropped).collect::<Vec<_>>(), vec![false, true, false]);
+    assert_eq!(flags.each_ref().map(dropped), [false, true, false]);
     assert!(ended(&mut house, lines[1], 1000));
 
     let reply = ask(&mut house, A1, "end", &body(&json!({ "session": mark(&second) })), Some(&owner), 1000);
     assert_eq!((reply.status, reply.keeps, reply.why), (200, true, None));
-    assert_eq!(flags.each_ref().map(dropped).collect::<Vec<_>>(), vec![false, true, true]);
+    assert_eq!(flags.each_ref().map(dropped), [false, true, true]);
     assert!(ended(&mut house, lines[2], 1000));
 
     let reply = ask(&mut house, A1, "sign-out", "{}", Some(&owner), 1000);
