@@ -5,6 +5,7 @@
 //! `src/main.rs`.
 
 pub mod book;
+pub mod forms;
 pub mod heard;
 pub mod home;
 pub mod inside;
@@ -16,5 +17,6 @@ pub mod passkey;
 pub mod question;
 pub mod says;
 pub mod settings;
+pub mod ticket;
 pub mod told;
 pub mod wire;

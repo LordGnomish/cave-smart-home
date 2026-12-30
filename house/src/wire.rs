@@ -1,5 +1,6 @@
 //! One question and one answer over one connection, with a bound for everything that comes in.
 
+use crate::forms::is_word;
 use crate::question::Head;
 use httparse::{EMPTY_HEADER, Request, Status};
 use std::io::{ErrorKind, Read, Write};
@@ -108,11 +109,13 @@ fn announced_length(value: &[u8]) -> Option<usize> {
     (length <= INCOMING_BODY_LIMIT).then_some(length)
 }
 
-/// The bytes already begun and exactly as many more as are missing, without reading beyond the body.
+/// The bytes already begun and exactly as many more as are missing, without reading beyond the body. After `until` there
+/// is no body, also when all of it is there already.
 pub fn read_body(from: &mut TcpStream, begun: &[u8], length: usize, until: Instant) -> Result<Vec<u8>, Trouble> {
     if begun.len() > length || length > INCOMING_BODY_LIMIT {
         return Err(Trouble::TooLong);
     }
+    time_left(until)?;
 
     let mut body = Vec::with_capacity(length);
     body.extend_from_slice(begun);
@@ -245,7 +248,7 @@ pub fn answer_with(status: u16, kind: Kind, body: &[u8], cookie: Cookie<'_>) -> 
     let fits = status == 200 && kind == Kind::Json && body.len() <= BODY_LIMIT;
     let line = match cookie {
         Cookie::Stays => return answer(status, kind, body),
-        Cookie::Is(word) if fits && is_cookie_word(word) => {
+        Cookie::Is(word) if fits && is_word(word) => {
             format!("{COOKIE_START}{word}{COOKIE_ATTRIBUTES}15552000\r\n")
         }
         Cookie::Goes if fits => format!("{COOKIE_START}{COOKIE_ATTRIBUTES}0\r\n"),
@@ -264,10 +267,6 @@ pub fn answer_with(status: u16, kind: Kind, body: &[u8], cookie: Cookie<'_>) -> 
 fn cookie_position(bytes: &[u8]) -> Option<usize> {
     const MARKER: &[u8] = b"Cache-Control: no-store\r\n";
     bytes.windows(MARKER.len()).position(|window| window == MARKER)
-}
-
-fn is_cookie_word(word: &str) -> bool {
-    word.len() == 43 && word.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
 }
 
 fn valid_pair(status: u16, kind: Kind) -> bool {

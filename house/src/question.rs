@@ -1,3 +1,4 @@
+use crate::forms::is_word;
 use std::fmt;
 
 const COOKIE_NAME: &[u8] = b"__Host-cave";
@@ -141,13 +142,12 @@ fn cookie_session(bytes: &[u8]) -> Option<String> {
         if name != COOKIE_NAME {
             continue;
         }
-        if session.is_some() || !is_session_word(word) {
+        if session.is_some() {
             return None;
         }
-        session = Some(word);
+        session = Some(std::str::from_utf8(word).ok().filter(|word| is_word(word))?);
     }
-    let word = session?;
-    std::str::from_utf8(word).ok().map(str::to_owned)
+    session.map(str::to_owned)
 }
 
 fn trim_spaces(mut bytes: &[u8]) -> &[u8] {
@@ -164,10 +164,6 @@ fn trim_spaces(mut bytes: &[u8]) -> &[u8] {
         bytes = rest;
     }
     bytes
-}
-
-fn is_session_word(word: &[u8]) -> bool {
-    word.len() == 43 && word.iter().all(|byte| byte.is_ascii_alphanumeric() || *byte == b'-' || *byte == b'_')
 }
 
 /// How often a header stands there, and the value that stands there last.

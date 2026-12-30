@@ -322,6 +322,18 @@ fn a_client_that_says_nothing_is_too_late() {
 }
 
 #[test]
+fn a_body_that_is_whole_after_its_time_is_too_late() {
+    let mut conn = connect(|_client, wait| {
+        let _ = wait.recv();
+    });
+    for (name, begun, length) in [("no body at all", &b""[..], 0), ("all of it came with the head", &b"hello"[..], 5)] {
+        assert_eq!(conn.body(begun, length, Duration::ZERO).0, Err(Trouble::TooLate), "{name}");
+        assert_eq!(conn.body(begun, length, PATIENCE).0.as_deref(), Ok(begun), "{name}, in time");
+    }
+    conn.finish();
+}
+
+#[test]
 fn a_client_that_closes_in_the_middle_is_gone() {
     let mut conn = connect(|mut client, _wait| {
         client.write_all(b"ab").expect("send two bytes");
