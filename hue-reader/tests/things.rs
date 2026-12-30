@@ -283,7 +283,7 @@ fn says_table_covers_every_kind_power_and_brightness() {
                 let name = format!("{kind:?}, {power:?}, brightness {brightness:?}");
                 let expected = if kind == Kind::Plug {
                     Word::Doubt { thing: "lamp-1".to_owned(), at: 1200, why: Why::Unfit }
-                } else if power == Power::Unknown {
+                } else if kind != Kind::SurelyALamp || power == Power::Unknown {
                     Word::Doubt { thing: "lamp-1".to_owned(), at: 1200, why: Why::Silent }
                 } else {
                     Word::Report {

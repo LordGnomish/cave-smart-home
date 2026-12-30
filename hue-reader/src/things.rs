@@ -102,7 +102,10 @@ impl Line {
         match found {
             None => doubt(Why::Silent),
             Some(lamp) if lamp.kind == Kind::Plug => doubt(Why::Unfit),
-            Some(lamp) if lamp.power == Power::Unknown => doubt(Why::Silent),
+            // As long as nobody knows its kind it may be a plug, so it is not told as a lamp.
+            Some(lamp) if lamp.kind != Kind::SurelyALamp || lamp.power == Power::Unknown => {
+                doubt(Why::Silent)
+            }
             Some(lamp) => Word::Report {
                 thing: self.thing.clone(),
                 at,
