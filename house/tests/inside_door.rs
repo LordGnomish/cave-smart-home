@@ -329,7 +329,7 @@ fn sign_out_end_and_take_key_end_their_own_lines_in_the_same_step() {
 
     let reply = ask(&mut house, A1, "sign-out", "{}", Some(&owner), 1000);
     assert_eq!((reply.status, reply.cookie, reply.keeps), (200, Cookie::Goes, true));
-    assert!(flags.iter().all(|flag| dropped(flag)));
+    assert!(flags.iter().all(dropped));
     for line in lines {
         assert!(ended(&mut house, line, 1000));
     }
@@ -351,7 +351,7 @@ fn a_session_over_by_time_at_the_door_is_401_gone_from_the_disk_and_its_line_end
 
     let disk = house.disk.lock().unwrap();
     let last = parse(disk.kept.last().unwrap());
-    assert!(last["sessions"].as_array().map_or(true, |sessions| sessions.is_empty()));
+    assert!(last["sessions"].as_array().is_none_or(|sessions| sessions.is_empty()));
 }
 
 #[test]
@@ -424,7 +424,7 @@ fn a_disk_that_says_no_hides_a_kept_answer_and_ends_every_line() {
 
     let reply = ask(&mut house, A1, "take-key", &body(&json!({ "person": "guest", "key": "kg" })), Some(&owner), 1000);
     assert!(empty_503(&reply), "{} {:?}", reply.status, reply.why);
-    assert!(flags.iter().all(|flag| dropped(flag)));
+    assert!(flags.iter().all(dropped));
     for line in lines {
         assert!(ended(&mut house, line, 1000));
     }
@@ -451,7 +451,7 @@ fn owner_again_sign_in_ends_every_session_and_drops_every_tied_thing() {
     bring(&mut house, A3, &mut cy, &link, None, 0);
     let again = session_word(sign_in(&mut house, A3, &cy, None, 0));
 
-    assert!(flags.iter().all(|flag| dropped(flag)));
+    assert!(flags.iter().all(dropped));
     for line in lines {
         assert!(ended(&mut house, line, 0));
     }
