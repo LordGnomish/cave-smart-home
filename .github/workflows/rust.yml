@@ -16,6 +16,7 @@ jobs:
       - run: cargo --locked fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
+      - run: cargo test --locked --release
   decisions:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
