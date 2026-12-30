@@ -265,7 +265,7 @@ fn sign_in_keeps_the_book_before_the_cookie_and_home_questions_work_around_it() 
 fn no_clock_answers_503_for_all_sixteen_questions_and_writes_nothing() {
     let word = "o".repeat(43);
     let mut house =
-        new_house(book(1000, vec![person("owner", true, "k", 1)], vec![session(&word, "owner", "k", 0, 1000, 1000)]));
+        new_house(book(1000, vec![person("owner", true, "aw", 1)], vec![session(&word, "owner", "aw", 0, 1000, 1000)]));
     for name in NAMES {
         let reply = ask_clocks(&mut house, A1, name, "{}", Some(&word), no_clock());
         assert!(empty_503(&reply), "{name}: {} {:?}", reply.status, reply.why);
@@ -282,8 +282,8 @@ fn the_eleventh_question_without_a_session_is_too_many_but_an_open_session_is_an
     let unknown = "u".repeat(43);
     let mut house = new_house(book(
         MONTH,
-        vec![person("owner", true, "k", 1)],
-        vec![session(&owner, "owner", "k", 0, MONTH, MONTH), session(&over, "owner", "k", 0, 0, 0)],
+        vec![person("owner", true, "aw", 1)],
+        vec![session(&owner, "owner", "aw", 0, MONTH, MONTH), session(&over, "owner", "aw", 0, 0, 0)],
     ));
     for (index, name) in NAMES.iter().take(10).enumerate() {
         let reply = ask(&mut house, A1, name, "{}", None, MONTH);
@@ -303,11 +303,11 @@ fn sign_out_end_and_take_key_end_their_own_lines_in_the_same_step() {
     let first = "f".repeat(43);
     let second = "s".repeat(43);
     let people =
-        vec![person("owner", true, "ko", 1), person("first", false, "kf", 2), person("second", false, "ks", 3)];
+        vec![person("owner", true, "a28", 1), person("first", false, "a2Y", 2), person("second", false, "a3M", 3)];
     let sessions = vec![
-        session(&owner, "owner", "ko", 0, 1000, 1000),
-        session(&first, "first", "kf", 0, 1000, 1000),
-        session(&second, "second", "ks", 0, 1000, 1000),
+        session(&owner, "owner", "a28", 0, 1000, 1000),
+        session(&first, "first", "a2Y", 0, 1000, 1000),
+        session(&second, "second", "a3M", 0, 1000, 1000),
     ];
     let mut house = new_house(book(1000, people, sessions));
     let lines = [
@@ -317,7 +317,7 @@ fn sign_out_end_and_take_key_end_their_own_lines_in_the_same_step() {
     ];
     let flags = lines.map(|line| tie(&mut house, line));
 
-    let reply = ask(&mut house, A1, "take-key", &body(&json!({ "person": "first", "key": "kf" })), Some(&owner), 1000);
+    let reply = ask(&mut house, A1, "take-key", &body(&json!({ "person": "first", "key": "a2Y" })), Some(&owner), 1000);
     assert_eq!((reply.status, reply.keeps, reply.why), (200, true, None));
     assert_eq!(flags.each_ref().map(dropped), [false, true, false]);
     assert!(ended(&mut house, lines[1], 1000));
@@ -339,19 +339,19 @@ fn sign_out_end_and_take_key_end_their_own_lines_in_the_same_step() {
 fn a_session_over_by_time_at_the_door_is_401_gone_from_the_disk_and_its_line_ends() {
     let word = "o".repeat(43);
     let mut house =
-        new_house(book(1000, vec![person("owner", true, "k", 1)], vec![session(&word, "owner", "k", 0, 0, 1000)]));
+        new_house(book(1000, vec![person("owner", true, "aw", 1)], vec![session(&word, "owner", "aw", 0, 0, 1000)]));
     let line = open_line(&mut house, &word, 1000);
     let flag = tie(&mut house, line);
 
-    let reply = ask(&mut house, A1, "me", "{}", Some(&word), MONTH);
+    let reply = ask(&mut house, A1, "me", "{}", Some(&word), MONTH + 2_000);
     assert_eq!((reply.status, reply.why), (401, Some(No::SignedOut)));
     assert!(reply.keeps);
     assert!(dropped(&flag));
-    assert!(ended(&mut house, line, MONTH));
+    assert!(ended(&mut house, line, MONTH + 2_000));
 
     let disk = house.disk.lock().unwrap();
     let last = parse(disk.kept.last().unwrap());
-    assert!(last["sessions"].as_array().is_none_or(|sessions| sessions.is_empty()));
+    assert!(last["sessions"].as_array().is_some_and(Vec::is_empty));
 }
 
 #[test]
@@ -359,7 +359,7 @@ fn first_and_owner_again_say_what_the_door_says_and_need_a_clock() {
     let mut empty = new_house(empty_book());
     assert!(empty.inside.first(&mark(&"l".repeat(43)), clocks(0)));
 
-    let mut with_owner = new_house(book(1000, vec![person("owner", true, "k", 1)], Vec::new()));
+    let mut with_owner = new_house(book(1000, vec![person("owner", true, "aw", 1)], Vec::new()));
     assert_eq!(format!("{:?}", with_owner.inside), "Inside { .. }");
     assert!(!with_owner.inside.first(&mark(&"l".repeat(43)), clocks(1000)));
     assert!(with_owner.inside.owner_again(&mark(&"m".repeat(43)), clocks(1000)));
@@ -371,19 +371,20 @@ fn first_and_owner_again_say_what_the_door_says_and_need_a_clock() {
 fn a_use_at_the_door_goes_to_the_disk_once_a_minute_not_each_question() {
     let word = "o".repeat(43);
     let mut house =
-        new_house(book(0, vec![person("owner", true, "k", 1)], vec![session(&word, "owner", "k", 0, 0, 0)]));
+        new_house(book(0, vec![person("owner", true, "aw", 1)], vec![session(&word, "owner", "aw", 0, 0, 0)]));
     for at in [0, 1000, 59_000] {
         let reply = ask(&mut house, A1, "me", "{}", Some(&word), at);
         assert_eq!((reply.status, reply.why), (200, None), "{at}");
     }
     assert!(house.disk.lock().unwrap().kept.is_empty());
+    assert!(house.inside.keeps(clocks(60_000)));
 
     let reply = ask(&mut house, A1, "me", "{}", Some(&word), 61_000);
     assert_eq!((reply.status, reply.why), (200, None));
     {
         let disk = house.disk.lock().unwrap();
         assert_eq!(disk.kept.len(), 1);
-        assert_eq!(parse(&disk.kept[0])["sessions"][0]["last_used"], json!(61_000));
+        assert_eq!(parse(&disk.kept[0])["sessions"][0]["last_used"], json!(59_000));
     }
 
     let reply = ask(&mut house, A1, "me", "{}", Some(&word), 62_000);
