@@ -3,7 +3,7 @@
 pub use crate::device::{Device, ORIGIN, parse, ready};
 pub use house::book_2::Book;
 pub use house::door::{Chance, Cookie, Door, Knock, No, Reply};
-pub use house::door_says::{mark, word};
+pub use house::door_says::{invited, mark, person_id, word};
 pub use house::passkey::{Key, Passkeys};
 pub use house::question::Address;
 pub use house::written::{Key as WrittenKey, Person, Session, Written};
@@ -115,8 +115,14 @@ pub fn quoted(text: &str) -> String {
 pub fn invite_body(person: Option<&str>) -> String {
     json!({"person": person, "name": "Robin"}).to_string()
 }
+pub fn look_body(link: &str) -> String {
+    json!({"link": link}).to_string()
+}
 pub fn yes_body(ticket: &str, signed: &str) -> String {
     format!("{{\"ticket\":{},\"signed\":{}}}", quoted(ticket), signed)
+}
+pub fn person_at(number: u8) -> String {
+    format!("person-{number:016x}")
 }
 
 pub struct Rig {
@@ -219,6 +225,14 @@ impl Rig {
         (id, device)
     }
 
+    pub fn add_person(&mut self, number: u8) {
+        let device = device(&format!("person-{number}"), number.wrapping_add(60), [number; 16]);
+        let key = enroll(&device, [number; 16], "Robin");
+        let id = person_at(number);
+        let made = self.clock;
+        self.edit(|written| written.people.push(person(&id, "Robin", [number; 16], &key, false, made)));
+    }
+
     pub fn ask(&mut self, case: &str, name: &str, body: &str, session: Option<&str>, from_us: bool) -> Reply {
         let _ = self.book.time(Some(self.clock));
         let before = self.book.written().clone();
@@ -301,6 +315,12 @@ pub fn bring_waiting(rig: &mut Rig, link: &str, tag: u8) -> String {
     let body = format!("{{\"link\":{},\"ticket\":{},\"made\":{}}}", quoted(link), quoted(ticket), made);
     let reply = rig.ok("bring setup", "bring", &body, None);
     parse(&reply.body)["digits"].as_str().unwrap().to_owned()
+}
+
+pub fn waiting_link(rig: &mut Rig, tag: u8) -> (String, String) {
+    let link = invited_link(rig, OTHER);
+    let digits = bring_waiting(rig, &link, tag);
+    (link, digits)
 }
 
 pub fn expected_people(rig: &Rig, main_here: bool, waits: Option<(&str, bool)>) -> String {

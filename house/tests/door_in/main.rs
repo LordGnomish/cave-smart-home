@@ -3,6 +3,7 @@
 #[path = "../device/mod.rs"]
 mod device;
 mod lab;
+mod links;
 
 use lab::*;
 

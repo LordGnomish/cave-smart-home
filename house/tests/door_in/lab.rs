@@ -12,6 +12,7 @@ pub use serde_json::{Value, json};
 pub const START: u64 = 1_000_000;
 pub const ASKER: &str = "192.0.2.1";
 pub const OTHER: &str = "192.0.2.2";
+pub const THIRD: &str = "192.0.2.3";
 
 pub fn make_device(seed: u8, id: &str) -> Device {
     Device { seed: [seed; 32], id: id.as_bytes().to_vec(), ..Device::default() }
@@ -207,6 +208,14 @@ impl Lab {
     pub fn accept(&mut self, session: &str, pending: &Pending) {
         let body = json!({ "person": pending.person, "digits": pending.digits }).to_string();
         self.ok_empty("accept", "accept", &body, Some(session));
+    }
+
+    pub fn bad_bring(&mut self, link: &str, base: &Device, case: &str) {
+        let mut offer = self.offer(link, None, base);
+        offer.device.origin = "https://wrong.example".to_owned();
+        let reply = self.try_bring(link, &offer.ticket, &offer.device);
+        no_shape(&reply, case, 403);
+        assert!(matches!(reply.why, Some(No::Passkey(_))), "{case}: reason");
     }
 }
 

@@ -2,6 +2,7 @@
 
 #[path = "../device/mod.rs"]
 mod device;
+mod people;
 mod rig;
 
 use rig::*;
