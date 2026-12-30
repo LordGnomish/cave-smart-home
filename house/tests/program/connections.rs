@@ -76,6 +76,45 @@ fn the_fifth_line_of_a_session_gets_503_until_a_client_is_gone() {
 }
 
 #[test]
+fn a_byte_on_an_open_line_ends_it_whether_its_client_stays_or_goes() {
+    let mut house = House::new("a-byte", now(), &[]);
+    house.starts(&WITH_A_CLOCK);
+    let opens = || {
+        let mut line = BufReader::new(house.sends(&head(APP, LINE, "guest")));
+        next_word(&mut line, 10_000).ends_with(HERE).then_some(line)
+    };
+    let [quiet, mut stays, mut goes, also_quiet] = [(); 4].map(|()| opens().expect("a place"));
+    stays.get_mut().write_all(b"x").unwrap();
+    goes.get_mut().write_all(b"x").unwrap();
+    drop(goes);
+    while !next_word(&mut stays, 10_000).is_empty() {}
+    thread::sleep(Duration::from_secs(1));
+    let [one, other] = [(); 2].map(|()| opens().expect("the places of both are free"));
+    assert!([&quiet, &also_quiet, &one, &other].iter().all(|line| is_open(line.get_ref())));
+    assert!(opens().is_none(), "nobody else has left");
+    house.is_killed_after(&[NO_PLACE]);
+}
+
+#[test]
+fn sixteen_open_lines_leave_room_for_sixty_questions_at_once() {
+    let latest = now();
+    let more = ["third", "fourth", "fifth"].map(|name| session(name, "ben", latest - DAY, latest));
+    let mut house = House::new("sixteen", latest, &more);
+    house.starts(&WITH_A_CLOCK);
+    let all = ["owner", "guest", "third", "fourth"].repeat(4);
+    let mut lines: Vec<_> = all.iter().map(|one| BufReader::new(house.sends(&head(BROWSER, LINE, one)))).collect();
+    assert!(lines.iter_mut().all(|line| next_word(line, 1_000).ends_with(HERE)));
+    assert_eq!(house.asks(&head(BROWSER, LINE, "fifth")).as_bytes(), answer(503, Kind::Nothing, b""));
+    let questions: Vec<TcpStream> = (0..60).map(|_| house.sends(&head(APP, NAMES, "fifth"))).collect();
+    for (number, question) in questions.into_iter().enumerate() {
+        let answer = std::io::read_to_string(question).unwrap();
+        assert!(answer.starts_with("HTTP/1.1 200 ") && answer.ends_with("]}"), "question {number}: {answer}");
+    }
+    assert!(lines.iter().all(|line| is_open(line.get_ref())));
+    house.is_killed_after(&[NO_PLACE]);
+}
+
+#[test]
 fn when_the_disk_says_no_all_lines_end_at_once_and_say_nothing_more() {
     let latest = now();
     let over = session("unused", "ada", latest - 90 * DAY, latest - 31 * DAY);

@@ -5,16 +5,28 @@ use house::heard::Moment;
 use house::inside::Trouble;
 use std::collections::BTreeMap;
 use std::io::{self, Write};
-use std::sync::Mutex;
 use std::sync::mpsc::{self, SyncSender};
+use std::sync::{Mutex, Once};
+use std::time::Duration;
 use std::{process, thread};
 
 /// Between two lines about the same kind of trouble.
 const PAUSE: Moment = 60_000;
 
-/// The one sentence of a program that ends. It goes past the queue and waits until somebody has taken it.
+/// The one sentence of a program that ends. It goes past the queue. Whoever reads the log has half a second for it, and
+/// then the program ends, whatever has become of the sentence.
 pub fn ends(sentence: &str) -> ! {
-    let _ = io::stderr().write_all(format!("{sentence}\n").as_bytes());
+    // Many threads can come here at the same moment, and only the first one speaks.
+    static FIRST: Once = Once::new();
+    let line = format!("{sentence}\n");
+    // Only a thread of its own waits for whoever reads the log. When the machine gives none, the sentence is lost.
+    let writes = move || {
+        let _ = io::stderr().write_all(line.as_bytes());
+        process::exit(1)
+    };
+    FIRST.call_once(|| drop(thread::Builder::new().spawn(writes)));
+    // This asks no clock, because a clock that has failed can be the reason for the end.
+    thread::sleep(Duration::from_millis(500));
     process::exit(1)
 }
 

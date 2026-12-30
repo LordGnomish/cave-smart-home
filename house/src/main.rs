@@ -19,12 +19,16 @@ use std::ffi::{OsStr, OsString};
 use std::io::{self, Read};
 use std::net::{Ipv4Addr, TcpListener};
 use std::os::unix::fs::OpenOptionsExt;
-use std::{env, fs::File};
+use std::{env, fs::File, panic};
 
 #[cfg(not(any(test, panic = "abort")))]
 compile_error!("a thread that stops in the middle has to end the whole program, see Cargo.toml");
 
 fn main() {
+    // A thread that stops in the middle ends the program in the same way. It says where that was, and never a value.
+    panic::set_hook(Box::new(|about| {
+        log::ends(&format!("stopped: {}.", about.location().unwrap_or(panic::Location::caller())))
+    }));
     if let Err(sentence) = does(env::args_os().skip(1).collect()) {
         log::ends(&sentence);
     }

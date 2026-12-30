@@ -1,29 +1,29 @@
 //! The two clocks of the machine. No other file looks at a clock of the kernel, and no other file has unsafe code.
 
-use super::log;
+use super::note::Note;
+use super::{log, unbroken};
 use house::heard::Moment;
 use house::inside::Clocks;
-use std::os::unix::fs::OpenOptionsExt;
+use std::env;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::{SystemTime, UNIX_EPOCH};
-use std::{env, fs::File, path::PathBuf};
 
 /// The clock of the machine. It counts when it was set once since the machine has started. The kernel takes its word back
 /// after some hours without a time service, and a clock that was right does not become wrong by that.
 pub struct Clock {
     was_set: AtomicBool,
-    /// An empty file that says the same to the next start of this program.
-    note: Option<PathBuf>,
-    has_note: AtomicBool,
+    /// The place of a note for the next start of this program, until the note is left there.
+    note: Mutex<Option<Note>>,
 }
 
 impl Clock {
     pub fn new(a_test_says_it_was_set: bool) -> Clock {
-        // systemd names the folder of the unit here. It is empty after each start of the machine.
-        let folder = env::var_os("RUNTIME_DIRECTORY").map(PathBuf::from).filter(|folder| folder.is_absolute());
-        let note = folder.map(|folder| folder.join("clock-was-set"));
-        let was_set = a_test_says_it_was_set || note.as_ref().is_some_and(|note| note.exists());
-        Clock { was_set: was_set.into(), note, has_note: false.into() }
+        // systemd names the folder of the unit here. What a test says is not true, so it gets into no note.
+        let folder = env::var_os("RUNTIME_DIRECTORY").filter(|_| !a_test_says_it_was_set);
+        let note = folder.and_then(|folder| Note::place(folder.as_ref()));
+        let counts = note.as_ref().is_some_and(Note::counts);
+        Clock { was_set: (a_test_says_it_was_set || counts).into(), note: Mutex::new(note.filter(|_| !counts)) }
     }
 
     /// Both clocks now. The machine shows a time only when its clock counts.
@@ -35,8 +35,9 @@ impl Clock {
 
     /// One thread does this once, and not under the lock, so a slow disk holds up nobody else.
     pub fn leaves_a_note(&self) {
-        if self.was_set.load(Relaxed) && !self.has_note.swap(true, Relaxed) {
-            self.note.iter().for_each(|note| drop(File::options().write(true).create_new(true).mode(0o600).open(note)));
+        if self.was_set.load(Relaxed) {
+            let note = unbroken(self.note.lock()).take();
+            note.iter().for_each(Note::leaves);
         }
     }
 }
@@ -52,10 +53,16 @@ pub fn time() -> Option<u64> {
 pub fn stopwatch() -> Moment {
     let mut time = libc::timespec { tv_sec: 0, tv_nsec: 0 };
     // SAFETY: the kernel writes into `time` and nowhere else.
-    if unsafe { libc::clock_gettime(libc::CLOCK_BOOTTIME, &mut time) } != 0 {
-        log::ends("clock: the kernel gives no stopwatch.");
-    }
-    time.tv_sec as u64 * 1_000 + time.tv_nsec as u64 / 1_000_000
+    let state = unsafe { libc::clock_gettime(libc::CLOCK_BOOTTIME, &mut time) };
+    let moment = in_milliseconds(time).filter(|_| state == 0);
+    moment.unwrap_or_else(|| log::ends("clock: the kernel gives no stopwatch."))
+}
+
+/// The seconds have room for 136 years. No machine has run for longer than that, and none for less than nothing.
+fn in_milliseconds(time: libc::timespec) -> Option<Moment> {
+    let seconds = u32::try_from(time.tv_sec).ok()?;
+    let part = u32::try_from(time.tv_nsec).ok().filter(|part| *part < 1_000_000_000)?;
+    Some(u64::from(seconds) * 1_000 + u64::from(part / 1_000_000))
 }
 
 fn kernel_says_it_is_set() -> bool {
@@ -82,6 +89,15 @@ mod tests {
         let unsure = [(-1, 0), (TIME_ERROR, 0), (TIME_OK, STA_UNSYNC), (TIME_OK, STA_PLL | STA_UNSYNC)];
         assert_eq!(sure.map(|(state, status)| is_set(state, status)), [true; 3]);
         assert_eq!(unsure.map(|(state, status)| is_set(state, status)), [false; 4]);
+    }
+
+    #[test]
+    fn a_stopwatch_says_only_what_can_be_true() {
+        let says = |tv_sec, tv_nsec| in_milliseconds(libc::timespec { tv_sec, tv_nsec });
+        assert_eq!([says(0, 0), says(7, 999_999_999)], [Some(0), Some(7_999)]);
+        assert_eq!(says(u32::MAX.into(), 0), Some(4_294_967_295_000));
+        let wrong = [(-1, 0), (0, -1), (0, 1_000_000_000), (1 << 32, 0), (i64::MAX, 0), (i64::MIN, 0), (0, i64::MAX)];
+        assert_eq!(wrong.map(|(seconds, part)| says(seconds, part)), [None; 7]);
     }
 
     #[test]

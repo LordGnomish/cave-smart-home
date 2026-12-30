@@ -3,12 +3,20 @@
 use crate::*;
 use serde_json::Value;
 use std::fs::Permissions;
+use std::io::{PipeReader, PipeWriter};
 use std::os::fd::AsRawFd;
-use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::os::unix::fs::{MetadataExt, PermissionsExt, chown, symlink};
+use std::path::Path;
 
 /// The clock is set between two looks, and after that the kernel takes its word back. 5 is TIME_ERROR.
 const SET_ONCE: &str = "int adjtimex() { static int asked; return ++asked == 2 ? 0 : 5; }";
 const NEVER_SET: &str = "int adjtimex() { return 5; }";
+const NO_CLOCK_AT_ALL: &str = "int clock_gettime() { return -1; }";
+/// Where the number of this start of the machine should stand, there is nothing. -100 is the folder where we are.
+const NO_NUMBER: &str =
+    "char *strstr(const char *, const char *); int openat64(int, const char *, int, ...); int adjtimex() { return 5; }
+    int open64(const char *way, int flags, int mode) {
+        return openat64(-100, strstr(way, \"boot_id\") ? \"/dev/null\" : way, flags, mode); }";
 
 /// The one sentence of a program that does not start. It ends with a 1 and says nothing else. One that hangs is stopped
 /// after ten seconds, and that is another number.
@@ -77,16 +85,23 @@ fn on_a_machine_whose_clock_was_not_set_every_question_gets_503_and_the_log_one_
     asks_everything("kernel", &RUN, kernel_says_the_clock_is_set());
 }
 
+/// The number that the kernel gives to this start of the machine.
+fn boot() -> String {
+    fs::read_to_string("/proc/sys/kernel/random/boot_id").unwrap()
+}
+
 #[test]
 fn a_clock_that_was_set_once_counts_until_the_machine_starts_anew() {
     let mut house = House::new("set-once", now(), &[]);
-    let note = house.folder.join("clock-was-set");
+    let [note, elsewhere] = ["clock-was-set", "elsewhere"].map(|name| house.folder.join(name));
+    fs::write(&elsewhere, "00000000-0000-4000-8000-000000000000\n").unwrap();
+    symlink(&elsewhere, &note).unwrap();
     // Each time it starts anew. When systemd has named no folder, the variable is empty here.
     for (kernel, has_folder, wanted, case) in [
         (SET_ONCE, false, "200", "the program remembers it"),
-        (NEVER_SET, true, "503", "but it has told nobody"),
+        (NEVER_SET, true, "503", "but it has told nobody, and the note is from another start of the machine"),
         (NEVER_SET, true, "503", "and a clock that nobody has set leaves no note"),
-        (SET_ONCE, true, "200", "it leaves a note"),
+        (SET_ONCE, true, "200", "it leaves a note in the place of the old one"),
         (NEVER_SET, true, "200", "and finds it"),
         (NEVER_SET, false, "503", "it looks nowhere else"),
     ] {
@@ -96,28 +111,127 @@ fn a_clock_that_was_set_once_counts_until_the_machine_starts_anew() {
         let gets = || house.asks(&head(APP, NAMES, "guest"))[9..12].to_owned();
         waits_until(case, || gets() == wanted);
         assert_eq!(gets(), wanted, "{case}");
-        waits_until("a note", || !has_folder || wanted == "503" || note.exists());
+        waits_until("a note", || !has_folder || wanted == "503" || fs::read_to_string(&note).ok() == Some(boot()));
     }
-    let about = fs::metadata(note).unwrap();
-    assert_eq!((about.len(), about.mode()), (0, 0o100_600));
+    assert_eq!(fs::symlink_metadata(note).unwrap().mode(), 0o100_600);
+    assert!(fs::read_to_string(elsewhere).unwrap().starts_with("0000"), "nothing is written through a link");
+}
+
+#[test]
+fn a_note_counts_only_when_nobody_else_can_have_written_it_and_not_before_this_start_of_the_machine() {
+    let mut house = House::new("notes", now(), &[]);
+    let rights = |way: &Path, mode: u32| fs::set_permissions(way, Permissions::from_mode(mode)).unwrap();
+    let aside = |way: &Path| fs::rename(way, way.with_extension("old")).map(|()| way.with_extension("old")).unwrap();
+    // Only root can give something to another user. Everybody else gives too many rights here, which counts as little.
+    let gives_away = |way: &Path| chown(way, Some(4_321), None).unwrap_or_else(|_| rights(way, 0o777));
+    // One thing is different each time in a folder and a note that are right.
+    type Change<'a> = &'a dyn Fn(&Path, &Path);
+    let cases: [(&str, &str, Change); 17] = [
+        ("nothing", "200", &|_, _| ()),
+        ("the note can only be read", "200", &|_, note| rights(note, 0o400)),
+        ("it is empty", "503", &|_, note| fs::write(note, "").unwrap()),
+        ("its last sign is another one", "503", &|_, note| fs::write(note, boot().replace('\n', " ")).unwrap()),
+        ("there is more behind it", "503", &|_, note| fs::write(note, boot() + "\n").unwrap()),
+        ("the group can read it", "503", &|_, note| rights(note, 0o640)),
+        ("others can write it", "503", &|_, note| rights(note, 0o602)),
+        ("it can be started", "503", &|_, note| rights(note, 0o700)),
+        ("it belongs to somebody else", "503", &|_, note| gives_away(note)),
+        ("it is a link", "503", &|_, note| symlink(aside(note), note).unwrap()),
+        ("it is a folder", "503", &|_, note| drop((aside(note), fs::create_dir(note), rights(note, 0o600)))),
+        ("it is a pipe with the right text in it", "503", &|_, note| {
+            aside(note);
+            assert!(Command::new("mkfifo").args(["-m", "600"]).arg(note).status().unwrap().success());
+            // The text stays in the pipe as long as somebody holds this end of it.
+            std::mem::forget(File::options().read(true).custom_flags(libc::O_NONBLOCK).open(note).unwrap());
+            fs::write(note, boot()).unwrap();
+        }),
+        ("the group can write into the folder", "503", &|folder, _| rights(folder, 0o720)),
+        ("others can write into the folder", "503", &|folder, _| rights(folder, 0o1702)),
+        ("the folder belongs to somebody else", "503", &|folder, _| gives_away(folder)),
+        ("the folder is a link", "503", &|folder, _| symlink(aside(folder), folder).unwrap()),
+        ("the kernel gives no number, and the note is empty", "503", &|_, note| fs::write(note, "").unwrap()),
+    ];
+    for (number, (case, wanted, changes)) in cases.into_iter().enumerate() {
+        let folder = house.folder.join(format!("run-{number}"));
+        let note = folder.join("clock-was-set");
+        DirBuilder::new().mode(0o700).create(&folder).unwrap();
+        fs::write(&note, boot()).unwrap();
+        rights(&note, 0o600);
+        changes(&folder, &note);
+        house.asks_no_kernel(if case.starts_with("the kernel") { NO_NUMBER } else { NEVER_SET });
+        house.environment.push(("RUNTIME_DIRECTORY", folder));
+        house.starts(&RUN);
+        assert_eq!(&house.asks(&head(APP, NAMES, "guest"))[9..12], wanted, "{case}");
+    }
 }
 
 #[test]
 fn a_house_without_a_stopwatch_does_not_run() {
     let mut house = House::new("no-stopwatch", now(), &[]);
-    house.asks_no_kernel("int clock_gettime() { return -1; }");
-    assert_eq!(sentence(&house, &RUN), "clock: the kernel gives no stopwatch.");
+    for kernel in [NO_CLOCK_AT_ALL, "int clock_gettime(int clock, long *time) { time[0] = -1; return time[1] = 0; }"] {
+        house.asks_no_kernel(kernel);
+        assert_eq!(sentence(&house, &RUN), "clock: the kernel gives no stopwatch.", "{kernel}");
+    }
+}
+
+/// A pipe that is full, and the end of it where nobody reads.
+fn full_pipe() -> (PipeReader, PipeWriter) {
+    let (reads, log) = std::io::pipe().unwrap();
+    // The same pipe once more, but whoever writes here does not wait.
+    let end = format!("/proc/self/fd/{}", log.as_raw_fd());
+    let mut fills = File::options().write(true).custom_flags(libc::O_NONBLOCK).open(end).unwrap();
+    while fills.write(&[b'\n'; 4096]).is_ok() {}
+    (reads, log)
+}
+
+#[test]
+fn the_program_ends_within_a_second_when_nobody_reads_why() {
+    let mut house = House::new("full-end", now(), &[]);
+    let ends_within = |house: &mut House, limit: u64| {
+        let (start, child) = (Instant::now(), house.child.as_mut().unwrap());
+        while child.try_wait().unwrap().is_none() && start.elapsed() < Duration::from_millis(limit) {
+            thread::sleep(Duration::from_millis(2));
+        }
+        assert_eq!(child.try_wait().unwrap().map(|end| end.code()), Some(Some(1)), "after {:?}", start.elapsed());
+    };
+    let no_thread = "int pthread_create() { return 11; }"; // This is EAGAIN: the machine gives none.
+    for kernel in [NO_CLOCK_AT_ALL, no_thread, &format!("{NO_CLOCK_AT_ALL} {no_thread}")] {
+        house.asks_no_kernel(kernel);
+        let (_nobody_reads, log) = full_pipe();
+        house.runs(&RUN, log.into());
+        ends_within(&mut house, 1_000);
+    }
+    // While it runs, the stopwatch (7) fails under the lock, and another clock (1) stops fifty threads at the same moment.
+    for (clock, is_read) in [(7, false), (1, false), (1, true)] {
+        // The end takes a little while here, so that all threads have the time to speak.
+        house.asks_no_kernel(&format!(
+            "#include <sys/syscall.h>\n#include <unistd.h>\nvoid exit(int code) {{ usleep(100000); _exit(code); }}
+            int clock_gettime(int clock, void *time) {{
+                return clock == {clock} && !access(\"broken\", F_OK) ? -1 : syscall(SYS_clock_gettime, clock, time); }}"
+        ));
+        let (reads, log) = full_pipe();
+        house.runs(&RUN, log.into());
+        waits_until("a house", || TcpStream::connect(("127.0.0.1", house.port)).is_ok());
+        let mut clients: Vec<TcpStream> = (0..50).map(|_| house.sends("")).collect();
+        waits_until("a thread for each of them", || house.threads() > 50);
+        fs::write(house.folder.join("broken"), "").unwrap();
+        clients.iter_mut().for_each(|client| drop(client.write_all(b"G")));
+        if is_read {
+            // Somebody reads in time, and only one thread says where it was. It does not say a value.
+            thread::sleep(Duration::from_millis(200));
+            let log = std::io::read_to_string(reads).unwrap();
+            assert_eq!((log.trim().lines().count(), log.matches(':').count()), (2, 3), "file, line and column: {log}");
+        }
+        ends_within(&mut house, 1_200); // The next look at the stopwatch comes after 200 milliseconds at the latest.
+        fs::remove_file(house.folder.join("broken")).unwrap();
+    }
 }
 
 #[test]
 fn a_log_that_nobody_reads_holds_nobody_up() {
     let mut house = House::new("full-log", now(), &[]);
     house.asks_no_kernel(NEVER_SET);
-    let (reads, log) = std::io::pipe().unwrap();
-    // The same pipe once more, but whoever writes here does not wait. So it is full before the program starts.
-    let end = format!("/proc/self/fd/{}", log.as_raw_fd());
-    let mut fills = File::options().write(true).custom_flags(libc::O_NONBLOCK).open(end).unwrap();
-    while fills.write(&[b'\n'; 4096]).is_ok() {}
+    let (reads, log) = full_pipe();
     house.runs(&RUN, log.into());
     waits_until("a house", || TcpStream::connect(("127.0.0.1", house.port)).is_ok());
     assert!(house.asks(&head(APP, NAMES, "guest")).starts_with("HTTP/1.1 503 "));

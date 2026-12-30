@@ -192,6 +192,7 @@ fn asks_everything(name: &str, words: &[&str], clock_is_set: bool) {
     let closed = of("closed", "ada", 1, 0).replace(r#""closed":false"#, r#""closed":true"#);
     let over = [closed, of("unused", "ada", 31, 30), of("old", "ada", 180, 0), of("no-key", "cem", 1, 0)];
     let mut house = House::new(name, latest, &over);
+    house.environment.push(("RUNTIME_DIRECTORY", house.folder.clone()));
     house.starts(words);
     let room = |id: &str| format!("{VALUES}&room={id}");
     for from in [BROWSER, APP] {
@@ -229,6 +230,7 @@ fn asks_everything(name: &str, words: &[&str], clock_is_set: bool) {
         }
     }
     house.is_killed_after(if clock_is_set { &[] } else { &[NO_CLOCK] });
+    assert!(words == RUN || !house.folder.join("clock-was-set").exists(), "the word of a test gets into no note");
 }
 
 #[cfg(debug_assertions)]

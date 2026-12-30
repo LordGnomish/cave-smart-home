@@ -4,6 +4,7 @@
 pub mod clocks;
 mod door;
 pub mod log;
+mod note;
 pub mod owner;
 
 use clocks::Clock;
@@ -92,7 +93,7 @@ impl House {
         while goes_on {
             goes_on = match self.next_word(number) {
                 Next::Say(word) => sends(stream, word.as_bytes()),
-                Next::WaitUntil(_) => !wire::is_gone(stream),
+                Next::WaitUntil(_) => wire::is_quiet(stream),
                 Next::End => false,
             };
         }
