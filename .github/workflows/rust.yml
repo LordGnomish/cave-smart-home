@@ -15,8 +15,8 @@ jobs:
       - run: rustup toolchain install # The version stands in rust-toolchain.toml.
       - run: cargo --locked fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
-      - run: cargo test --locked --no-fail-fast
-      - run: cargo test --locked --no-fail-fast --release
+      - run: cargo test --locked
+      - run: cargo test --locked --release
   decisions:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -28,8 +28,8 @@ jobs:
       - run: rustup toolchain install
       - run: cargo --locked fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
-      - run: cargo test --locked --no-fail-fast
-      - run: cargo test --locked --no-fail-fast --release
+      - run: cargo test --locked
+      - run: cargo test --locked --release
       - name: The tests that ran with the proof run here too, and none is passed over
         run: |
           cargo test --locked --lib -- --list > "$RUNNER_TEMP/names"
@@ -45,6 +45,15 @@ jobs:
       - run: rustup toolchain install
       - run: cargo --locked fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
-      - run: cargo test --locked --no-fail-fast
-      - run: cargo test --locked --no-fail-fast --release
+      - run: cargo test --locked
+      - run: cargo test --locked --release
       - run: python3 -B check/whole_house.py target/debug/house # The first tests have built it.
+      - name: Real users and the real kernel as root, with the test program that is already built
+        run: |
+          program=$(find target/debug/deps -maxdepth 1 -type f -name 'program-*' -perm -u+x -print -quit)
+          test -x "$program"
+          tests=$("$program" --list | sed -n 's/: test$//p' | grep -E '^(program::who::|program::readers::the_kernel_says_who_a_reader_is_and_everybody_else_is_closed_at_once$)')
+          test -n "$tests"
+          for test in $tests; do
+            sudo "$program" --exact "$test" --nocapture
+          done
