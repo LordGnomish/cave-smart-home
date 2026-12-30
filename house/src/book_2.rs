@@ -213,14 +213,14 @@ impl Book {
         self.has_changed()
     }
 
-    /// The person of this session has said yes, with any one of his keys.
+    /// The person of this session has said yes, with any one of his keys. That is a use of the session, too.
     pub fn said_yes(&mut self, found: &Found, key: &str, passkey: &str) -> bool {
         let Some(session) = self.session_of(found).filter(|_| is_passkey(passkey)) else { return false };
         let (mark, person) = (session.mark.clone(), session.person.clone());
         let Some(key) = find_key(&mut self.written.people, &person, key) else { return false };
         key.passkey = passkey.to_owned();
         for session in self.written.sessions.iter_mut().filter(|session| session.mark == mark) {
-            session.last_yes = self.written.latest;
+            (session.last_used, session.last_yes) = (self.written.latest, self.written.latest);
         }
         self.has_changed()
     }

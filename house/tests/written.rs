@@ -376,33 +376,27 @@ fn limits_are_exact() {
     invalid(&book, "latest", "moment above largest");
 }
 
-fn set_time(session: &mut Session, field: usize, value: u64) {
-    match field {
-        0 => session.began = value,
-        1 => session.last_used = value,
-        _ => session.last_yes = value,
-    }
-}
-
 #[test]
 fn moments_on_boundaries_and_number_syntax() {
-    for (field, name) in [(0, "began"), (1, "last_used"), (2, "last_yes")] {
+    // The key was made, the session began, its last yes, its last use, and the last moment of the house. Two of them can
+    // be the same, and none of them comes before the one in front of it.
+    for (word, moments, is_right) in [
+        ("all of them at once", [1000, 1000, 1000, 1000, 1000], true),
+        ("one after the other", [1000, 2000, 3000, 4000, 5000], true),
+        ("it began before its key was made", [2001, 2000, 3000, 4000, 5000], false),
+        ("a yes before it began", [1000, 2000, 1999, 4000, 5000], false),
+        ("the last use before the last yes", [1000, 2000, 3000, 2999, 5000], false),
+        ("the last use at the last moment", [1000, 2000, 3000, 5000, 5000], true),
+        ("the last use after the last moment", [1000, 2000, 3000, 5001, 5000], false),
+        ("everything after the last moment", [1000, 5001, 5001, 5001, 5000], false),
+    ] {
+        let [made, began, last_yes, last_used, latest] = moments;
         let mut book = base();
-        if field == 0 {
-            book.sessions[0].last_used = 5000;
-            book.sessions[0].last_yes = 5000;
-        }
-        set_time(&mut book.sessions[0], field, 5000);
-        accept(&book, &format!("{name} equals latest"));
-        set_time(&mut book.sessions[0], field, 5001);
-        invalid(&book, "sessions[0]", &format!("{name} after latest"));
-    }
-    for field in [1, 2] {
-        let mut book = base();
-        set_time(&mut book.sessions[0], field, 1000);
-        accept(&book, "session time equals began");
-        set_time(&mut book.sessions[0], field, 999);
-        invalid(&book, "sessions[0]", "session time before began");
+        book.latest = latest;
+        book.people[0].keys[0].made = made;
+        let session = &mut book.sessions[0];
+        (session.began, session.last_yes, session.last_used) = (began, last_yes, last_used);
+        if is_right { accept(&book, word) } else { invalid(&book, "sessions[0]", word) }
     }
     let mut book = base();
     book.new_owner_key = Some(5000);
@@ -410,6 +404,7 @@ fn moments_on_boundaries_and_number_syntax() {
     book.new_owner_key = Some(5001);
     invalid(&book, "new_owner_key", "new owner key after latest");
     let mut book = base();
+    book.sessions.clear();
     book.people[0].keys[0].made = 5000;
     accept(&book, "made equals latest");
     book.people[0].keys[0].made = 5001;
@@ -669,10 +664,11 @@ fn random_book(seed: u64) -> Written {
         }
         let session_count = if keys.is_empty() { 0 } else { next_random(&mut random) % 3 };
         for _ in 0..session_count {
-            let began = next_random(&mut random) % (latest + 1);
-            let last_used = began + next_random(&mut random) % (latest - began + 1);
-            let last_yes = began + next_random(&mut random) % (latest - began + 1);
-            let key = keys[(next_random(&mut random) as usize) % keys.len()].id.clone();
+            let Key { id: key, made, .. } = keys[(next_random(&mut random) as usize) % keys.len()].clone();
+            let mut later = |than: u64| than + next_random(&mut random) % (latest - than + 1);
+            let began = later(made);
+            let last_yes = later(began);
+            let last_used = later(last_yes);
             sessions.push(Session { mark: mark(session_serial), person: id.clone(), key, began, last_used, last_yes });
             session_serial += 1;
         }

@@ -417,6 +417,26 @@ fn duplicate_names_deep_in_raw_objects_are_refused() {
     wrong_value("duplicate deep in made", "bring", "made", duplicate.into());
 }
 
+/// serde cuts `signed` and `made` out of a body that our reader has looked at, so both have to mean the same fields.
+#[test]
+fn a_name_with_escapes_is_the_same_name_for_both_readers() {
+    let escaped = |text: &str| text.chars().map(|sign| format!("\\u{:04x}", u32::from(sign))).collect::<String>();
+    for question in QUESTIONS {
+        let fields = valid_fields(question);
+        let plain = object(&fields, false);
+        for (field, value) in &fields {
+            let one = plain.replacen(&format!("\"{field}\":"), &format!("\"{}\":", escaped(field)), 1);
+            assert!(one != plain);
+            assert_right(&format!("{question}: {field} with escapes"), question, &one, expected(question));
+            let two = format!("{},\"{}\":{value}}}", &plain[..plain.len() - 1], escaped(field));
+            assert_wrong(&format!("{question}: {field} twice, once with escapes"), question, two.as_bytes());
+        }
+    }
+    let twice = r#"{"deep":[{"same":1,"\u0073ame":2}]}"#;
+    wrong_value("twice deep in signed", "sign-in", "signed", twice.into());
+    wrong_value("twice deep in made", "bring", "made", twice.into());
+}
+
 #[test]
 fn raw_objects_keep_their_exact_bytes() {
     let first = r#"{ "text" : "} {", "n" : 1 }"#;

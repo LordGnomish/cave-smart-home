@@ -274,14 +274,14 @@ fn check_sessions(sessions: &[Session], people: &[Person], latest: u64) -> Resul
 fn check_session(session: &Session, place: &str, people: &[Person], latest: u64) -> Result<(), String> {
     let person = people.iter().find(|person| person.id == session.person);
     let person = person.ok_or_else(|| wrong(place, "has a person who is not there"))?;
-    if !person.keys.iter().any(|key| key.id == session.key) {
-        return Err(wrong(place, "has a key that this person does not have"));
-    }
-    if [session.began, session.last_used, session.last_yes].iter().any(|moment| *moment > latest) {
-        return Err(wrong(place, "has a began, a last_used or a last_yes after latest"));
-    }
-    if session.last_used < session.began || session.last_yes < session.began {
-        return Err(wrong(place, "has a last_used or a last_yes before began"));
+    let key = person.keys.iter().find(|key| key.id == session.key);
+    let key = key.ok_or_else(|| wrong(place, "has a key that this person does not have"))?;
+    // It begins with a key that counts already, and each yes is a use of the session, too.
+    if ![key.made, session.began, session.last_yes, session.last_used, latest].is_sorted() {
+        return Err(wrong(
+            place,
+            "has moments that are not in order: its key made, began, last_yes, last_used, latest",
+        ));
     }
     Ok(())
 }
@@ -445,7 +445,6 @@ mod tests {
             ("sessions[0]", with(r#""key":"7777""#, r#""key":"77777777""#)),
             ("sessions[0]", with(r#""last_used":7777"#, r#""last_used":"7777""#)),
             ("sessions[0]", with(r#""last_used":7777"#, r#""last_used":777777"#)),
-            ("sessions[0]", with(r#""began":7777"#, r#""began":17777"#)),
             ("sessions[1]", times(SESSION, 2)),
         ] {
             let sentence = Written::read(&text).expect_err(&text);
