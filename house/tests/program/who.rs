@@ -120,6 +120,7 @@ fn the_folder_of_the_readers_socket_is_safe_or_nothing_is_left_behind() {
         let real = house.folder.join("real");
         let folder = real.join("folder");
         fs::create_dir_all(&folder).unwrap();
+        fs::set_permissions(&real, PermissionsExt::from_mode(0o755)).unwrap();
         fs::set_permissions(&folder, PermissionsExt::from_mode(0o750)).unwrap();
         let mut shown = folder.clone();
         match change {
@@ -186,6 +187,7 @@ fn the_clock_note_counts_only_in_one_safe_runtime_folder() {
         let real = house.folder.join("real");
         let folder = real.join("run");
         fs::create_dir_all(&folder).unwrap();
+        fs::set_permissions(&real, PermissionsExt::from_mode(0o755)).unwrap();
         fs::set_permissions(&folder, PermissionsExt::from_mode(0o700)).unwrap();
         let mut notes = vec![folder.join("clock-was-set")];
         let runtime = match kind {
@@ -213,8 +215,9 @@ fn the_clock_note_counts_only_in_one_safe_runtime_folder() {
         waits_until(case, || clock_status(&house) == "200");
         if counts {
             waits_until("a note", || notes[0].exists());
+        } else {
+            thread::sleep(Duration::from_millis(1_500));
         }
-        thread::sleep(Duration::from_millis(20));
         house.dies();
         for note in &notes {
             assert_eq!(note.exists(), counts, "{case}: what the first start left");
@@ -277,7 +280,11 @@ fn only_a_whole_lower_hexadecimal_number_of_this_start_gets_a_note() {
         house.asks_no_kernel(&format!("{SET_ONCE}\n{BOOT_FROM_A_FILE}"));
         house.starts(&RUN);
         waits_until(case, || clock_status(&house) == "200");
-        thread::sleep(Duration::from_millis(20));
+        if counts {
+            waits_until("a note", || note.exists());
+        } else {
+            thread::sleep(Duration::from_millis(1_500));
+        }
         house.dies();
         assert_eq!(note.exists(), counts, "{case}: what the first start left");
         if !counts {
@@ -350,14 +357,15 @@ fn after_the_first_word_of_a_newer_connection_the_old_things_stay_in_doubt() {
         says(&mut older, &lamp("lamp-1", at + 1, 11));
         fs::write(house.folder.join("who"), LAMPS.to_string()).unwrap();
         let mut newer = UnixStream::connect(house.folder.join("socket")).unwrap();
-        says(&mut newer, &lamp("lamp-2", at + 2, 20));
         signal("-CONT");
 
-        house.will_say_about("lamp-2", &shines(20, "null"));
         waits_until("the end of the older connection", || has_ended(&older));
+        let at = stopwatch();
+        says(&mut newer, &lamp("lamp-2", at, 20));
+        house.will_say_about("lamp-2", &shines(20, "null"));
         let possible = [shines(10, r#""apart""#), shines(11, r#""apart""#)];
         assert!(possible.contains(&house.says_about("lamp-1")), "round {round}: the old thing is not in doubt");
-        says(&mut newer, &lamp("lamp-2", at + 3, 21));
+        says(&mut newer, &lamp("lamp-2", at + 1, 21));
         house.will_say_about("lamp-2", &shines(21, "null"));
         assert!(possible.contains(&house.says_about("lamp-1")), "round {round}: an old report came after the end");
     }
