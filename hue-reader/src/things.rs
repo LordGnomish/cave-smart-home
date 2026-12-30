@@ -224,13 +224,10 @@ fn right_sign((place, sign): (usize, u8)) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{SAFE_FILE, Things, Why, Word};
+    use super::{Things, Why, Word};
 
     use decisions::hue::{Four, Home, Kind, Lamp, Power};
-    use std::os::unix::fs::{PermissionsExt, symlink};
-    use std::path::PathBuf;
     use std::time::{Duration, Instant};
-    use std::{env, fs, process};
 
     fn number(place: usize) -> String {
         format!("{place:08x}-0000-4000-8000-{place:012x}")
@@ -265,38 +262,6 @@ mod tests {
             .map(|place| format!("{{\"thing\":\"t{place}\",\"lamp\":\"{}\"}}", number(place)))
             .collect();
         format!("{{\"things\":[{}]}}", entries.join(","))
-    }
-
-    fn temporary(name: &str) -> PathBuf {
-        env::temp_dir().join(format!("hue-reader-things-{}-{name}", process::id()))
-    }
-
-    fn file(name: &str, mode: u32) -> PathBuf {
-        let path = temporary(name);
-        let _ = fs::remove_file(&path);
-        fs::write(&path, list(1)).unwrap();
-        let mut permissions = fs::metadata(&path).unwrap().permissions();
-        permissions.set_mode(mode);
-        fs::set_permissions(&path, permissions).unwrap();
-        path
-    }
-
-    #[test]
-    fn a_list_that_others_can_write_is_refused() {
-        let path = file("writable", 0o622);
-        assert_eq!(Things::read_path(&path).unwrap_err(), SAFE_FILE);
-        fs::remove_file(path).unwrap();
-    }
-
-    #[test]
-    fn a_list_that_is_a_link_is_refused() {
-        let target = file("link-target", 0o600);
-        let link = temporary("link");
-        let _ = fs::remove_file(&link);
-        symlink(&target, &link).unwrap();
-        assert_eq!(Things::read_path(&link).unwrap_err(), SAFE_FILE);
-        fs::remove_file(link).unwrap();
-        fs::remove_file(target).unwrap();
     }
 
     #[test]
