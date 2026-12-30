@@ -470,8 +470,12 @@ fn the_bridge_turns_bad(mut stage: Stage, refusal: &'static str) {
     } else {
         // The next questions come when they came before: after 5 seconds, and the others after
         // 2, 4 and 8 more. What the house hears after them is what the program still knows.
-        for (from, words) in [(4_500, KNOWN), (1_500, KNOWN), (3_500, KNOWN)] {
-            assert_eq!(hears(&mut talk, from..from + 2_000), (at, words.to_owned()));
+        // The first of them takes ten seconds when the bridge says nothing, and then the doubt is
+        // the next word that the house hears.
+        if refusal != "TooLate" {
+            for (from, words) in [(4_500, KNOWN), (1_500, KNOWN), (3_500, KNOWN)] {
+                assert_eq!(hears(&mut talk, from..from + 2_000), (at, words.to_owned()));
+            }
         }
         // The doubt comes in the moment in which the 15 seconds since the last good question about
         // the lights are over: not earlier than 15 seconds after `at`, and not more than one second
@@ -480,7 +484,7 @@ fn the_bridge_turns_bad(mut stage: Stage, refusal: &'static str) {
         let until = if refusal == "TooLate" { 26_000 } else { 16_000 };
         let (came, doubt_at, words) =
             hears_came(&mut talk, (at + until).saturating_sub(stopwatch()) + 4_000);
-        assert!((at + 15_000..at + until).contains(&(came - at)), "{at}, and it came at {came}");
+        assert!((at + 15_000..at + until).contains(&came), "{at}, and it came at {came}");
         assert_eq!((doubt_at, words), (at, silent.clone()));
         if refusal != "TooLate" {
             // The next question comes when it came before, and the house hears the doubt after it.
@@ -514,7 +518,7 @@ fn a_broken_answer_takes_the_place_of_no_good_one(mut stage: Stage) {
     // later. No question is on its way at that moment.
     let (came, doubt_at, words) =
         hears_came(&mut talk, (at + 16_000).saturating_sub(stopwatch()) + 4_000);
-    assert!((at + 15_000..at + 16_000).contains(&(came - at)), "{at}, and it came at {came}");
+    assert!((at + 15_000..at + 16_000).contains(&came), "{at}, and it came at {came}");
     assert_eq!((doubt_at, words), (at, silent(&ALL)));
     // The last question comes when it came before, and the house hears what it knows again.
     let (later, words) = hears(&mut talk, 3_500..5_500);
