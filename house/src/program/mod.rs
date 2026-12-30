@@ -2,17 +2,19 @@
 
 pub mod commands;
 mod door;
-#[allow(unsafe_code)] // Three questions to the kernel. Everywhere else it is refused.
+#[allow(unsafe_code)] // Four questions to the kernel. Everywhere else it is refused.
 pub mod kernel;
 pub mod log;
 mod note;
 pub mod readers;
 
 use door::{Door, Visit};
+use house::door::{Cookie, Knock};
 use house::heard::Moment;
 use house::inside::{Clocks, Inside, Said};
 use house::invented::{self, Invented};
 use house::line::Next;
+use house::question::{self, Address, Head, Knocking};
 use house::told::Word;
 use house::wire::{self, Kind, Pieces, Trouble};
 use kernel::Clock;
@@ -25,7 +27,7 @@ use std::sync::{Condvar, LockResult, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-/// For a whole head to come in, and for an answer or a word to get through.
+/// For a whole question to come in, and for an answer or a word to get through.
 const PATIENCE: Duration = Duration::from_secs(10);
 /// A quiet line looks at least this often whether its client is still there.
 const LOOK_EVERY: Duration = Duration::from_secs(5);
@@ -33,6 +35,7 @@ const LOOK_EVERY: Duration = Duration::from_secs(5);
 /// What the threads of the program share. It lives as long as the program.
 pub struct House {
     inside: Mutex<Inside>,
+    address: Address,
     /// All open lines wait here. They wake up when there may be a word for one of them, or an end.
     news: Condvar,
     clock: Clock,
@@ -41,9 +44,9 @@ pub struct House {
 }
 
 impl House {
-    pub fn new(inside: Inside, clock: Clock) -> io::Result<&'static House> {
+    pub fn new(inside: Inside, address: Address, clock: Clock) -> io::Result<&'static House> {
         let (log, door) = (Log::opens(io::stderr())?, Door::default());
-        Ok(Box::leak(Box::new(House { inside: Mutex::new(inside), news: Condvar::new(), clock, log, door })))
+        Ok(Box::leak(Box::new(House { inside: Mutex::new(inside), address, news: Condvar::new(), clock, log, door })))
     }
 
     /// From here on the house answers. It comes back only when the machine gives no thread for the start. Without readers
@@ -74,28 +77,65 @@ impl House {
 
     /// One connection from its first byte to its end.
     fn answers(&self, visit: &Visit<'_>, mut stream: TcpStream) {
-        let head = match wire::read_head(&mut stream, Instant::now() + PATIENCE) {
-            Ok(head) => head,
+        let until = Instant::now() + PATIENCE;
+        let bytes = match wire::read_head(&mut stream, until) {
+            Ok(bytes) => bytes,
             Err(Trouble::TooLong) => Vec::new(), // It is as wrong as an empty one.
             Err(Trouble::TooLate | Trouble::Gone) => return,
         };
-        visit.has_its_head();
-        let said = match Pieces::of(&head) {
-            Some(pieces) => self.step(|inside, clocks| inside.asked(&pieces.head(), clocks)),
+        let (head, begun) = wire::cut(&bytes);
+        let pieces = Pieces::of(head);
+        let head = pieces.as_ref().map(Pieces::head);
+        let knocking = head.as_ref().and_then(|head| Some((head, question::knocking(head, &self.address)?)));
+        if let Some((head, knocking)) = knocking {
+            // While the body is on its way, the connection can be closed for a new one, as with a head that comes slowly.
+            let Some(body) = body_of(head, begun, &mut stream, until) else { return };
+            visit.has_its_head();
+            sends(&mut stream, &self.knocks(&knocking, &body));
+        } else {
+            visit.has_its_head();
+            // A question about the home brings nothing behind its head.
+            self.says(head.filter(|_| begun.is_empty()).as_ref(), &mut stream);
+        }
+        visit.has_its_answer(&stream);
+        closes(stream);
+    }
+
+    /// One question at the door, and all bytes of its answer.
+    fn knocks(&self, knocking: &Knocking, body: &[u8]) -> Vec<u8> {
+        let Knocking { name, address, session, from_us } = knocking;
+        let knock = Knock { name, body, address, session: session.as_deref(), from_us: *from_us };
+        let reply = self.step(|inside, clocks| inside.knocks(knock, clocks));
+        // A session may have ended here, and its lines have to end with it.
+        self.news.notify_all();
+        if let Some(sentence) = reply.why.and_then(log::about_a_no) {
+            self.log.tell(sentence, kernel::stopwatch());
+        }
+        let kind = if reply.status == 200 { Kind::Json } else { Kind::Nothing };
+        let cookie = match &reply.cookie {
+            Cookie::Stays => wire::Cookie::Stays,
+            Cookie::Is(word) => wire::Cookie::Is(word),
+            Cookie::Goes => wire::Cookie::Goes,
+        };
+        wire::answer_with(reply.status, kind, reply.body.as_bytes(), cookie)
+    }
+
+    /// One question about the home, and its answer or its line. Without a right head it is a wrong question.
+    fn says(&self, head: Option<&Head<'_>>, stream: &mut TcpStream) {
+        let said = match head {
+            Some(head) => self.step(|inside, clocks| inside.asked(head, clocks)),
             None => Said::Whole { status: 400, kind: Kind::Nothing, body: Vec::new() },
         };
         match said {
-            Said::Line(number) => self.stays_on_the_line(number, &mut stream),
+            Said::Line(number) => self.stays_on_the_line(number, stream),
             Said::Whole { status, kind, body } => {
                 if status == 401 {
                     // A session may have ended here, and its lines have to end with it.
                     self.news.notify_all();
                 }
-                sends(&mut stream, &wire::answer(status, kind, &body));
+                sends(stream, &wire::answer(status, kind, &body));
             }
         }
-        visit.has_its_answer(&stream);
-        closes(stream);
     }
 
     fn stays_on_the_line(&self, number: u64, stream: &mut TcpStream) {
@@ -212,6 +252,17 @@ fn as_told(said: invented::Said) -> Word {
     }
 }
 
+/// The body of a question at the door. When its head announces none that is right, it is empty, and then the question has
+/// another form. Nothing when it does not come in time.
+fn body_of(head: &Head<'_>, begun: &[u8], stream: &mut TcpStream, until: Instant) -> Option<Vec<u8>> {
+    let Some(length) = wire::length(head) else { return Some(Vec::new()) };
+    match wire::read_body(stream, begun, length, until) {
+        Ok(body) => Some(body),
+        Err(Trouble::TooLong) => Some(Vec::new()),
+        Err(Trouble::TooLate | Trouble::Gone) => None,
+    }
+}
+
 /// Whether all of it got through in time.
 fn sends(stream: &mut TcpStream, bytes: &[u8]) -> bool {
     wire::send(stream, bytes, Instant::now() + PATIENCE).is_ok()
@@ -239,7 +290,6 @@ mod tests {
     use house::book_2::Book;
     use house::heard::{Report, Values, Why};
     use house::home::Home;
-    use house::question::Address;
     use house::written::{Key, Person, Session, Written};
     use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
     use std::sync::mpsc;
@@ -248,7 +298,12 @@ mod tests {
 
     fn with_a_book(written: Written, keep: impl FnMut(&str) -> bool + Send + 'static) -> Inside {
         let (address, home) = (Address::new("https://house.test").unwrap(), Home::read(invented::HOME).unwrap());
-        Inside::new(address, home, Book::new(written), Box::new(keep))
+        let door = house::door::Door::new(&address, Box::new(kernel::chance)).unwrap();
+        Inside::new(address, home, Book::new(written), door, Box::new(keep))
+    }
+
+    fn runs(inside: Inside) -> &'static House {
+        House::new(inside, Address::new("https://house.test").unwrap(), Clock::new(true)).unwrap()
     }
 
     #[test]
@@ -286,8 +341,7 @@ mod tests {
         let session = Session { mark, person: id, key, began: now, last_used: now, last_yes: now };
         let written = Written { latest: now, people: vec![owner], sessions: vec![session], ..NOBODY };
         let disk_is_full: &'static AtomicBool = Box::leak(Box::default());
-        let inside = with_a_book(written, |_| !disk_is_full.load(Relaxed));
-        let house = House::new(inside, Clock::new(true)).unwrap();
+        let house = runs(with_a_book(written, |_| !disk_is_full.load(Relaxed)));
         let head = format!(
             "GET /api/home/v2/changes HTTP/1.1\r\nHost: house.test\r\nSec-Fetch-Site: same-origin\r\nCookie: __Host-cave={word}\r\n\r\n"
         );
@@ -339,7 +393,7 @@ mod tests {
     fn the_book_is_kept_again_and_again() {
         let (tells, hears) = mpsc::channel();
         let inside = with_a_book(NOBODY, move |_| tells.send(()).is_ok());
-        thread::spawn(|| House::new(inside, Clock::new(true)).unwrap().keeps_the_book(Duration::from_millis(1)));
+        thread::spawn(|| runs(inside).keeps_the_book(Duration::from_millis(1)));
         for time in 1..=3 {
             assert_eq!(hears.recv_timeout(PATIENCE), Ok(()), "time {time}");
         }

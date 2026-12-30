@@ -1,6 +1,7 @@
 //! Tests for `house::inside`, written from the card alone. Every check names its case, so a red test says what is wrong.
 
 use house::book_2::Book;
+use house::door::Door;
 use house::heard::{Moment, Report, Values, Why};
 use house::home::Home;
 use house::inside::{Clocks, Inside, Said, Trouble};
@@ -68,8 +69,9 @@ fn written(people: &[Person], sessions: &[Session]) -> String {
 
 fn begin(keep: &Keep, book: &str) -> Inside {
     let address = Address::new("https://home.example.com").unwrap();
+    let door = Door::new(&address, Box::new(|| [7; 32])).unwrap();
     let book = Book::new(Written::read(book).unwrap());
-    Inside::new(address, Home::read(HOME).unwrap(), book, keep.boxed())
+    Inside::new(address, Home::read(HOME).unwrap(), book, door, keep.boxed())
 }
 
 fn make_inside(keep: &Keep, people: &[Person], sessions: &[Session]) -> Inside {

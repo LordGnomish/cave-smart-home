@@ -36,6 +36,29 @@ impl fmt::Debug for Question {
     }
 }
 
+/// What the head of a question at the door says.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Knocking {
+    /// Empty when the head has another form than the door wants. Nobody has looked at it yet.
+    pub name: String,
+    /// The address of the client, as the server in front has written it.
+    pub address: String,
+    pub session: Option<String>,
+    pub from_us: bool,
+}
+
+impl fmt::Debug for Knocking {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("Knocking")
+            .field("name", &self.name)
+            .field("address", &self.address)
+            .field("has_session", &self.session.is_some())
+            .field("from_us", &self.from_us)
+            .finish()
+    }
+}
+
 /// Our own address. Whoever has one knows that somebody has looked at it.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Address(String);
@@ -53,7 +76,7 @@ impl Address {
     }
 
     /// All of it, as a browser writes it into the header `Origin`.
-    pub(crate) fn text(&self) -> &str {
+    pub fn text(&self) -> &str {
         &self.0
     }
 
@@ -82,6 +105,32 @@ fn is_port(port: &str) -> bool {
 
 pub fn read(head: &Head, address: &Address) -> Question {
     Question { asked: asked(head), session: session(head.headers), from_us: from_us(head.headers, address) }
+}
+
+/// Nothing when it is no question for the door.
+pub fn knocking(head: &Head<'_>, address: &Address) -> Option<Knocking> {
+    let name = head.target.strip_prefix("/api/door/v1/")?;
+    let is_right = head.method == "POST"
+        && is_json(head.headers)
+        && ["transfer-encoding", "expect"].iter().all(|name| header_value(head.headers, name).0 == 0);
+    Some(Knocking {
+        name: if is_right { name } else { "" }.to_owned(),
+        address: client(head.headers).unwrap_or("unknown").to_owned(),
+        session: session(head.headers),
+        from_us: from_us(head.headers, address) && header_value(head.headers, "origin").0 == 1,
+    })
+}
+
+fn is_json(headers: &[(&str, &[u8])]) -> bool {
+    let (count, value) = header_value(headers, "content-type");
+    let kind = value.and_then(|value| value.split(|byte| *byte == b';').next()).unwrap_or_default();
+    count == 1 && kind.trim_ascii().eq_ignore_ascii_case(b"application/json")
+}
+
+fn client<'a>(headers: &[(&str, &'a [u8])]) -> Option<&'a str> {
+    let (1, Some(value)) = header_value(headers, "cave-address") else { return None };
+    let is_right = |byte: &u8| byte.is_ascii_hexdigit() || matches!(byte, b'.' | b':');
+    str::from_utf8(value).ok().filter(|text| (1..=45).contains(&text.len()) && text.as_bytes().iter().all(is_right))
 }
 
 fn asked(head: &Head<'_>) -> Option<Asked> {

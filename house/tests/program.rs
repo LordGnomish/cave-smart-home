@@ -8,6 +8,8 @@ mod program {
     mod book;
     #[cfg(debug_assertions)]
     mod connections;
+    #[cfg(debug_assertions)]
+    mod door;
 }
 
 use house::two_files::TwoFiles;

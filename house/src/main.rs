@@ -8,6 +8,7 @@
 mod program;
 
 use house::book_2::Book;
+use house::door::Door;
 use house::home::Home;
 use house::inside::Inside;
 use house::invented;
@@ -62,9 +63,11 @@ fn runs(settings: &OsStr, clock: Clock) -> Result<(), String> {
         Which::Invented => None,
         Which::Real(real) => Some(Readers::open(real, &home).map_err(|error| format!("socket: {}.", error.kind()))?),
     };
+    let address = settings.address();
+    let door = Door::new(address, Box::new(kernel::chance)).map_err(|why| format!("address: {why:?}."))?;
     let keep = Box::new(move |text: &str| files.keeps(text));
-    let inside = Inside::new(settings.address().clone(), home, Book::new(written), keep);
-    let Err(error) = House::new(inside, clock).and_then(|house| house.opens(&listener, readers));
+    let inside = Inside::new(address.clone(), home, Book::new(written), door, keep);
+    let Err(error) = House::new(inside, address.clone(), clock).and_then(|house| house.opens(&listener, readers));
     Err(format!("start: {}.", error.kind()))
 }
 

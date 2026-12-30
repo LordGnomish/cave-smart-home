@@ -2,6 +2,7 @@
 //! lock, so nothing can change between the look at the session and the answer.
 
 use crate::book_2::{Book, Found};
+use crate::door::{Cookie, Door, Knock, No, Reply};
 use crate::forms::mark as mark_of;
 use crate::heard::{Heard, Moment, Report, Taken, Why};
 use crate::home::Home;
@@ -63,6 +64,7 @@ pub struct Inside {
     address: Address,
     home: Home,
     book: Book,
+    door: Door,
     keep: Box<dyn FnMut(&str) -> bool + Send>,
     heard: Heard,
     places: Places,
@@ -83,12 +85,19 @@ impl fmt::Debug for Inside {
 
 impl Inside {
     /// The book is the one that stands on the disk.
-    pub fn new(address: Address, home: Home, book: Book, keep: Box<dyn FnMut(&str) -> bool + Send>) -> Inside {
+    pub fn new(
+        address: Address,
+        home: Home,
+        book: Book,
+        door: Door,
+        keep: Box<dyn FnMut(&str) -> bool + Send>,
+    ) -> Inside {
         let kept = book.latest();
         Self {
             address,
             home,
             book,
+            door,
             keep,
             heard: Heard::new(),
             places: Places::new(),
@@ -137,6 +146,35 @@ impl Inside {
             (Decision::Answer, Some(Asked::Line)) => self.open_line(mark.as_deref(), clocks.stopwatch),
             (Decision::Answer, None) => empty(400),
         }
+    }
+
+    /// One question at the door. Whoever has not signed in is measured first. What the door has changed is on the disk
+    /// before anybody hears of it, and whoever is not signed in any more after it has no open line either.
+    pub fn knocks(&mut self, knock: Knock<'_>, clocks: Clocks) -> Reply {
+        if !self.read_clock(clocks) || (self.behind && !self.keep_book()) {
+            return not_now(None);
+        }
+        let mark = knock.session.map(mark_of);
+        let found = self.book.finds(mark.as_deref(), knock.from_us);
+        if self.book.session_of(&found).is_none() && !self.door.lets(knock.address, clocks.stopwatch) {
+            return not_now(Some(No::TooMany));
+        }
+        let reply = self.door.knocks(&mut self.book, knock, clocks.stopwatch);
+        if reply.keeps && !self.keep_book() {
+            return not_now(None);
+        }
+        self.lets_go_of_lines();
+        reply
+    }
+
+    /// The link for the very first person, made at the machine itself. `link` is its mark.
+    pub fn first(&mut self, link: &str, clocks: Clocks) -> bool {
+        self.read_clock(clocks) && self.door.first(&self.book, link, clocks.stopwatch)
+    }
+
+    /// The same for the owner, when he has lost every key.
+    pub fn owner_again(&mut self, link: &str, clocks: Clocks) -> bool {
+        self.read_clock(clocks) && self.door.owner_again(&self.book, link, clocks.stopwatch)
     }
 
     /// What comes on an open line now. Before each word the decision is asked anew. All lines end at the moment at which no
@@ -304,6 +342,10 @@ fn empty(status: u16) -> Said {
     Said::Whole { status, kind: Kind::Nothing, body: Vec::new() }
 }
 
+fn not_now(why: Option<No>) -> Reply {
+    Reply { status: 503, body: String::new(), cookie: Cookie::Stays, keeps: false, why }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -318,7 +360,8 @@ mod tests {
         let home =
             Home::read(r#"{"site":"site","rooms":[{"id":"room","name":"private-room-name"}],"things":[]}"#).unwrap();
         let address = Address::new("https://house.test").unwrap();
-        Inside::new(address, home, book(1_000_000, &[(WORD, "person", 0)]), Box::new(|_| true))
+        let door = Door::new(&address, Box::new(|| [7; 32])).unwrap();
+        Inside::new(address, home, book(1_000_000, &[(WORD, "person", 0)]), door, Box::new(|_| true))
     }
 
     /// The first person is the owner. Each session has its word, its person, and the moment of its last use.

@@ -1,8 +1,10 @@
 //! The log, for the journal of the machine. No session, no name, no id, no way and nothing from outside gets into it.
 
 use super::unbroken;
+use house::door::No;
 use house::heard::Moment;
 use house::inside::Trouble;
+use house::passkey::Why;
 use std::collections::BTreeMap;
 use std::io::{self, Write};
 use std::sync::mpsc::{self, SyncSender};
@@ -67,6 +69,27 @@ impl Log {
         }
         is_due
     }
+}
+
+/// Whoever has asked never hears why it was a no. That somebody has not signed in is nothing for the log.
+pub fn about_a_no(no: No) -> Option<&'static str> {
+    Some(match no {
+        No::SignedOut => return None,
+        No::Form => "A question at the door had another form.",
+        No::NotFromUs => "A question at the door came from another page.",
+        No::NotTheOwner => {
+            "Somebody has asked for what only the owner may do, or the last yes of the owner is too old."
+        }
+        No::NoTicket => "A ticket at the door was not there any more.",
+        No::NoLink => "A link was used that is dead, or that was used already.",
+        No::NoPerson => "The owner has named somebody who is not there.",
+        No::NoKey => "Somebody has signed with a key that does not count here.",
+        No::TooMany => "The door is asked too much. Not everybody gets an answer.",
+        No::LastKey => "The last key of the owner stays, because nobody could get in any more.",
+        No::Passkey(Why::CountDoesNotGrow) => "The count of a key did not grow. Two devices may have the same key.",
+        No::Passkey(Why::KnownAlready) => "A device has brought a key that is known already.",
+        No::Passkey(_) => "What a device has signed was not right.",
+    })
 }
 
 pub fn about(trouble: Trouble) -> &'static str {

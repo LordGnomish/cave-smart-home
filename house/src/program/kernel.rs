@@ -80,6 +80,14 @@ fn is_set(state: i32, status: i32) -> bool {
     state >= 0 && state != libc::TIME_ERROR && status & libc::STA_UNSYNC == 0
 }
 
+/// 32 bytes that nobody can guess. A kernel that gives none is broken, so then the program ends.
+pub fn chance() -> [u8; 32] {
+    let mut bytes = [0; 32];
+    // SAFETY: the kernel writes at most 32 bytes into `bytes`. For so few it gives all of them or none.
+    let count = unsafe { libc::getrandom(bytes.as_mut_ptr().cast(), bytes.len(), 0) };
+    if count == 32 { bytes } else { log::ends("chance: the kernel gives none.") }
+}
+
 /// The number of the user who has opened the other end. Nobody but root can take the number of somebody else.
 pub fn user_behind(stream: &UnixStream) -> Option<u32> {
     let mut who = libc::ucred { pid: 0, uid: 0, gid: 0 };
@@ -111,6 +119,12 @@ mod tests {
         assert_eq!(says(u32::MAX.into(), 0), Some(4_294_967_295_000));
         let wrong = [(-1, 0), (0, -1), (0, 1_000_000_000), (1 << 32, 0), (i64::MAX, 0), (i64::MIN, 0), (0, i64::MAX)];
         assert_eq!(wrong.map(|(seconds, part)| says(seconds, part)), [None; 7]);
+    }
+
+    #[test]
+    fn chance_is_another_one_each_time() {
+        let all: std::collections::HashSet<[u8; 32]> = (0..100).map(|_| chance()).collect();
+        assert_eq!(all.len(), 100);
     }
 
     #[test]
