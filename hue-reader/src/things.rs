@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 //! What of the lamps of a bridge goes to the house: one word for each thing of the list of the owner.
 
+use crate::files::{self, OpenError};
 use decisions::hue::{Home, Kind, Power};
 use decisions::json;
-use std::fmt;
+use std::{fmt, io, io::Read, path::Path};
 
 /// What the reader of JSON takes of the list of the owner.
 const LIMITS: json::Limits =
@@ -14,6 +15,9 @@ const HOLDS: u32 = 90;
 
 /// The line that the reader sends when it has nothing else to say.
 pub const HERE: &str = "{\"word\":\"here\"}\n";
+
+const SAFE_FILE: &str =
+    "things: it has to be an ordinary file of ours or root's that nobody else can write";
 
 /// One word for one thing of the home.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -47,6 +51,19 @@ impl fmt::Debug for Things {
 }
 
 impl Things {
+    /// Opens the list with the rule for the files of the bridge, and then reads it.
+    pub fn read_path(path: &Path) -> Result<Things, String> {
+        let refused = |error: io::Error| format!("things: {}", error.kind());
+        let file = match files::open(path, 0, 0o022) {
+            Ok(file) => file,
+            Err(OpenError::Io(error)) => return Err(refused(error)),
+            Err(OpenError::NotSafe) => return Err(SAFE_FILE.to_owned()),
+        };
+        // The list may have 65536 bytes. One more is enough to see that it is too long.
+        let text = io::read_to_string(file.take(65_537)).map_err(refused)?;
+        Things::read(&text)
+    }
+
     /// Reads the list of the owner: one object with the field `things`, a list of entries.
     pub fn read(text: &str) -> Result<Things, String> {
         let document = json::read(text.as_bytes(), LIMITS).map_err(no_document)?;
@@ -207,10 +224,13 @@ fn right_sign((place, sign): (usize, u8)) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{Things, Why, Word};
+    use super::{SAFE_FILE, Things, Why, Word};
 
     use decisions::hue::{Four, Home, Kind, Lamp, Power};
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    use std::path::PathBuf;
     use std::time::{Duration, Instant};
+    use std::{env, fs, process};
 
     fn number(place: usize) -> String {
         format!("{place:08x}-0000-4000-8000-{place:012x}")
@@ -245,6 +265,38 @@ mod tests {
             .map(|place| format!("{{\"thing\":\"t{place}\",\"lamp\":\"{}\"}}", number(place)))
             .collect();
         format!("{{\"things\":[{}]}}", entries.join(","))
+    }
+
+    fn temporary(name: &str) -> PathBuf {
+        env::temp_dir().join(format!("hue-reader-things-{}-{name}", process::id()))
+    }
+
+    fn file(name: &str, mode: u32) -> PathBuf {
+        let path = temporary(name);
+        let _ = fs::remove_file(&path);
+        fs::write(&path, list(1)).unwrap();
+        let mut permissions = fs::metadata(&path).unwrap().permissions();
+        permissions.set_mode(mode);
+        fs::set_permissions(&path, permissions).unwrap();
+        path
+    }
+
+    #[test]
+    fn a_list_that_others_can_write_is_refused() {
+        let path = file("writable", 0o622);
+        assert_eq!(Things::read_path(&path).unwrap_err(), SAFE_FILE);
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn a_list_that_is_a_link_is_refused() {
+        let target = file("link-target", 0o600);
+        let link = temporary("link");
+        let _ = fs::remove_file(&link);
+        symlink(&target, &link).unwrap();
+        assert_eq!(Things::read_path(&link).unwrap_err(), SAFE_FILE);
+        fs::remove_file(link).unwrap();
+        fs::remove_file(target).unwrap();
     }
 
     #[test]

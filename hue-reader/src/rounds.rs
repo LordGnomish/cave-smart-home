@@ -7,6 +7,7 @@ use decisions::hue::{Answer, Four};
 const ORDER: [Question; 4] =
     [Question::Devices, Question::Connections, Question::Rooms, Question::Lights];
 const FIRST_PAUSE: u64 = 2_000;
+const LIGHTS_FRESH: u64 = 15_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {
@@ -92,7 +93,7 @@ impl Rounds {
     /// What the bridge has said last, for [`decisions::hue::home`].
     pub fn answers(&self, now: u64) -> Four<Answer<'_>> {
         Four {
-            light: self.rounds.light.answer(now, 15_000),
+            light: self.rounds.light.answer(now, LIGHTS_FRESH),
             device: self.rounds.device.answer(now, 3_600_000),
             room: self.rounds.room.answer(now, 3_600_000),
             zigbee_connectivity: self.rounds.zigbee_connectivity.answer(now, 90_000),
@@ -102,6 +103,18 @@ impl Rounds {
     /// So a word to the house is never younger than what the lamp has said.
     pub fn lights_asked(&self) -> Option<u64> {
         self.rounds.light.last.as_ref().map(|last| last.asked)
+    }
+
+    /// When the last good answer about the lights stops to count.
+    pub fn lights_old_at(&self) -> Option<u64> {
+        self.rounds.light.last.as_ref().map(|last| last.asked.saturating_add(LIGHTS_FRESH))
+    }
+
+    /// Forgets every answer, but not when a question is due or how long the next pause is.
+    pub fn forget(&mut self) {
+        for question in ORDER {
+            self.round_mut(question).last = None;
+        }
     }
 
     fn round(&self, question: Question) -> &Round {
@@ -194,5 +207,38 @@ mod tests {
         assert!(answers.light.good_connection);
         assert!(answers.light.new_enough);
         assert_eq!(rounds.lights_asked(), Some(40));
+    }
+
+    #[test]
+    fn lights_old_at_follows_the_last_good_answer() {
+        let mut rounds = Rounds::new();
+        assert_eq!(rounds.lights_old_at(), None);
+        rounds.came(Question::Lights, 100, None);
+        assert_eq!(rounds.lights_old_at(), None);
+        rounds.came(Question::Lights, 200, Some(vec![1]));
+        assert_eq!(rounds.lights_old_at(), Some(15_200));
+        rounds.came(Question::Lights, 300, None);
+        assert_eq!(rounds.lights_old_at(), Some(15_200));
+        rounds.came(Question::Lights, 400, Some(vec![2]));
+        assert_eq!(rounds.lights_old_at(), Some(15_400));
+    }
+
+    #[test]
+    fn forget_keeps_the_timetable_and_drops_every_answer() {
+        let mut rounds = Rounds::new();
+        for question in ORDER {
+            rounds.came(question, 100, Some(vec![1]));
+        }
+        let next = rounds.next(0);
+        rounds.forget();
+        assert_eq!(rounds.next(0), next);
+        assert_eq!(rounds.lights_asked(), None);
+        assert_eq!(rounds.lights_old_at(), None);
+        let answers = rounds.answers(100);
+        for answer in [&answers.light, &answers.device, &answers.room, &answers.zigbee_connectivity]
+        {
+            assert!(!answer.good_connection);
+            assert!(answer.bytes.is_empty());
+        }
     }
 }

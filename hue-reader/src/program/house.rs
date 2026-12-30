@@ -1,6 +1,6 @@
 //! The connection to the house. Whatever ends it is a sentence for the log.
 
-use super::kernel::{stopwatch, user_behind};
+use super::kernel::{connect as connect_socket, stopwatch, user_behind};
 use hue_reader::things::HERE;
 use std::io::{Error, ErrorKind::Interrupted, ErrorKind::WouldBlock, Read, Write};
 use std::os::unix::{fs::MetadataExt, net::UnixStream};
@@ -13,6 +13,7 @@ const TEN_SECONDS: u64 = 10_000;
 const UNKNOWN: u32 = 65_534;
 
 const CLOSED: &str = "The house has closed the connection.";
+const HOUSE_SPOKE: &str = "The house says something, and nobody here listens to it.";
 
 pub struct House {
     stream: UnixStream,
@@ -24,7 +25,7 @@ impl House {
     /// Connects, and looks who is there before anything is said.
     pub fn connect(socket: &Path, named: u32) -> Result<House, String> {
         let is_not_there = |error: Error| format!("The house does not listen: {}.", error.kind());
-        let stream = UnixStream::connect(socket).map_err(is_not_there)?;
+        let stream = connect_socket(socket).map_err(is_not_there)?;
         let owner = metadata(socket).map_err(is_not_there)?.uid();
         let is_ours = user_behind(&stream).is_some_and(|user| is_the_house(user, owner, named));
         if !is_ours {
@@ -68,8 +69,8 @@ impl House {
         let pause = until.min(silent_until).saturating_sub(now).max(1);
         self.stream.set_read_timeout(Some(Duration::from_millis(pause))).or(Err(CLOSED))?;
         match self.stream.read(&mut [0; 64]) {
-            // The house has nothing to say to the reader. If it does all the same, nobody listens.
-            Ok(1..) => Ok(()),
+            // The house has nothing to say to the reader, so even one byte ends the connection.
+            Ok(1..) => Err(HOUSE_SPOKE.to_owned()),
             Err(error) if matches!(error.kind(), WouldBlock | Interrupted) => Ok(()),
             _ => Err(CLOSED.to_owned()),
         }
@@ -83,7 +84,21 @@ fn is_the_house(user: u32, owner: u32, named: u32) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::is_the_house;
+    use super::super::kernel::stopwatch;
+    use super::{House, is_the_house};
+    use std::io::Write;
+    use std::os::unix::net::UnixStream;
+
+    #[test]
+    fn a_byte_from_the_house_ends_the_connection() {
+        let (stream, mut house_end) = UnixStream::pair().unwrap();
+        house_end.write_all(b"no").unwrap();
+        let mut house = House { stream, last_word: stopwatch() };
+        assert_eq!(
+            house.wait(0),
+            Err("The house says something, and nobody here listens to it.".to_owned())
+        );
+    }
 
     #[test]
     fn the_house_is_the_owner_of_the_socket_and_the_one_that_was_named() {

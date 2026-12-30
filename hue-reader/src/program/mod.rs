@@ -2,7 +2,7 @@
 //! lives, one question to the bridge after the other.
 
 mod house;
-#[allow(unsafe_code)] // Two questions to the kernel. Everywhere else it is refused.
+#[allow(unsafe_code)] // The only file with system calls that need unsafe code.
 pub mod kernel;
 pub mod log;
 
@@ -46,24 +46,39 @@ impl Reader {
         let mut rounds = Rounds::new();
         loop {
             match rounds.next(stopwatch()) {
-                Step::WaitUntil(moment) => house.wait(moment)?,
+                Step::WaitUntil(moment) => {
+                    let now = stopwatch();
+                    let old_at = rounds.lights_old_at().filter(|old_at| *old_at > now);
+                    let until = old_at.map_or(moment, |old_at| moment.min(old_at));
+                    house.wait(until)?;
+                    if old_at.is_some_and(|old_at| stopwatch() >= old_at) {
+                        house.say(&self.words(&rounds))?;
+                    }
+                }
                 Step::Ask(question) => {
                     house.wait(0)?; // Nothing is asked when nobody listens any more.
-                    self.ask(question, &mut rounds);
-                    house.say(&self.words(&rounds))?;
+                    let forgotten = self.ask(question, &mut rounds);
+                    let words = match forgotten {
+                        Some(asked) => self.words_at(&rounds, asked),
+                        None => self.words(&rounds),
+                    };
+                    house.say(&words)?;
                 }
             }
         }
     }
 
-    fn ask(&mut self, question: Question, rounds: &mut Rounds) {
+    /// The moment for the silent words after `NoProof`, if the lights had been heard.
+    fn ask(&mut self, question: Question, rounds: &mut Rounds) -> Option<u64> {
         let asked = stopwatch();
         if asked < self.not_before {
             // This counts as a no, so the house still hears when the last answer is too old.
-            return rounds.came(question, asked, None);
+            rounds.came(question, asked, None);
+            return None;
         }
         let answer = self.bridge.ask(question);
         let answer = answer.and_then(|it| is_good(&it).ok_or(Refusal::BadAnswer).map(|()| it));
+        let no_proof = answer.as_ref().is_err_and(|refusal| *refusal == Refusal::NoProof);
         if let Err(refusal) = answer {
             let mut what = "The bridge has given no good answer";
             if refusal == Refusal::NoProof {
@@ -72,12 +87,21 @@ impl Reader {
             }
             self.log.trouble(&format!("{what}: {refusal:?}."));
         }
+        let lights_asked = if no_proof { rounds.lights_asked() } else { None };
         rounds.came(question, asked, answer.ok());
+        if no_proof {
+            rounds.forget();
+        }
+        lights_asked
     }
 
     /// All that is known now: a line for each thing. There is none before the lights were heard.
     fn words(&mut self, rounds: &Rounds) -> String {
         let Some(asked) = rounds.lights_asked() else { return String::new() };
+        self.words_at(rounds, asked)
+    }
+
+    fn words_at(&mut self, rounds: &Rounds, asked: u64) -> String {
         let home = home(rounds.answers(stopwatch()), 256); // This number is only for the screens.
         let count = self.things.not_there(&home);
         if count > 0 {
