@@ -16,6 +16,11 @@ The workflow `native-proof.yml` runs for every pull request and for every commit
 - Those of `hue/src/lib.rt` are about the list of lamps that is made out of the four answers of a bridge:
   - A lamp is never on or off if its device is not said to be connected, exactly once and with exactly this word. A plug is never called a lamp, and neither is what nobody knows.
   - Each line of the answer is one lamp or is counted as left out. No lamp comes out twice, and one that is left out changes nothing for the others. An answer that is too old or came over a bad connection is missing, and nothing is made up for it. That the lines of an answer are read as they were meant is only tested.
+- Those of `command/src/lib.rt` are about a wish that somebody has for a lamp:
+  - Nothing goes out without a session that is open, a person who may do this, and a question from our own page, and nothing goes to anything that is not a lamp.
+  - A wish holds for ten seconds at most. The same number never makes a second one, and only the newest wish for a lamp goes.
+  - "Done" is said only when a report from after the wish shows what was wanted. After a restart nothing that was on its way is sent again.
+  - When everything is right, the wish is taken and goes. Nothing uses this decision yet.
 - A function with `#[total]` never stops the program, and it always comes to an end.
 - Each crate says of itself that its proof is complete: nothing is left out, and nothing is only believed.
 - Each test in the list ran. The names are compared, not their number. So a name stands only once in the whole repository.

@@ -7,3 +7,5 @@ json/src/lib.rt decisions/src/json.rs
 json/src/tests.rs decisions/src/json/tests.rs
 hue/src/lib.rt decisions/src/hue.rs
 hue/src/tests.rs decisions/src/hue/tests.rs
+command/src/lib.rt decisions/src/command.rs
+command/src/tests.rs decisions/src/command/tests.rs
