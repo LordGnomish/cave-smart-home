@@ -1,0 +1,3 @@
+g house-readers 980 -
+u house 990 "House service" /nonexistent /usr/sbin/nologin
+u hue-reader 991 "Hue bridge reader" /nonexistent /usr/sbin/nologin

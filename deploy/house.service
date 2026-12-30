@@ -1,0 +1,61 @@
+[Unit]
+Description=The house and its panel API
+# Both state paths, including an explicitly configured second disk, must be mounted.
+RequiresMountsFor=/var/lib/house /var/lib/house-last
+StartLimitIntervalSec=600
+StartLimitBurst=10
+OnFailure=house-down@house.service
+
+[Service]
+Type=simple
+User=house
+# The primary group owns the runtime directory; the house group reads settings.json.
+Group=house-readers
+SupplementaryGroups=house
+ExecStart=/opt/house/now/house run /etc/house/settings.json
+Restart=always
+RestartSec=5
+RuntimeDirectory=house
+RuntimeDirectoryMode=0750
+# Keep clock-was-set across restarts, but not across boots.
+RuntimeDirectoryPreserve=yes
+# A 0077 mask would make the reader socket unreachable; private state folders are 0700.
+UMask=0007
+# Only state and socket directories remain writable.
+ProtectSystem=strict
+ReadWritePaths=/var/lib/house /var/lib/house-last /run/house /run/house-machine
+PrivateTmp=yes
+# No operation needs privileges, devices, another home, IPC or kernel changes.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateDevices=yes
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RemoveIPC=yes
+# Native, non-JIT code needs no new namespaces or writable executable memory.
+RestrictNamespaces=yes
+SystemCallArchitectures=native
+MemoryDenyWriteExecute=yes
+LockPersonality=yes
+# adjtimex is read-only here; other calls outside the service set return an error.
+SystemCallFilter=@system-service adjtimex
+SystemCallErrorNumber=EPERM
+# Caddy and the release health check are loopback clients; readers use AF_UNIX.
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+IPAddressDeny=any
+IPAddressAllow=localhost
+MemoryMax=256M
+# 128 tasks cover the main program, 64 connections, 16 open lines and 16 readers.
+TasksMax=128
+# The documented maximum is 192 connection/reader descriptors, plus program overhead.
+LimitNOFILE=256
+LimitCORE=0
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

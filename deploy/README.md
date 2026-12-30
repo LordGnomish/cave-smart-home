@@ -1,0 +1,49 @@
+# First installation
+
+Run these steps as root on Debian 13. Install Caddy 2.10, nftables and Python 3.12 first; the
+Caddy package must create its `caddy` user. Create the two mount points, add their mounts to
+`fstab`, mount them, and check them with `findmnt` before continuing.
+
+1. Install `house.sysusers` as `/etc/sysusers.d/house.conf` and run `systemd-sysusers`.
+2. Create `/etc/house` and `/etc/hue-reader`. Start with these settings, adding `socket` and
+   `readers` and replacing `home` as `house/README.md` describes for a real home (reader UID 991):
+   ```json
+   {"address": "https://home.example.com", "port": 8080, "book": "/var/lib/house/book.json",
+    "last_book": "/var/lib/house-last/last.json", "machine": "/run/house-machine/machine",
+    "home": "invented"}
+   ```
+3. Save that as `/etc/house/settings.json`, and save the owner's thing list as `lamps.json`.
+4. Put `ca.pem`, `ca.sha256`, `binding.json` and `app.key` in `/etc/hue-reader/bridge`, following
+   `docs/hue-reader.md`. The folder is 0700 and `app.key` is 0600, both owned by `hue-reader`.
+5. Install `house.tmpfiles` as `/etc/tmpfiles.d/house.conf` and run `systemd-tmpfiles --create`.
+   It fixes the configuration modes: settings root:house 0640, lamps root:root 0644.
+6. Install all three service files in `/etc/systemd/system`, then run `systemctl daemon-reload`
+   and `systemctl enable house.service hue-reader.service`.
+7. Install `house.nft` as `/etc/nftables/house.nft`, include that path from `nftables.conf`, run
+   `nft -f /etc/nftables/house.nft`, and enable nftables. Do not flush the host's other tables.
+8. Install `Caddyfile` as `/etc/caddy/Caddyfile`. Give the caddy service these environment values,
+   using its systemd drop-in, and make the certificate and key readable by caddy:
+   ```ini
+   [Service]
+   Environment=HOUSE_NAME=home.example.com
+   Environment=HOUSE_CERTIFICATE=/etc/caddy/home.crt
+   Environment=HOUSE_KEY=/etc/caddy/home.key
+   ```
+9. Give the reader its bridge address in `systemctl edit hue-reader.service` (replace the example):
+   ```ini
+   [Service]
+   IPAddressAllow=192.0.2.7
+   ```
+10. Choose a new 40-character lowercase hexadecimal NAME and verify both SHA-256 values yourself:
+    ```sh
+    python3 deploy/house_release.py put NAME programs.tar.gz PROGRAMS_SHA256 panel.tar.gz PANEL_SHA256
+    ```
+    A successful command has restarted both units and received 401 or 503 from the house. Then
+    validate and reload Caddy. Use `shows` to inspect versions and `back` to reverse a release.
+
+## When something stays down
+
+Read `journalctl -p crit -t house-down` and the status and journals of both units. Check both mounts,
+settings, bridge files and the bridge-address drop-in. `systemctl reset-failed house.service
+hue-reader.service` clears the ten-minute start limit only after the cause is fixed. For a bad
+release, run `house_release.py back`; otherwise restart the repaired units and watch the API again.

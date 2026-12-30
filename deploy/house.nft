@@ -1,0 +1,10 @@
+# Create, empty and recreate only our own table, so loading this file again is safe.
+table inet house
+delete table inet house
+table inet house {
+    chain output {
+        type filter hook output priority filter; policy accept;
+        tcp dport 8080 meta skuid { 0, caddy } accept
+        tcp dport 8080 reject with tcp reset
+    }
+}

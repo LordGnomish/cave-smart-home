@@ -1,0 +1,6 @@
+[Unit]
+Description=Report that %i stays down
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/systemd-cat --priority=crit --identifier=house-down /usr/bin/echo %i stays down.
