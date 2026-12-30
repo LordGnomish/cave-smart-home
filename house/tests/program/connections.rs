@@ -4,19 +4,9 @@ use crate::*;
 use house::invented::HOME;
 use serde_json::Value;
 use std::collections::BTreeSet;
-use std::io::{BufRead, BufReader, ErrorKind};
+use std::io::ErrorKind;
 
-const LINE: &str = "/api/home/v2/changes";
-const HERE: &str = "event: here\ndata: {}\n\n";
 const NO_PLACE: &str = "There was no place for one more open line.";
-
-/// What comes on a line up to the end of the next word. It is empty when the line has ended.
-fn next_word(line: &mut BufReader<TcpStream>, milliseconds: u64) -> String {
-    line.get_ref().set_read_timeout(Some(Duration::from_millis(milliseconds))).unwrap();
-    let mut word = String::new();
-    while !word.ends_with("\n\n") && line.read_line(&mut word).expect("a word or an end in time") > 0 {}
-    word
-}
 
 /// Lines that say `here` at once, before the home speaks for the first time 200 milliseconds after the start. It speaks
 /// again after 45 seconds, so in between only a 401 wakes them up.
@@ -72,6 +62,45 @@ fn the_fifth_line_of_a_session_gets_503_until_a_client_is_gone() {
 
     lines.pop();
     waits_until("a place of a client that is gone", || opens().is_some());
+    house.is_killed_after(&[NO_PLACE]);
+}
+
+#[test]
+fn a_byte_on_an_open_line_ends_it_whether_its_client_stays_or_goes() {
+    let mut house = House::new("a-byte", now(), &[]);
+    house.starts(&WITH_A_CLOCK);
+    let opens = || {
+        let mut line = BufReader::new(house.sends(&head(APP, LINE, "guest")));
+        next_word(&mut line, 10_000).ends_with(HERE).then_some(line)
+    };
+    let [quiet, mut stays, mut goes, also_quiet] = [(); 4].map(|()| opens().expect("a place"));
+    stays.get_mut().write_all(b"x").unwrap();
+    goes.get_mut().write_all(b"x").unwrap();
+    drop(goes);
+    while !next_word(&mut stays, 10_000).is_empty() {}
+    thread::sleep(Duration::from_secs(1));
+    let [one, other] = [(); 2].map(|()| opens().expect("the places of both are free"));
+    assert!([&quiet, &also_quiet, &one, &other].iter().all(|line| is_open(line.get_ref())));
+    assert!(opens().is_none(), "nobody else has left");
+    house.is_killed_after(&[NO_PLACE]);
+}
+
+#[test]
+fn sixteen_open_lines_leave_room_for_sixty_questions_at_once() {
+    let latest = now();
+    let more = ["third", "fourth", "fifth"].map(|name| session(name, "ben", latest - DAY, latest));
+    let mut house = House::new("sixteen", latest, &more);
+    house.starts(&WITH_A_CLOCK);
+    let all = ["owner", "guest", "third", "fourth"].repeat(4);
+    let mut lines: Vec<_> = all.iter().map(|one| BufReader::new(house.sends(&head(BROWSER, LINE, one)))).collect();
+    assert!(lines.iter_mut().all(|line| next_word(line, 1_000).ends_with(HERE)));
+    assert_eq!(house.asks(&head(BROWSER, LINE, "fifth")).as_bytes(), answer(503, Kind::Nothing, b""));
+    let questions: Vec<TcpStream> = (0..60).map(|_| house.sends(&head(APP, NAMES, "fifth"))).collect();
+    for (number, question) in questions.into_iter().enumerate() {
+        let answer = std::io::read_to_string(question).unwrap();
+        assert!(answer.starts_with("HTTP/1.1 200 ") && answer.ends_with("]}"), "question {number}: {answer}");
+    }
+    assert!(lines.iter().all(|line| is_open(line.get_ref())));
     house.is_killed_after(&[NO_PLACE]);
 }
 
@@ -164,7 +193,7 @@ fn a_client_that_never_closes_or_never_stops_is_gone_after_a_second() {
     while never_stops.write_all(b"more").is_ok() {
         assert!(start.elapsed() < Duration::from_secs(5), "it goes on and on");
     }
-    waits_until("only the three threads of the start", || house.threads() == 3);
+    waits_until("only the four threads of the start", || house.threads() == 4);
     let seconds = start.elapsed().as_secs_f32();
     assert!((0.9..2.0).contains(&seconds), "{} clients never closed, after {seconds} s", never_close.len());
     house.is_killed_after(&[]);

@@ -332,12 +332,19 @@ pub fn is_gone(from: &TcpStream) -> bool {
     }
 }
 
+/// Whether nothing has come, neither a byte nor the end of the connection. It waits for nothing and takes nothing away.
+pub fn is_quiet(from: &TcpStream) -> bool {
+    let nothing_came = from.set_nonblocking(true).is_ok()
+        && from.peek(&mut [0]).is_err_and(|error| error.kind() == ErrorKind::WouldBlock);
+    from.set_nonblocking(false).is_ok() && nothing_came
+}
+
 #[cfg(test)]
 mod tests {
     use super::{Cookie, answer_with, length, read_body};
-    use super::{HEAD_LIMIT, Kind, Pieces, Trouble, answer, read_head, send};
+    use super::{HEAD_LIMIT, Kind, Pieces, Trouble, answer, is_quiet, read_head, send};
     use crate::question::Head;
-    use std::io::Write;
+    use std::io::{Read, Write};
     use std::net::{TcpListener, TcpStream};
     use std::thread;
     use std::time::{Duration, Instant};
@@ -347,6 +354,18 @@ mod tests {
         let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
         let (server, _) = listener.accept().unwrap();
         (server, client)
+    }
+
+    #[test]
+    fn quiet_is_a_client_that_has_not_said_anything() {
+        let (mut server, mut client) = pair();
+        assert!(is_quiet(&server));
+        let (start, pause) = (Instant::now(), Duration::from_millis(50));
+        server.set_read_timeout(Some(pause)).unwrap();
+        assert!(server.read(&mut [0]).is_err() && start.elapsed() >= pause, "the connection still waits for a byte");
+        client.write_all(b"x").unwrap();
+        server.peek(&mut [0]).unwrap();
+        assert!(!is_quiet(&server) && server.read(&mut [0; 2]).unwrap() == 1, "the byte is still there");
     }
 
     #[test]

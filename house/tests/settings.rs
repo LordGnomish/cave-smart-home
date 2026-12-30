@@ -6,7 +6,7 @@ use std::{fmt::Debug, path::Path};
 const ADDRESS: &str = "https://home.example.com";
 const BOOK: &str = "/srv/house/book.json";
 const HOME: &str = "invented";
-const LIMITS: Limits = Limits { bytes: 8_192, deep: 1, values: 16, in_a_list: 16, keys: 8, in_a_text: 4_096 };
+const LIMITS: Limits = Limits { bytes: 32_768, deep: 4, values: 312, in_a_list: 257, keys: 8, in_a_text: 4_096 };
 
 fn quoted(text: &str) -> String {
     serde_json::to_string(text).expect("a string can be written as JSON")
@@ -179,9 +179,9 @@ fn whole_text_refusals_name_the_reader_reason() {
     let _ = reader_refusal("cut off", &cut_off, Reason::NoJson, &[ADDRESS, BOOK]);
 
     let base = valid();
-    let oversized = format!("{base}{}", " ".repeat(9_000 - base.len()));
-    assert!(oversized.len() == 9_000, "the large fixture is not 9000 bytes");
-    let _ = reader_refusal("9000 bytes", &oversized, Reason::TooMuch, &[ADDRESS, BOOK]);
+    let oversized = format!("{base}{}", " ".repeat(33_000 - base.len()));
+    assert!(oversized.len() == 33_000, "the large fixture is not 33000 bytes");
+    let _ = reader_refusal("33000 bytes", &oversized, Reason::TooMuch, &[ADDRESS, BOOK]);
 }
 
 #[test]
@@ -266,21 +266,20 @@ fn book_paths_follow_the_rules() {
 }
 
 #[test]
-fn only_the_invented_home_can_run() {
+fn only_the_invented_home_and_a_file_can_run() {
     let cases = [
         ("another word", "real"),
         ("large letter", "Invented"),
         ("trailing space", "invented "),
         ("empty", ""),
-        ("two words", "invented home"),
+        ("two words", "another home"),
     ];
     for (name, home) in cases {
-        let message = refusal(name, &with_home(home), "home", &[home, ADDRESS]);
-        let lower = message.to_lowercase();
-        let refusal_is_clear = lower.contains("yet")
-            && (lower.contains("cannot") || lower.contains("not") || lower.contains("can't"))
-            && (lower.contains("run") || lower.contains("support"));
-        assert!(refusal_is_clear, "case {name}: refusal does not say that this home cannot run yet: {message}");
+        // The word itself stands in the sentence, whatever the owner has written. So a space behind it is no secret.
+        let secret = if home.trim() == HOME { "" } else { home };
+        let message = refusal(name, &with_home(home), "home", &[secret, ADDRESS]);
+        let refusal_is_clear = message.contains("invented") && message.contains("a file");
+        assert!(refusal_is_clear, "case {name}: refusal does not say which homes can run: {message}");
     }
 }
 
@@ -288,7 +287,7 @@ fn only_the_invented_home_can_run() {
 fn refusal_sentences_have_place_point_and_no_value_pieces() {
     let address = "https://long-name.example.com/";
     let book = "/srv/house/long-private-name/";
-    let home = "not-invented";
+    let home = "another-home";
     let cases = [
         ("address sentence", with_address(address), "address", address),
         ("port sentence", with_port("12345678901234567890"), "port", "12345678901234567890"),

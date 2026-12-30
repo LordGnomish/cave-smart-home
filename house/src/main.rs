@@ -12,61 +12,88 @@ use house::home::Home;
 use house::inside::Inside;
 use house::invented;
 use house::keep::Keeper;
-use house::settings::{Settings, Which};
+use house::settings::{self, Real, Settings, Which};
+use program::kernel::{self, Clock};
+use program::readers::Readers;
 use program::{House, log, owner};
 use std::ffi::{OsStr, OsString};
 use std::io::{self, Read};
 use std::net::{Ipv4Addr, TcpListener};
 use std::os::unix::fs::OpenOptionsExt;
-use std::process::ExitCode;
-use std::{env, fs::File};
+use std::{env, fs::File, panic};
 
 #[cfg(not(any(test, panic = "abort")))]
 compile_error!("a thread that stops in the middle has to end the whole program, see Cargo.toml");
 
-fn main() -> ExitCode {
-    let Err(sentence) = does(env::args_os().skip(1).collect()) else { return ExitCode::SUCCESS };
-    log::say(&sentence);
-    ExitCode::from(1)
+fn main() {
+    // A thread that stops in the middle ends the program in the same way. It says where that was, and never a value.
+    panic::set_hook(Box::new(|about| {
+        log::ends(&format!("stopped: {}.", about.location().unwrap_or(panic::Location::caller())))
+    }));
+    if let Err(sentence) = does(env::args_os().skip(1).collect()) {
+        log::ends(&sentence);
+    }
 }
 
 fn does(mut arguments: Vec<OsString>) -> Result<(), String> {
     // Only a program that was built for its tests knows this word.
-    let clock_is_set = cfg!(debug_assertions) && arguments.pop_if(|word| word == "clock-is-set").is_some();
+    let clock = Clock::new(cfg!(debug_assertions) && arguments.pop_if(|word| word == "clock-is-set").is_some());
     match &arguments[..] {
-        [command, settings] if command == "run" => runs(settings, clock_is_set),
+        [command, settings] if command == "run" => runs(settings, clock),
         [command, settings] if command == "the-clock-is-right" => {
             let (keeper, book) = opens_the_book(&reads_the_settings(settings)?)?;
-            owner::says_that_the_clock_is_right(keeper, book, clock_is_set)
+            owner::says_that_the_clock_is_right(keeper, book, &clock)
         }
         _ => Err("Say: house run SETTINGS, or house the-clock-is-right SETTINGS.".to_owned()),
     }
 }
 
 /// There is no orderly end. Whoever wants this program to end kills it, and may do so at every moment.
-fn runs(settings: &OsStr, clock_is_set: bool) -> Result<(), String> {
+fn runs(settings: &OsStr, clock: Clock) -> Result<(), String> {
+    // Without a stopwatch the program ends here, before it has opened anything.
+    kernel::stopwatch();
     let settings = reads_the_settings(settings)?;
     let (mut keeper, book) = opens_the_book(&settings)?;
     let home = match settings.home() {
         Which::Invented => Home::read(invented::HOME)?,
+        Which::Real(real) => reads_the_home(real)?,
+    };
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, settings.port()))
+        .map_err(|error| format!("port: {}.", error.kind()))?;
+    let readers = match settings.home() {
+        Which::Invented => None,
+        Which::Real(real) => Some(Readers::open(real, &home).map_err(|error| format!("socket: {}.", error.kind()))?),
     };
     let keep = Box::new(move |text: &str| keeper.keep(text).is_ok());
     let inside = Inside::new(settings.address().clone(), home, book, keep);
-    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, settings.port()))
-        .map_err(|error| format!("port: {}.", error.kind()))?;
-    let Err(error) = House::new(inside, clock_is_set).opens(&listener);
+    let Err(error) = House::new(inside, clock).and_then(|house| house.opens(&listener, readers));
     Err(format!("start: {}.", error.kind()))
 }
 
 fn reads_the_settings(file: &OsStr) -> Result<Settings, String> {
-    let refused = |error: io::Error| format!("settings: {}.", error.kind());
+    Settings::read(&reads("settings", file, settings::MOST_BYTES)?)
+}
+
+/// Each thing that a reader speaks about has to be in the home.
+fn reads_the_home(real: &Real) -> Result<Home, String> {
+    // The most that `Home` reads.
+    let text = reads("home", real.file.as_os_str(), 262_144)?;
+    let home = Home::read(&text).map_err(|sentence| format!("home: {sentence}"))?;
+    match real.readers.iter().position(|reader| reader.things.iter().any(|thing| home.thing(thing).is_none())) {
+        Some(place) => Err(format!("readers[{place}]: one of its things is not in the home.")),
+        None => Ok(home),
+    }
+}
+
+/// An ordinary file. One byte over the limit is enough to see that it is too long.
+fn reads(place: &str, file: &OsStr, most: usize) -> Result<String, String> {
+    let refused = |error: io::Error| format!("{place}: {}.", error.kind());
     // Without O_NONBLOCK, a pipe would hold the start until somebody writes into it.
     let file = File::options().read(true).custom_flags(libc::O_NONBLOCK).open(file).map_err(refused)?;
     if !file.metadata().map_err(refused)?.is_file() {
-        return Err("settings: it is no ordinary file.".to_owned());
+        return Err(format!("{place}: it is no ordinary file."));
     }
-    // The settings may have 8192 bytes. One more is enough to see that they are too long.
-    Settings::read(&io::read_to_string(file.take(8_193)).map_err(refused)?)
+    io::read_to_string(file.take(most as u64 + 1)).map_err(refused)
 }
 
 fn opens_the_book(settings: &Settings) -> Result<(Keeper, Book), String> {
