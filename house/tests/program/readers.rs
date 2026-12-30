@@ -322,7 +322,8 @@ fn the_kernel_says_who_a_reader_is_and_everybody_else_is_closed_at_once() {
     if us == 0 {
         chown(&house.folder, None, Some(group)).unwrap();
     }
-    fs::set_permissions(&house.folder, PermissionsExt::from_mode(if us == 0 { 0o750 } else { 0o700 })).unwrap();
+    // With the 2 in front, the socket gets the group of its folder, as it does under systemd with `Group=`.
+    fs::set_permissions(&house.folder, PermissionsExt::from_mode(if us == 0 { 0o2_750 } else { 0o700 })).unwrap();
     let reads = |house: &House| {
         let program = "import socket, sys; house = socket.socket(socket.AF_UNIX); house.settimeout(5); \
             house.connect('socket'); house.send(sys.argv[1].encode()); house.recv(1)";

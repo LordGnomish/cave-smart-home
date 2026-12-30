@@ -209,8 +209,8 @@ fn the_clock_note_counts_only_in_one_safe_runtime_folder() {
                 folder.clone()
             }
         };
-        house.environment.push(("RUNTIME_DIRECTORY", runtime));
         house.asks_no_kernel(SET_ONCE);
+        house.environment.push(("RUNTIME_DIRECTORY", runtime.clone()));
         house.starts(&RUN);
         waits_until(case, || clock_status(&house) == "200");
         if counts {
@@ -232,6 +232,7 @@ fn the_clock_note_counts_only_in_one_safe_runtime_folder() {
             }
         }
         house.asks_no_kernel(NEVER_SET);
+        house.environment.push(("RUNTIME_DIRECTORY", runtime));
         house.starts(&RUN);
         if counts {
             waits_until(case, || clock_status(&house) == "200");
@@ -276,8 +277,8 @@ fn only_a_whole_lower_hexadecimal_number_of_this_start_gets_a_note() {
         fs::set_permissions(&folder, PermissionsExt::from_mode(0o700)).unwrap();
         let note = folder.join("clock-was-set");
         fs::write(house.folder.join("boot"), &text).unwrap();
-        house.environment.push(("RUNTIME_DIRECTORY", folder));
         house.asks_no_kernel(&format!("{SET_ONCE}\n{BOOT_FROM_A_FILE}"));
+        house.environment.push(("RUNTIME_DIRECTORY", folder.clone()));
         house.starts(&RUN);
         waits_until(case, || clock_status(&house) == "200");
         if counts {
@@ -292,6 +293,7 @@ fn only_a_whole_lower_hexadecimal_number_of_this_start_gets_a_note() {
             fs::set_permissions(&note, PermissionsExt::from_mode(0o600)).unwrap();
         }
         house.asks_no_kernel(&format!("{NEVER_SET}\n{BOOT_FROM_A_FILE}"));
+        house.environment.push(("RUNTIME_DIRECTORY", folder));
         house.starts(&RUN);
         if counts {
             waits_until(case, || clock_status(&house) == "200");
