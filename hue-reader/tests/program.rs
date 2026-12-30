@@ -10,7 +10,9 @@ use rustls_graviola::default_provider;
 use std::fs::{self, DirBuilder, File, Permissions};
 use std::io::{self, Read, Write};
 use std::net::{Ipv4Addr, Shutdown, TcpListener};
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt, chown};
+use std::os::unix::fs::{
+    DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt, chown, symlink,
+};
 use std::os::{fd::AsRawFd, unix::net::UnixListener, unix::net::UnixStream};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
@@ -39,6 +41,7 @@ const KNOWN: &str = r#"{"word":"report","thing":"ceiling","at":AT,"holds":90,"on
 
 const NOT_THERE: &str = "Things of the list that no lamp at the bridge has: 1.";
 const CLOSED: &str = "The house has closed the connection.";
+const HOUSE_SPOKE: &str = "The house says something, and nobody here listens to it.";
 
 /// What the bridge sends instead of its good answer. Mostly this is the word that the program then
 /// has to say. When nothing is left to send, the bridge stays silent.
@@ -309,6 +312,16 @@ fn uptime() -> u64 {
     text.split(' ').next().unwrap().replace('.', "").parse::<u64>().unwrap() * 10
 }
 
+/// The same clock in whole milliseconds: the stopwatch that the program reads for the `at` in
+/// its words, so that a moment here can be compared with an `at` to the millisecond. The
+/// hundredths of a second in `/proc/uptime` are too coarse for that.
+#[allow(unsafe_code)]
+fn stopwatch() -> u64 {
+    let mut time = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+    assert_eq!(unsafe { libc::clock_gettime(libc::CLOCK_BOOTTIME, &mut time) }, 0);
+    time.tv_sec as u64 * 1_000 + time.tv_nsec as u64 / 1_000_000
+}
+
 /// For 45 seconds at most.
 fn waits_until(what: &str, mut is_so: impl FnMut() -> bool) {
     let start = Instant::now();
@@ -343,6 +356,14 @@ fn hears(talk: &mut UnixStream, when: Range<u64>) -> (u64, String) {
     (at.parse().unwrap(), words.replace(&format!("\"at\":{at},"), "\"at\":AT,"))
 }
 
+/// The next words of the program, when they came in milliseconds since the machine has started,
+/// and the moment that stands in them. They have to come within this many milliseconds; when
+/// exactly is for the caller to check against an `at`, because the clock is read after they came.
+fn hears_came(talk: &mut UnixStream, within: u64) -> (u64, u64, String) {
+    let (at, words) = hears(talk, 0..within);
+    (stopwatch(), at, words)
+}
+
 /// Most of the time in these stories goes by with waiting, so all of them run at the same time.
 #[test]
 fn stories() {
@@ -372,7 +393,7 @@ fn stories() {
 fn the_whole_way(mut stage: Stage) {
     stage.writes("things", &format!("{THINGS}{}", " ".repeat(65_536 - THINGS.len())));
     stage.bridge_does(&["good", "good", "good", "good", "changed"]);
-    let (_house, mut talk) = stage.begins(&[]);
+    let (house, mut talk) = stage.begins(&[]);
     let (at, words) = hears(&mut talk, 0..6_000);
     assert_eq!(words, KNOWN);
     let (moments, names) = stage.asked();
@@ -381,16 +402,27 @@ fn the_whole_way(mut stage: Stage) {
     // In the meantime somebody has switched the stove on, and has taken the lamp at the sofa away.
     let (later, words) = hears(&mut talk, 4_000..7_000);
     let sofa = KNOWN.split_inclusive('\n').nth(2).unwrap();
-    assert_eq!(words, KNOWN.replace("false", "true").replace(sofa, &silent(&["sofa"])));
+    let changed = KNOWN.replace("false", "true").replace(sofa, &silent(&["sofa"]));
+    assert_eq!(words, changed);
     assert!((5_000..6_000).contains(&(later - at)), "{at} and {later}");
     // Between two questions it has one connection, the one to the house, and no port.
     let files = format!("/proc/{}/fd", stage.program.as_ref().unwrap().id());
     let files = fs::read_dir(files).unwrap().flatten().flat_map(|it| fs::read_link(it.path()));
     assert_eq!(files.filter(|it| it.to_string_lossy().starts_with("socket:")).count(), 1);
-    // Whatever the house says, nobody listens to it.
+    // A byte from the house ends the connection at once: the house hears nothing more, and the
+    // connection is over within a second. The log has the sentence about it, and nothing of
+    // what the house has said.
     talk.write_all(b"Good evening.\n").unwrap();
-    assert!(hears(&mut talk, 4_000..7_000).0 > later);
-    stage.ends(&[NOT_THERE]); // Now it is two, but that is no other kind of trouble.
+    assert_eq!(hears(&mut talk, 0..1_000).1, "");
+    drop(talk);
+    // The program comes back by itself and says everything anew, after the one second of pause
+    // that a connection shorter than thirty seconds earns. The lower bound is 500 because the end
+    // of the connection is seen before that pause begins.
+    let mut talk = comes(&house, 500..4_000);
+    let (again, words) = hears(&mut talk, 0..6_000);
+    assert_eq!(words, changed);
+    assert!(again > later, "{later} and {again}");
+    stage.ends(&[NOT_THERE, HOUSE_SPOKE]); // Now it is two, but that is no other kind of trouble.
 }
 
 fn a_house_that_comes_and_goes(mut stage: Stage) {
@@ -425,15 +457,38 @@ fn the_bridge_turns_bad(mut stage: Stage, refusal: &'static str) {
     let (at, words) = hears(&mut talk, 0..4_000);
     assert_eq!(words, KNOWN);
     stage.bridge_does(&[refusal]);
-    // The next question comes after 5 seconds, and the others after 2, 4 and 8 more.
     let silent = silent(&ALL);
-    let quick = [(4_500, KNOWN), (1_500, KNOWN), (3_500, KNOWN), (7_500, &silent)];
-    let late = [(14_500, &*silent)];
-    for (from, words) in if refusal == "TooLate" { &late[..] } else { &quick } {
-        assert_eq!(hears(&mut talk, *from..from + 2_000), (at, (*words).to_owned()));
+    if refusal == "NoProof" {
+        // Right after the question that had no proof, every thing of the list is silent at once,
+        // with the moment of the last question about the lights.
+        assert_eq!(hears(&mut talk, 4_500..6_500), (at, silent.clone()));
+        // After that only the word `here` comes, about every ten seconds, and the bridge is not
+        // asked again.
+        for when in [9_500..11_500, 9_500..11_500] {
+            assert_eq!(hears(&mut talk, when).1, HERE);
+        }
+    } else {
+        // The next questions come when they came before: after 5 seconds, and the others after
+        // 2, 4 and 8 more. What the house hears after them is what the program still knows.
+        for (from, words) in [(4_500, KNOWN), (1_500, KNOWN), (3_500, KNOWN)] {
+            assert_eq!(hears(&mut talk, from..from + 2_000), (at, words.to_owned()));
+        }
+        // The doubt comes in the moment in which the 15 seconds since the last good question about
+        // the lights are over: not earlier than 15 seconds after `at`, and not more than one second
+        // later. A question that takes ten seconds can be on its way at that moment, and then the
+        // doubt comes when this question has ended: never later than 26 seconds after `at`.
+        let until = if refusal == "TooLate" { 26_000 } else { 16_000 };
+        let (came, doubt_at, words) =
+            hears_came(&mut talk, (at + until).saturating_sub(stopwatch()) + 4_000);
+        assert!((at + 15_000..at + until).contains(&(came - at)), "{at}, and it came at {came}");
+        assert_eq!((doubt_at, words), (at, silent.clone()));
+        if refusal != "TooLate" {
+            // The next question comes when it came before, and the house hears the doubt after it.
+            assert_eq!(hears(&mut talk, 3_500..5_500), (at, silent.clone()));
+        }
     }
     let lights = &["light"; 4][..if refusal == "TooLate" { 2 } else { 4 }];
-    let asked = if refusal == "NoProof" { &[""] } else { lights };
+    let asked = if refusal == "NoProof" { &[""][..] } else { lights };
     waits_until("the last question", || stage.asked().1.len() >= 4 + asked.len());
     assert_eq!(stage.asked().1[4..], *asked);
     stage.ends(&[NOT_THERE, &no_answer(refusal)]);
@@ -454,7 +509,15 @@ fn a_broken_answer_takes_the_place_of_no_good_one(mut stage: Stage) {
     for when in [3_500..6_000, 1_500..3_500, 3_500..5_500] {
         assert_eq!(hears(&mut talk, when), (at, KNOWN.to_owned()));
     }
-    let (later, words) = hears(&mut talk, 7_500..9_500);
+    // The doubt comes in the moment in which the 15 seconds since the last good question about
+    // the lights are over: not earlier than 15 seconds after `at`, and not more than one second
+    // later. No question is on its way at that moment.
+    let (came, doubt_at, words) =
+        hears_came(&mut talk, (at + 16_000).saturating_sub(stopwatch()) + 4_000);
+    assert!((at + 15_000..at + 16_000).contains(&(came - at)), "{at}, and it came at {came}");
+    assert_eq!((doubt_at, words), (at, silent(&ALL)));
+    // The last question comes when it came before, and the house hears what it knows again.
+    let (later, words) = hears(&mut talk, 3_500..5_500);
     assert!(later > at && words == KNOWN, "{at} and {later}: {words}");
     assert_eq!(stage.asked().1[5..], ["light"; 4]);
     stage.ends(&[&no_answer("BadAnswer"), NOT_THERE]);
@@ -544,15 +607,32 @@ fn a_wrong_start_is_one_sentence_and_a_1_and_has_no_word_of_the_owner_in_it() {
     // From here on it is about the files.
     let sentence = |words: &str| sentence(&format!("run {words} house --house-user 0"));
 
+    let safe =
+        "things: it has to be an ordinary file of ours or root's that nobody else can write.\n";
     assert!(Command::new("mkfifo").arg(stage.folder.join("pipe")).status().unwrap().success());
     for file in ["pipe", "/dev/zero", "."] {
-        assert_eq!(sentence(&format!(". {file}")), "things: it is no ordinary file.\n");
+        assert_eq!(sentence(&format!(". {file}")), safe);
     }
     assert_eq!(sentence(". no-list"), "things: entity not found.\n");
     stage.writes("things", &format!("{THINGS}{}", " ".repeat(65_537 - THINGS.len())));
     assert_eq!(sentence(". things"), "things: it is more than this reader takes.\n");
     stage.writes("things", &THINGS.replace("attic", "Attic of Ada"));
     assert_eq!(sentence(". things"), "things[4]: thing is no id of the contract.\n");
+    // A list that is good but not safe gets the same sentence: a link to it, a second name for
+    // it, or a right that lets somebody else write it.
+    stage.writes("things", THINGS);
+    symlink("things", stage.folder.join("link")).unwrap();
+    assert_eq!(sentence(". link"), safe);
+    fs::hard_link(stage.folder.join("things"), stage.folder.join("second")).unwrap();
+    assert_eq!(sentence(". second"), safe);
+    for mode in [0o620, 0o602] {
+        fs::set_permissions(stage.folder.join("things"), Permissions::from_mode(mode)).unwrap();
+        assert_eq!(sentence(". things"), safe);
+    }
+    fs::remove_file(stage.folder.join("link")).unwrap();
+    fs::remove_file(stage.folder.join("second")).unwrap();
+    fs::set_permissions(stage.folder.join("things"), Permissions::from_mode(0o600)).unwrap();
+    // With the rights 600 a good list gets as far as the bridge again.
     assert_eq!(sentence("pipe things"), "bridge: BadFolder.\n");
     stage.writes("binding.json", r#"{"ip":"192.0.2.7","port":1,"bridge_id":"ecb5fafffe000001"}"#);
     assert_eq!(sentence(". things"), "bridge: AddressNotPrivate.\n");
