@@ -51,6 +51,11 @@ impl Address {
         (is_host(host) && port.is_none_or(is_port)).then(|| Self(text.to_owned()))
     }
 
+    /// All of it, as a browser writes it into the header `Origin`.
+    pub(crate) fn text(&self) -> &str {
+        &self.0
+    }
+
     /// What a browser writes into the header `Host`.
     fn host(&self) -> &str {
         &self.0[SCHEME.len()..]
