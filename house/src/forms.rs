@@ -1,13 +1,19 @@
 //! The forms of the small texts that the parts of the door hand to each other. None of these functions says anything
 //! about what stands behind such a text.
 
+use sha2::{Digest, Sha256};
+
 /// 32 bytes of chance in base64url without `=`: the word of a session, of a ticket or of a link. It is only ever compared
 /// as a text. So one that no 32 bytes have is a word that nobody has made.
 pub fn is_word(text: &str) -> bool {
     text.len() == 43 && text.bytes().all(is_base64url)
 }
 
-/// The SHA-256 of a word, in small hex signs.
+/// The SHA-256 of a text, in small hex signs. The house remembers the mark of a word and never the word.
+pub fn mark(text: &str) -> String {
+    Sha256::digest(text).iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
 pub fn is_mark(text: &str) -> bool {
     text.len() == 64 && text.bytes().all(|sign| matches!(sign, b'0'..=b'9' | b'a'..=b'f'))
 }

@@ -3,8 +3,8 @@
 //! house notices that and does not start. Each new book is announced in the second file first, then written, then
 //! confirmed. So the two fit together whenever the power goes.
 
+use crate::forms::mark;
 use decisions::json::{self, Kind, Limits, Value};
-use sha2::{Digest, Sha256};
 use std::fmt;
 
 const MAX: u64 = 9_007_199_254_740_991;
@@ -41,7 +41,7 @@ struct Book {
 impl Book {
     fn new(number: u64, text: &str) -> Self {
         let file = book_text(number, text);
-        Self { number, text: text.to_owned(), sha256: checksum(&file) }
+        Self { number, text: text.to_owned(), sha256: mark(&file) }
     }
 
     fn file(&self) -> String {
@@ -171,14 +171,6 @@ fn slot(book: &Book) -> String {
     format!("{{\"number\":{},\"sha256\":\"{}\"}}", book.number, book.sha256)
 }
 
-fn checksum(text: &str) -> String {
-    let mut sum = String::with_capacity(64);
-    for byte in Sha256::digest(text.as_bytes()) {
-        sum.push_str(&format!("{byte:02x}"));
-    }
-    sum
-}
-
 fn number(text: &str) -> Option<u64> {
     if text.is_empty() || text.starts_with('0') || !text.bytes().all(|byte| byte.is_ascii_digit()) {
         return None;
@@ -189,7 +181,7 @@ fn number(text: &str) -> Option<u64> {
 
 fn read_book(file: &str) -> Option<Book> {
     let (digits, text) = file.split_once('\n')?;
-    Some(Book { number: number(digits)?, text: text.to_owned(), sha256: checksum(file) })
+    Some(Book { number: number(digits)?, text: text.to_owned(), sha256: mark(file) })
 }
 
 fn read_second(text: &str) -> Option<(Stamp, Option<Stamp>)> {

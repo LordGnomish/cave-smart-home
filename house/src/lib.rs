@@ -6,6 +6,7 @@
 
 pub mod asks;
 pub mod book;
+pub mod door_says;
 pub mod forms;
 pub mod heard;
 pub mod home;
