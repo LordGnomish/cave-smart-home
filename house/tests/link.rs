@@ -329,9 +329,9 @@ fn other_session_changes_nothing() {
     l.makes(&m, Whom::Person(p.clone()), "olga", &sa, 4000).unwrap();
     l.refuses(&p);
     assert!(l.looks(&m, 4000).is_none(), "an open link is refused too");
-    l.makes_at_the_machine(&m, Whom::Owner(p.clone()), Some("olga"), 4000).unwrap();
+    l.makes_at_the_machine(&mark(9), Whom::Owner(p.clone()), Some("olga"), 4000).unwrap();
     l.refuses(&p);
-    assert!(l.looks(&m, 4000).is_some(), "a link from the machine is not refused");
+    assert!(l.looks(&mark(9), 4000).is_some(), "a link from the machine is not refused");
     l.makes(&m, Whom::Person(p.clone()), "olga", &sa, 4000).unwrap();
     l.brings(&m, &key(2), 1, None, Some("222222"), 4100).unwrap();
     l.session_ended(&sa);
