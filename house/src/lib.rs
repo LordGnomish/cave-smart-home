@@ -19,4 +19,5 @@ pub mod says;
 pub mod settings;
 pub mod ticket;
 pub mod told;
+pub mod two_files;
 pub mod wire;
