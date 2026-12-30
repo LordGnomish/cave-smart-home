@@ -9,6 +9,8 @@ mod program {
     #[cfg(debug_assertions)]
     mod book;
     #[cfg(debug_assertions)]
+    mod commands;
+    #[cfg(debug_assertions)]
     mod connections;
     #[cfg(debug_assertions)]
     mod door;

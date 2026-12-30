@@ -87,14 +87,13 @@ impl Keeper {
         Ok((keeper, text))
     }
 
-    /// Puts a first text into a file that nobody keeps, whatever stood there before. It comes back when the file and its
-    /// folder are on the disk.
-    pub fn puts(path: &Path, text: &str) -> Result<(), No> {
-        let (mut keeper, _) = Keeper::of(path)?;
+    /// Gives the right to keep a file, whatever stands there now, or nothing. The lock stays with this keeper.
+    pub fn over(path: &Path) -> Result<Keeper, No> {
+        let (keeper, _) = Keeper::of(path)?;
         if what_is_there(path)?.is_some_and(|about| !about.is_file()) {
             return Err(No::NotAFile);
         }
-        keeper.keep(text)
+        Ok(keeper)
     }
 
     /// The right to keep a file here, before anybody has looked at the file itself, and the number of our user.

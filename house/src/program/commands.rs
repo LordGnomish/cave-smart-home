@@ -24,6 +24,7 @@ const FROM_A_BACKUP: &str = "The command book-from-backup makes a new pair out o
 const ONE_IS_MISSING: &str = "book: one of its two files is there, and the other one is not.";
 const SAME_DISK: &str = "last_book: it lies on the same disk as the book, so one backup brings both back.";
 const NO_CLOCK: &str = "clock: nobody has set it since this machine has started. A new book needs the right time.";
+const ONLY_THE_USER: &str = "user: only the user of the program can say this, for example with sudo -u.";
 
 /// Both files, each with its keeper, and the book that counts. The house and every command begin with it.
 pub fn opens_the_book(settings: &Settings) -> Result<(TwoFiles, Written), String> {
@@ -60,8 +61,17 @@ fn lie_on_two_disks(settings: &Settings) -> Result<(), String> {
     if is_the_same && settings.home() != Which::Invented { Err(SAME_DISK.to_owned()) } else { Ok(()) }
 }
 
+/// What this program writes has to belong to the same user who will run the house.
+fn only_the_user(settings: &Settings) -> Result<(), String> {
+    let folder = settings.book().parent().ok_or_else(|| "book: it lies in no folder.".to_owned())?;
+    let owner = fs::metadata(folder).map_err(|error| format!("book: {}.", error.kind()))?.uid();
+    let user = kernel::our_user().map_err(|error| format!("user: {}.", error.kind()))?;
+    if owner == user { Ok(()) } else { Err(ONLY_THE_USER.to_owned()) }
+}
+
 /// Without a book it makes one, in which nobody is known. With one it gets the link for the very first person.
 pub fn first(settings: &Settings, clock: &Clock) -> Result<(), String> {
+    only_the_user(settings)?;
     match [settings.book(), settings.last_book()].map(|way| fs::symlink_metadata(way).is_ok()) {
         [false, false] => {
             lie_on_two_disks(settings)?;
@@ -82,6 +92,7 @@ pub fn first(settings: &Settings, clock: &Clock) -> Result<(), String> {
 }
 
 pub fn owner_again(settings: &Settings) -> Result<(), String> {
+    only_the_user(settings)?;
     gets_a_link(
         settings,
         "owner-again",
@@ -104,6 +115,7 @@ fn gets_a_link(settings: &Settings, what: &str, explains: &str, no: &str) -> Res
 
 /// The people of a backup, without a key and without a session, because one of them could have been taken away since then.
 pub fn book_from_backup(settings: &Settings, file: &OsStr, clock: &Clock) -> Result<(), String> {
+    only_the_user(settings)?;
     lie_on_two_disks(settings)?;
     let book = TwoFiles::book_in(&reads("backup", file, keep::LIMIT as usize)?);
     let book = book.ok_or("backup: it is no copy of a book.")?;
@@ -118,17 +130,18 @@ pub fn book_from_backup(settings: &Settings, file: &OsStr, clock: &Clock) -> Res
     says("A new book was made out of the backup. Start the house now, and then say owner-again.\n")
 }
 
-/// The first book of a new pair, whatever stands in the two files. The book itself comes first. The running house has its
-/// lock, and then nothing has changed.
+/// Both rights are taken before anything changes and stay here until both files are written. The book itself comes first.
 fn writes_both(settings: &Settings, written: &Written) -> Result<(), String> {
     let (book, last) = TwoFiles::first(&written.write());
-    for (place, way, text) in [("book", settings.book(), book), ("last_book", settings.last_book(), last)] {
-        Keeper::puts(way, &text).map_err(|no| format!("{place}: {no}"))?;
-    }
+    let mut book_keeper = Keeper::over(settings.book()).map_err(|no| format!("book: {no}"))?;
+    let mut last_keeper = Keeper::over(settings.last_book()).map_err(|no| format!("last_book: {no}"))?;
+    book_keeper.keep(&book).map_err(|no| format!("book: {no}"))?;
+    last_keeper.keep(&last).map_err(|no| format!("last_book: {no}"))?;
     Ok(())
 }
 
 pub fn the_clock_is_right(settings: &Settings, clock: &Clock) -> Result<(), String> {
+    only_the_user(settings)?;
     let (mut files, written) = opens_the_book(settings)?;
     let mut book = Book::new(written);
     let now = kernel::time().ok_or("clock: it stands before 1970.")?;

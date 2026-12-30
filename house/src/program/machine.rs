@@ -1,5 +1,5 @@
-//! What the owner says to the running house, at the machine itself. A command connects to a socket that only our own user
-//! and root can reach, says one line, and gets a yes or a no.
+//! What the owner says to the running house, at the machine itself. A command connects to a socket, says one line, and gets
+//! a yes or a no. The house and the command each hear only their own user.
 
 use super::readers::take_away_an_old_socket;
 use super::{House, kernel};

@@ -93,9 +93,9 @@ pub fn our_user() -> io::Result<u32> {
     fs::metadata("/proc/self").map(|about| about.uid())
 }
 
-/// Whether our own user or root is at the other end.
+/// Whether our own user is at the other end.
 pub fn is_ours(stream: &UnixStream) -> bool {
-    user_behind(stream).is_some_and(|user| user == 0 || our_user().is_ok_and(|ours| ours == user))
+    user_behind(stream).is_some_and(|user| our_user().is_ok_and(|ours| ours == user))
 }
 
 /// The number of the user who has opened the other end. Nobody but root can take the number of somebody else.

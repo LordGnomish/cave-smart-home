@@ -79,14 +79,14 @@ A reader is a program of its own that asks one kind of device. It has a user of 
 
 ### What only the owner can do
 
-These commands are for the owner at the machine itself, as the user of the program: `sudo -u house house first SETTINGS`, for example. Each one says what will happen, and only the word `yes` lets it go on.
+These commands are for the owner at the machine itself, as the user of the program: `sudo -u house house first SETTINGS`, for example. Only that user may say them. After reading `SETTINGS`, each command first looks at the owner of the folder of `book` and refuses everybody else. Each one says what will happen, and only the word `yes` lets it go on.
 
 - `house first SETTINGS` makes a book in which nobody is known, when there is none yet. That needs no yes. Then the program can start, and the same command shows a link for the very first person. Whoever opens it on the phone is the owner of this home. As soon as somebody is known here, there is no such link any more.
 - `house owner-again SETTINGS` shows a link for the owner who has lost every key. When the new key was used once, every other key of the owner is gone, and everybody has to sign in again. For 30 days everybody who is signed in is told so.
-- `house book-from-backup SETTINGS FILE` makes both files anew out of a copy of the book, while the program does not run. The people of that day are back with what they may see, and nobody has a key, because one of them may have been taken away since then. So `owner-again` comes next, and after that a look at who is known here.
+- `house book-from-backup SETTINGS FILE` makes both files anew out of a copy of the book, while the program does not run. The people of that day are back with what they may see, and nobody has a key, because one of them may have been taken away since then. So `owner-again` comes next, and after that a look at who is known here. `FILE` may also be the book itself, which repairs a pair after an interrupted command.
 - `house the-clock-is-right SETTINGS` is for a house that has once believed a time that was too late, because its time never goes back. The program must not run. The command shows the time of the machine, and after the yes everybody has to sign in again.
 
-A link is good for ten minutes and for one new key. It stands on this screen and nowhere else: the program gets only its mark, over the socket `machine`. The kernel says who is at the other end, and only the user of the program and root are heard. Nobody else may even enter the folder of this socket. So it cannot be the one in `RUNTIME_DIRECTORY`, into which the readers have to get. `systemd-tmpfiles` can make it at each start of the machine.
+A link is good for ten minutes and for one new key. It stands on this screen and nowhere else: the program gets only its mark, over the socket `machine`. The kernel says who is at the other end, and only the user of the program is heard. Nobody else may even enter the folder of this socket. So it cannot be the one in `RUNTIME_DIRECTORY`, into which the readers have to get. `systemd-tmpfiles` can make it at each start of the machine.
 
 The program and its tests have one author. Each part was written by one of two developers, and its tests in `tests/` by the other one, from the same description and without seeing the program.
 
