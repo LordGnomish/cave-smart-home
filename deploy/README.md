@@ -5,8 +5,10 @@ Caddy package must create its `caddy` user. Create the two mount points, add the
 `fstab`, mount them, and check them with `findmnt` before continuing.
 
 1. Install `house.sysusers` as `/etc/sysusers.d/house.conf` and run `systemd-sysusers`.
+   Run `id -u house` and `id -u hue-reader`, then `getent group house-readers`; stop unless the
+   values are 490, 491 and 480 respectively.
 2. Create `/etc/house` and `/etc/hue-reader`. Start with these settings, adding `socket` and
-   `readers` and replacing `home` as `house/README.md` describes for a real home (reader UID 991):
+   `readers` and replacing `home` as `house/README.md` describes for a real home (reader UID 491):
    ```json
    {"address": "https://home.example.com", "port": 8080, "book": "/var/lib/house/book.json",
     "last_book": "/var/lib/house-last/last.json", "machine": "/run/house-machine/machine",
@@ -38,8 +40,9 @@ Caddy package must create its `caddy` user. Create the two mount points, add the
     ```sh
     python3 deploy/house_release.py put NAME programs.tar.gz PROGRAMS_SHA256 panel.tar.gz PANEL_SHA256
     ```
-    A successful command has restarted both units and received 401 or 503 from the house. Then
-    validate and reload Caddy. Use `shows` to inspect versions and `back` to reverse a release.
+    A successful command has restarted both units and received 401 or 503 from the house (liveness only). Then
+    validate Caddy and `systemctl restart caddy`; restart it for each new certificate or configuration.
+   Use `shows` to inspect versions and `back` to reverse a release.
 
 ## When something stays down
 

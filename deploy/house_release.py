@@ -12,14 +12,15 @@ Examples:
 """
 import argparse
 import fcntl
-import hashlib
 import filecmp
+import hashlib
 import os
 from pathlib import Path
 import re
 import shutil
 import subprocess
 import sys
+import stat
 import tarfile
 import tempfile
 import time
@@ -31,10 +32,8 @@ DIGEST = re.compile(r"[0-9a-fA-F]{64}")
 PROGRAMS = {"house", "hue-reader"}
 LIMIT = 200 * 1024 * 1024
 
-
 class Problem(Exception):
     pass
-
 
 def sync_dir(path):
     fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
@@ -42,7 +41,6 @@ def sync_dir(path):
         os.fsync(fd)
     finally:
         os.close(fd)
-
 
 def selected(base, link):
     try:
@@ -53,32 +51,38 @@ def selected(base, link):
         raise Problem(f"{link} does not name a release")
     return name
 
-
 def set_link(base, link, name):
+    if name is None:
+        (base / link).unlink(missing_ok=True)
+        sync_dir(base)
+        return
     temporary = base / f".switch-{os.getpid()}"
     temporary.unlink(missing_ok=True)
     os.symlink(name, temporary)
     os.replace(temporary, base / link)
     sync_dir(base)
 
-
 def switch(base, target, current):
     if current and current != target:
         set_link(base, "before", current)
     set_link(base, "now", target)
-
-
-def checked_archive(archive, expected):
-    path = Path(archive)
-    if not DIGEST.fullmatch(expected) or not path.is_file() or path.stat().st_size > LIMIT:
-        raise Problem(f"bad archive size or checksum argument: {archive}")
-    digest = hashlib.sha256()
-    with path.open("rb") as source:
+def checked_archive(archive, expected, copy):
+    if not DIGEST.fullmatch(expected):
+        raise Problem(f"bad checksum argument: {archive}")
+    digest, total = hashlib.sha256(), 0
+    fd = os.open(archive, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as source, copy.open("xb") as target:
+        info = os.fstat(source.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_size > LIMIT:
+            raise Problem(f"bad archive size or type: {archive}")
         for block in iter(lambda: source.read(1024 * 1024), b""):
+            total += len(block)
+            if total > LIMIT:
+                raise Problem(f"archive exceeds 200 MiB: {archive}")
             digest.update(block)
+            target.write(block)
     if digest.hexdigest() != expected.lower():
         raise Problem(f"checksum mismatch: {archive}; nothing was extracted from it")
-
 
 def unpack(archive, target, programs):
     seen = set()
@@ -119,8 +123,6 @@ def unpack(archive, target, programs):
                 os.fsync(output.fileno())
     if programs and seen != PROGRAMS:
         raise Problem("the programs archive must contain exactly house and hue-reader")
-
-
 def finish_tree(top):
     for here, folders, files in os.walk(top, topdown=False):
         for name in files:
@@ -137,8 +139,6 @@ def finish_tree(top):
         os.chown(here, 0, 0)
         os.chmod(here, 0o755)
         sync_dir(here)
-
-
 def layout(root):
     result = {}
     for here, folders, files in os.walk(root):
@@ -149,21 +149,15 @@ def layout(root):
                 raise Problem(f"non-ordinary file in installed version: {path}")
             result[str(path.relative_to(root))] = kind
     return result
-
-
 def same_tree(stage, installed):
     left, right = layout(stage), layout(installed)
     return left == right and all(
         kind == "d" or filecmp.cmp(stage / name, installed / name, shallow=False)
         for name, kind in left.items()
     )
-
-
 def versions(base):
     found = [p for p in base.iterdir() if VERSION.fullmatch(p.name) and p.is_dir() and not p.is_symlink()]
     return sorted(found, key=lambda p: p.stat().st_mtime_ns, reverse=True)
-
-
 def cleanup(base):
     changed = False
     for path in base.iterdir():
@@ -172,8 +166,6 @@ def cleanup(base):
             changed = True
     if changed:
         sync_dir(base)
-
-
 def prune(base):
     running, before = selected(base, "now"), selected(base, "before")
     keep = {p.name for p in versions(base)[:3]} | {running, before}
@@ -184,18 +176,16 @@ def prune(base):
             changed = True
     if changed:
         sync_dir(base)
-
-
 def restart(skip):
     if skip:
         return True
+    units = ["house.service", "hue-reader.service"]
     try:
-        subprocess.run(["systemctl", "restart", "house.service", "hue-reader.service"], check=True)
+        subprocess.run(["systemctl", "reset-failed", *units], check=False)
+        subprocess.run(["systemctl", "restart", *units], check=True)
         return True
     except (OSError, subprocess.CalledProcessError):
         return False
-
-
 def alive(address):
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     url = address.rstrip("/") + "/api/home/v2/names"
@@ -206,81 +196,84 @@ def alive(address):
                 if response.status in (401, 503):
                     return True
         except urllib.error.HTTPError as error:
-            if error.code in (401, 503):
-                return True
+            code = error.code
             error.close()
+            if code in (401, 503):
+                return True
         except (urllib.error.URLError, OSError, ValueError):
             pass
         time.sleep(0.2)
     return False
-
-
 def put(base, address, skip, words):
     name, programs, programs_sum, panel, panel_sum = words
     if not VERSION.fullmatch(name):
         raise Problem("NAME must be exactly 40 lowercase hexadecimal characters")
-    checked_archive(programs, programs_sum)
-    checked_archive(panel, panel_sum)
-    current = selected(base, "now")
-    installed, stage = base / name, None
+    current, previous = selected(base, "now"), selected(base, "before")
+    installed, stage, created = base / name, None, False
     try:
         stage = Path(tempfile.mkdtemp(prefix=".staging-", dir=base))
+        programs_copy, panel_copy = stage / ".programs.tar.gz", stage / ".panel.tar.gz"
+        checked_archive(programs, programs_sum, programs_copy)
+        checked_archive(panel, panel_sum, panel_copy)
         (stage / "panel").mkdir()
-        unpack(programs, stage, True)
-        unpack(panel, stage / "panel", False)
+        unpack(programs_copy, stage, True)
+        unpack(panel_copy, stage / "panel", False)
+        programs_copy.unlink()
+        panel_copy.unlink()
         finish_tree(stage)
         if os.path.lexists(installed):
             if not installed.is_dir() or installed.is_symlink() or not same_tree(stage, installed):
                 raise Problem(f"{name} already exists with different bytes; now is unchanged")
             shutil.rmtree(stage)
             stage = None
-            os.utime(installed, None)
-            sync_dir(installed)
         else:
             stage.rename(installed)
             stage = None
+            created = True
             sync_dir(base)
     finally:
         if stage is not None:
             shutil.rmtree(stage, ignore_errors=True)
-    fallback = current if current != name else selected(base, "before")
     switch(base, name, current)
     if restart(skip) and alive(address):
+        os.utime(installed, None)
+        sync_dir(installed)
         prune(base)
         print(f"{name} runs now; {selected(base, 'before') or 'no version'} is before it.")
         return 0
-    if fallback and fallback != name:
-        switch(base, fallback, name)
-    elif current is None:
-        (base / "now").unlink(missing_ok=True)
+    if restore(base, current, previous, address, skip):
+        old = f"{current} answers again"
+    else:
+        old = f"{current} has no verified sign of life" if current else "no old version"
+    if created and name not in {current, previous}:
+        shutil.rmtree(installed)
         sync_dir(base)
-    restart(skip)
-    print(f"No sign of life from {name}; {selected(base, 'now') or 'no version'} is selected now.", file=sys.stderr)
+    print(f"No sign of life from {name}; {old}; {current or 'no version'} is selected now.", file=sys.stderr)
     return 1
-
-
+def restore(base, current, previous, address, skip):
+    set_link(base, "before", previous)
+    set_link(base, "now", current)
+    restarted = restart(skip)
+    answered = bool(current and alive(address))
+    return restarted and answered
 def back(base, address, skip):
     current, previous = selected(base, "now"), selected(base, "before")
-    if not current or not previous or not (base / previous).is_dir():
+    if not current or not previous or current == previous or not (base / previous).is_dir():
         raise Problem("there is no complete earlier version; now is unchanged")
     switch(base, previous, current)
     if restart(skip) and alive(address):
         print(f"Switched from {current} to {previous}; {previous} runs now and {current} is before it.")
         return 0
-    switch(base, current, previous)
-    restart(skip)
-    print(f"{previous} showed no sign of life; {current} runs now and {previous} is before it.", file=sys.stderr)
+    answers = restore(base, current, previous, address, skip)
+    result = "answers again" if answers else "has no verified sign of life"
+    print(f"{previous} showed no sign of life; {current} is selected and {result}.", file=sys.stderr)
     return 1
-
-
 def shows(base):
     running, before = selected(base, "now"), selected(base, "before")
     others = [p.name for p in versions(base) if p.name not in {running, before}]
     print(f"Running now: {running or 'nothing'}.")
     print(f"Before: {before or 'nothing'}.")
     print(f"Others: {', '.join(others) if others else 'none'}.")
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--at", default="/opt/house", help="release folder (default: /opt/house)")
@@ -294,7 +287,9 @@ def main():
     base = Path(args.at).absolute()
     try:
         base.mkdir(parents=True, exist_ok=True)
-        lock_fd = os.open(base / ".release.lock", os.O_RDWR | os.O_CREAT, 0o600)
+        if base.is_symlink() or base.stat().st_uid != 0 or base.stat().st_mode & 0o022:
+            raise Problem("the release folder must be owned and writable only by root")
+        lock_fd = os.open(base / ".release.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
         with os.fdopen(lock_fd, "rb+") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             cleanup(base)

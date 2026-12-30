@@ -7,7 +7,7 @@ StartLimitBurst=10
 OnFailure=house-down@house.service
 
 [Service]
-Type=simple
+Type=exec
 User=house
 # The primary group owns the runtime directory; the house group reads settings.json.
 Group=house-readers
@@ -43,10 +43,10 @@ SystemCallArchitectures=native
 MemoryDenyWriteExecute=yes
 LockPersonality=yes
 # adjtimex is read-only here; other calls outside the service set return an error.
-SystemCallFilter=@system-service adjtimex
+SystemCallFilter=@system-service adjtimex clock_adjtime
 SystemCallErrorNumber=EPERM
 # Caddy and the release health check are loopback clients; readers use AF_UNIX.
-RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictAddressFamilies=AF_UNIX AF_INET
 IPAddressDeny=any
 IPAddressAllow=localhost
 MemoryMax=256M

@@ -1,22 +1,30 @@
 {
     admin off
+    servers {
+        protocols h1 h2
+    }
 }
 
 (security_headers) {
-    vars csp "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'"
     header {
-        Strict-Transport-Security "max-age=31536000"
-        Content-Security-Policy {http.vars.csp}
+        defer
+        Content-Security-Policy "default-src 'none'; script-src 'self'; script-src-attr 'none'; style-src 'self'; style-src-attr 'none'; img-src 'self'; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; frame-src 'none'; form-action 'none'"
+        Permissions-Policy "camera=(), microphone=(), geolocation=()"
         Referrer-Policy "no-referrer"
+        Strict-Transport-Security "max-age=31536000"
         X-Content-Type-Options "nosniff"
+        X-Frame-Options "DENY"
+        -Alt-Svc
         -Server
     }
 }
 
 http://{$HOUSE_NAME} {
-    import security_headers
-    header Cache-Control "no-cache"
+    header -Server
     redir https://{$HOUSE_NAME}{http.request.uri} 308
+}
+http:// {
+    abort
 }
 
 https://{$HOUSE_NAME} {
@@ -28,38 +36,51 @@ https://{$HOUSE_NAME} {
         max_size 16KB
     }
     request_header -Cave-Address
-
-    @immutable path /_app/immutable/*
-    header @immutable Cache-Control "public, max-age=31536000, immutable"
-    @renewable {
-        not path /_app/immutable/*
-    }
-    header @renewable Cache-Control "no-cache"
-
     log {
         format filter {
             wrap json
             fields {
                 request>headers delete
-                request>uri regexp {
-                    pattern \?.*$
-                    replacement ""
-                }
+                resp_headers delete
+                request>uri regexp \?.*$ ""
             }
         }
     }
-
     root * /opt/house/now/panel
     handle /api/* {
         reverse_proxy 127.0.0.1:8080 {
             header_up Cave-Address {http.request.remote.host}
-            # Open lines must not wait for Caddy's normal response-buffer interval.
             flush_interval -1
         }
     }
     handle {
-        rewrite /home /home.html
-        # No try_files or SPA fallback: a missing file remains a 404.
+        @immutable {
+            path /_app/immutable/*
+            file {path}
+        }
+        header @immutable Cache-Control "public, max-age=31536000, immutable"
+        @renewable {
+            not {
+                path /_app/immutable/*
+                file {path}
+            }
+        }
+        header @renewable Cache-Control "no-cache"
+        try_files {path} {path}.html {path}/index.html =404
         file_server
     }
+    handle_errors {
+        import security_headers
+        @api_error path /api/*
+        header @api_error Cache-Control "no-store"
+        @panel_error not path /api/*
+        header @panel_error Cache-Control "no-cache"
+        respond "{err.status_code}" {err.status_code}
+    }
+}
+https:// {
+    tls {$HOUSE_CERTIFICATE} {$HOUSE_KEY} {
+        protocols tls1.2 tls1.3
+    }
+    abort
 }
