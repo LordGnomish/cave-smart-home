@@ -3,13 +3,19 @@
 use crate::*;
 use serde_json::Value;
 use std::fs::Permissions;
-use std::os::unix::fs::PermissionsExt;
+use std::os::fd::AsRawFd;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
+
+/// The clock is set between two looks, and after that the kernel takes its word back. 5 is TIME_ERROR.
+const SET_ONCE: &str = "int adjtimex() { static int asked; return ++asked == 2 ? 0 : 5; }";
+const NEVER_SET: &str = "int adjtimex() { return 5; }";
 
 /// The one sentence of a program that does not start. It ends with a 1 and says nothing else. One that hangs is stopped
 /// after ten seconds, and that is another number.
 fn sentence(house: &House, words: &[&str]) -> String {
     let mut program = Command::new("timeout");
-    program.current_dir(&house.folder).args(["10", env!("CARGO_BIN_EXE_house")]).args(words);
+    program.current_dir(&house.folder).envs(house.environment.clone());
+    program.args(["10", env!("CARGO_BIN_EXE_house")]).args(words);
     let output = program.output().unwrap();
     let said = String::from_utf8(output.stderr).unwrap();
     assert_eq!((output.status.code(), said.lines().count(), output.stdout.len()), (Some(1), 1, 0), "{words:?}: {said}");
@@ -72,6 +78,54 @@ fn on_a_machine_whose_clock_was_not_set_every_question_gets_503_and_the_log_one_
 }
 
 #[test]
+fn a_clock_that_was_set_once_counts_until_the_machine_starts_anew() {
+    let mut house = House::new("set-once", now(), &[]);
+    let note = house.folder.join("clock-was-set");
+    // Each time it starts anew. When systemd has named no folder, the variable is empty here.
+    for (kernel, has_folder, wanted, case) in [
+        (SET_ONCE, false, "200", "the program remembers it"),
+        (NEVER_SET, true, "503", "but it has told nobody"),
+        (NEVER_SET, true, "503", "and a clock that nobody has set leaves no note"),
+        (SET_ONCE, true, "200", "it leaves a note"),
+        (NEVER_SET, true, "200", "and finds it"),
+        (NEVER_SET, false, "503", "it looks nowhere else"),
+    ] {
+        house.asks_no_kernel(kernel);
+        house.environment.push(("RUNTIME_DIRECTORY", if has_folder { house.folder.clone() } else { PathBuf::new() }));
+        house.starts(&RUN);
+        let gets = || house.asks(&head(APP, NAMES, "guest"))[9..12].to_owned();
+        waits_until(case, || gets() == wanted);
+        assert_eq!(gets(), wanted, "{case}");
+        waits_until("a note", || !has_folder || wanted == "503" || note.exists());
+    }
+    let about = fs::metadata(note).unwrap();
+    assert_eq!((about.len(), about.mode()), (0, 0o100_600));
+}
+
+#[test]
+fn a_house_without_a_stopwatch_does_not_run() {
+    let mut house = House::new("no-stopwatch", now(), &[]);
+    house.asks_no_kernel("int clock_gettime() { return -1; }");
+    assert_eq!(sentence(&house, &RUN), "clock: the kernel gives no stopwatch.");
+}
+
+#[test]
+fn a_log_that_nobody_reads_holds_nobody_up() {
+    let mut house = House::new("full-log", now(), &[]);
+    house.asks_no_kernel(NEVER_SET);
+    let (reads, log) = std::io::pipe().unwrap();
+    // The same pipe once more, but whoever writes here does not wait. So it is full before the program starts.
+    let end = format!("/proc/self/fd/{}", log.as_raw_fd());
+    let mut fills = File::options().write(true).custom_flags(libc::O_NONBLOCK).open(end).unwrap();
+    while fills.write(&[b'\n'; 4096]).is_ok() {}
+    house.runs(&RUN, log.into());
+    waits_until("a house", || TcpStream::connect(("127.0.0.1", house.port)).is_ok());
+    assert!(house.asks(&head(APP, NAMES, "guest")).starts_with("HTTP/1.1 503 "));
+    let read = Command::new("timeout").args(["2", "cat"]).stdin(reads).output().unwrap().stdout;
+    assert!(String::from_utf8(read).unwrap().ends_with(&format!(" Its home is invented.\n{NO_CLOCK}\n")));
+}
+
+#[test]
 fn a_house_that_has_believed_tomorrow_answers_nobody_until_the_owner_says_yes() {
     let mut house = House::new("owner", now() + DAY, &[]);
     let says = |house: &House, word: &str| {
@@ -128,5 +182,5 @@ fn it_listens_on_127_0_0_1_only_and_nothing_is_left_of_thirty_connections_that_b
             drop(house.sends(start));
         }
     }
-    waits_until("nothing is left", || (house.threads(), files().len()) == (3, before));
+    waits_until("nothing is left", || (house.threads(), files().len()) == (4, before));
 }

@@ -78,13 +78,15 @@ struct House {
     folder: PathBuf,
     port: u16,
     child: Option<Child>,
+    /// What only the program finds in its environment.
+    environment: Vec<(&'static str, PathBuf)>,
 }
 
 impl House {
     /// It does not run yet. Its book has the sessions `owner` and `guest`, and these.
     fn new(name: &str, latest: u64, more: &[String]) -> House {
         let folder = env::temp_dir().join(format!("house-program-{name}-{}", std::process::id()));
-        let house = House { folder, port: 0, child: None };
+        let house = House { folder, port: 0, child: None, environment: Vec::new() };
         DirBuilder::new().recursive(true).mode(0o700).create(house.folder.join("home")).unwrap();
         let own = [session("owner", "ada", latest - DAY, latest), session("guest", "ben", latest - DAY, latest)];
         let sessions = [&own[..], more].concat().join(",");
@@ -106,24 +108,38 @@ impl House {
     fn program(&self, words: &[&str]) -> Command {
         let mut program = Command::new(env!("CARGO_BIN_EXE_house"));
         program.current_dir(&self.folder).args(words);
+        program.env_remove("RUNTIME_DIRECTORY").envs(self.environment.clone());
         program
     }
 
-    /// Starts it on a free port. When somebody else was faster and has the port now, it tries another one.
-    fn starts(&mut self, words: &[&str]) {
+    /// From now on the program asks this function in C, and not the kernel.
+    fn asks_no_kernel(&mut self, function: &str) {
+        let [source, library] = ["kernel.c", "kernel.so"].map(|name| self.folder.join(name));
+        fs::write(&source, function).unwrap();
+        let made = Command::new("cc").args(["-shared", "-fPIC", "-o"]).args([&library, &source]).status();
+        assert!(made.unwrap().success());
+        self.environment = vec![("LD_PRELOAD", library)];
+    }
+
+    /// Starts it on a free port, and its log goes here.
+    fn runs(&mut self, words: &[&str], log: Stdio) {
         self.dies();
         self.port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
         fs::write(self.folder.join("settings"), self.settings()).unwrap();
-        let log = File::create(self.folder.join("log")).unwrap();
         let mut program = self.program(words);
         self.child = Some(program.stdin(Stdio::null()).stdout(Stdio::null()).stderr(log).spawn().unwrap());
+    }
+
+    /// The same with a log that can be read. When somebody else was faster and has the port now, it tries another one.
+    fn starts(&mut self, words: &[&str]) {
+        self.runs(words, File::create(self.folder.join("log")).unwrap().into());
         waits_until("a line in the log", || self.log().ends_with('\n'));
         if self.log() == "port: address in use.\n" {
             self.starts(words);
         }
     }
 
-    /// One for the connections, one for the home, one for the minute, and one more for each open connection.
+    /// One for the connections, one for the home, one for the minute, one for the log, and one for each open connection.
     fn threads(&self) -> usize {
         fs::read_dir(format!("/proc/{}/task", self.child.as_ref().unwrap().id())).unwrap().count()
     }
@@ -141,6 +157,7 @@ impl House {
 
     /// Kills it. Its whole log is the line of the start and these troubles, so nothing else ever got into it.
     fn is_killed_after(&mut self, troubles: &[&str]) {
+        waits_until("all lines in the log", || self.log().lines().count() > troubles.len());
         self.dies();
         let start = format!("The house answers on port {}. Its home is invented.", self.port);
         assert_eq!(self.log().lines().collect::<Vec<_>>(), [&[start.as_str()], troubles].concat());

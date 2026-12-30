@@ -1,7 +1,7 @@
 //! The owner says at the machine itself that its clock is right. He needs this when the house has once believed a time
 //! that was too late. The time of the house never goes back, so it would answer nobody until that time has come.
 
-use super::clocks;
+use super::clocks::{self, Clock};
 use house::book::Book;
 use house::keep::Keeper;
 use std::io::{self, Write};
@@ -10,11 +10,11 @@ const MONTHS: &str = "January February March April May June July August Septembe
 const DAYS: [u64; 12] = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 
 /// Only a yes changes the book. Everything else, and everything that goes wrong, is an error.
-pub fn says_that_the_clock_is_right(mut keeper: Keeper, mut book: Book, clock_is_set: bool) -> Result<(), String> {
+pub fn says_that_the_clock_is_right(mut keeper: Keeper, mut book: Book, clock: &Clock) -> Result<(), String> {
     let now = clocks::time().ok_or("clock: it stands before 1970.")?;
     let mut question = format!("This machine shows {}. That is the time of London in winter.\n", in_words(now));
-    if clocks::look(clock_is_set).machine.is_none() {
-        question += "Its kernel says that nobody has set the clock yet. Until then the house answers nobody.\n";
+    if clock.look().machine.is_none() {
+        question += "Its kernel says that nobody has set the clock. The house needs that once after each boot.\n";
     }
     question += "Is the time right? Then write yes, and everybody has to sign in again: ";
     let (mut screen, mut answer) = (io::stdout(), String::new());
