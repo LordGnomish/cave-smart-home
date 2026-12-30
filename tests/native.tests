@@ -56,6 +56,81 @@ answer/src/lib.rt refuses "Some(Question::Names) => Decision::NotAllowed, Some(Q
 answer/src/lib.rt refuses "None => Decision::NotAllowed" for "None => Decision::WrongForm" because of says_when_the_form_is_wrong in may_answer
 answer/src/lib.rt refuses "session" for "Session { last_used: now.time, ..session }" because of a_use_counts_from_now_on in what_is_written_down
 answer/src/lib.rt refuses "Some(if !is_open(now) || !now.from_us {" for "Some(if !is_open(now) {" because of an_open_session_stays_open in what_is_written_down
+command/src/lib.rt has 40 ensures, 0 requires, 9 #[total]
+command/src/tests.rs has 0 ensures, 0 requires, 0 #[total]
+command/src/tests.rs tests two_people_two_writers_and_a_restart_at_every_moment
+command/src/tests.rs tests what_is_right_goes_once_and_never_again
+command/src/tests.rs tests of_two_writers_the_one_with_the_lower_number_writes_nothing
+command/src/tests.rs tests a_writer_whose_time_runs_out
+command/src/tests.rs tests the_same_number_twice_at_the_same_moment
+command/src/tests.rs tests the_same_number_with_another_wish_device_person_or_login
+command/src/tests.rs tests the_same_number_with_another_time_to_hold
+command/src/tests.rs tests a_login_that_ends_or_is_closed_by_the_owner_in_between
+command/src/tests.rs tests a_right_that_is_taken_away_in_between
+command/src/tests.rs tests the_last_possible_moment_of_a_login
+command/src/tests.rs tests more_than_ten_seconds_none_and_the_largest_number
+command/src/tests.rs tests a_clock_near_the_largest_number
+command/src/tests.rs tests a_restart_while_it_waits_while_it_is_on_its_way_and_after_it_was_done
+command/src/tests.rs tests a_report_from_before_about_another_device_only_a_copy_and_none
+command/src/tests.rs tests a_report_one_step_away_and_one_more_than_a_step
+command/src/tests.rs tests a_report_of_10001_with_every_step_and_a_step_of_10000_and_10001
+command/src/tests.rs tests an_older_command_when_a_newer_one_came_in
+command/src/tests.rs tests a_lamp_that_nobody_knows_that_was_not_seen_or_cannot_be_dimmed
+command/src/tests.rs tests a_brightness_of_0_below_the_lowest_10000_and_10001
+command/src/tests.rs tests a_lock_a_garage_door_and_the_alarm
+command/src/tests.rs tests maintenance_the_lamp_itself_and_a_hand_in_between
+command/src/lib.rt refuses "let login = now.login.ok_or(Reason::NotLoggedIn)?;" for "let login = who_asks(now)?;" because of only_who_may_ask in take_in
+command/src/lib.rt refuses "let login = now.login.ok_or(Reason::NotLoggedIn)?;" for "let login = who_asks(now)?;" because of only_a_lamp in take_in
+command/src/lib.rt refuses "SameAgain(State::Unknown));" for "SameAgain(old.state));" because of the_same_again in take_in
+command/src/lib.rt refuses "let _ = same;" for "only_if(same, Reason::NumberIsUsed)?;" because of nothing_about_another in take_in
+command/src/lib.rt refuses "" for "&& old.person == login.person" because of nothing_about_another in take_in
+command/src/lib.rt refuses "if let (Some(old), true) = (written, now.time < 5) {" for "if let Some(old) = written {" because of never_a_second_record in take_in
+command/src/lib.rt refuses "asks_for: command.asks_for.min(10_000)," for "asks_for: command.asks_for," because of it_is_what_was_asked in take_in
+command/src/lib.rt refuses ".min(20_000)" for ".min(10_000)" because of ten_seconds_at_most in take_in
+command/src/lib.rt refuses "saturating_add(10_000)" for "saturating_add(command.asks_for.min(10_000))" because of less_if_it_asks in take_in
+command/src/lib.rt refuses ".min(9_000)" for ".min(10_000)" because of not_shorter in take_in
+command/src/lib.rt refuses "last_place.checked_add(0)" for "last_place.checked_add(1)" because of a_higher_place in take_in
+command/src/lib.rt refuses "writer: 0," for "writer: now.writer," because of only_the_writer in take_in
+command/src/lib.rt refuses "State::Waiting(0)" for "State::Waiting(now.time)" because of it_waits_from_now_on in take_in
+command/src/lib.rt refuses "" for "which_device(now, command.device, command.wish)?;" because of only_what_it_can_do in take_in
+command/src/lib.rt refuses "" for "which_device(now, command.device, command.wish)?;" because of maintenance_and_protection_win in take_in
+command/src/lib.rt refuses "only_if(now.time < 5, Reason::Maintenance)?; which_device(now, command.device, command.wish)?;" for "which_device(now, command.device, command.wish)?;" because of takes_what_is_right in take_in
+command/src/lib.rt refuses "let who = now.login.ok_or(Reason::NotLoggedIn)?;" for "let who = who_asks(now)?;" because of only_who_may_ask in may_go
+command/src/lib.rt refuses "let who = now.login.ok_or(Reason::NotLoggedIn)?;" for "let who = who_asks(now)?;" because of only_a_lamp in may_go
+command/src/lib.rt refuses "" for "who.number == written.login && " because of only_who_may_ask in may_go
+command/src/lib.rt refuses "now.time.saturating_sub(since) < 10_000" for "since <= now.time && now.time - since < 10_000" because of only_what_waits in may_go
+command/src/lib.rt refuses "10_000 && now.time <= written.holds_until" for "10_000 && now.time < written.holds_until" because of only_in_its_time in may_go
+command/src/lib.rt refuses "written.place <= lamp.newest" for "written.place == lamp.newest" because of only_the_newest in may_go
+command/src/lib.rt refuses "" for "only_if(written.writer == now.writer, Reason::NotTheWriter)?;" because of only_the_writer in may_go
+command/src/lib.rt refuses "let lamp = now.device.ok_or(Reason::UnknownDevice)?;" for "let lamp = which_device(now, written.device, written.wish)?;" because of only_what_it_can_do in may_go
+command/src/lib.rt refuses "let lamp = now.device.ok_or(Reason::UnknownDevice)?;" for "let lamp = which_device(now, written.device, written.wish)?;" because of maintenance_and_protection_win in may_go
+command/src/lib.rt refuses "|hand| hand <= since" for "|hand| hand < since" because of a_hand_wins in may_go
+command/src/lib.rt refuses "State::OnItsWay(since), ..written" for "State::OnItsWay(now.time), ..written" because of it_is_on_its_way_from_now_on in may_go
+command/src/lib.rt refuses "State::OnItsWay(now.time), place: 0, ..written" for "State::OnItsWay(now.time), ..written" because of it_is_still_the_same in may_go
+command/src/lib.rt refuses "now.time - since < 9_000" for "now.time - since < 10_000" because of goes_when_all_is_right in may_go
+command/src/lib.rt refuses "return Record { place: 0, ..after_a_restart(written) };" for "return after_a_restart(written);" because of it_is_still_the_same in what_came
+command/src/lib.rt refuses "return written;" for "return after_a_restart(written);" because of it_never_waits in what_came
+command/src/lib.rt refuses "return Record { state: State::Unknown, ..written };" for "return after_a_restart(written);" because of what_is_over_stays in what_came
+command/src/lib.rt refuses "" for " && !it.is_only_a_copy" because of what_it_says_is_true in what_came
+command/src/lib.rt refuses "since <= it.time" for "since < it.time" because of what_it_says_is_true in what_came
+command/src/lib.rt refuses "" for "it.device == written.device && " because of what_it_says_is_true in what_came
+command/src/lib.rt refuses "now - since < 6_000" for "now - since < 5_000" because of what_it_says_is_true in what_came
+command/src/lib.rt refuses "wanted.abs_diff(shown) < step" for "wanted.abs_diff(shown) <= step" because of what_it_says_is_true in what_came
+command/src/lib.rt refuses "Record { state, place: 0, ..written }" for "Record { state, ..written }" because of it_is_still_the_same in after_a_restart
+command/src/lib.rt refuses "State::OnItsWay(_) => State::Unknown," for "State::Waiting(_) | State::OnItsWay(_) => State::Unknown," because of it_never_waits in after_a_restart
+command/src/lib.rt refuses "_ => State::Unknown," for "over => over," because of what_is_over_stays in after_a_restart
+command/src/lib.rt refuses "State::Waiting(_) | State::OnItsWay(_) => State::Done," for "State::Waiting(_) | State::OnItsWay(_) => State::Unknown," because of the_rest_is_unknown in after_a_restart
+command/src/lib.rt refuses "if true { Ok(()) }" for "if this_is_so { Ok(()) }" because of exact in only_if
+command/src/lib.rt refuses "now.time <= login.open_until" for "now.time < login.open_until" because of yes in who_asks
+command/src/lib.rt refuses "" for "!login.closed_by_the_owner && " because of yes in who_asks
+command/src/lib.rt refuses "" for "only_if(now.from_us, Reason::NotFromUs)?;" because of yes in who_asks
+command/src/lib.rt refuses "it.kind != Kind::Lock" for "it.kind == Kind::Lamp" because of yes in who_asks
+command/src/lib.rt refuses "only_if(now.allowed && now.time < 5, Reason::NotAllowed)?;" for "only_if(now.allowed, Reason::NotAllowed)?;" because of no in who_asks
+command/src/lib.rt refuses "" for "now.writer == now.highest_writer && " because of yes in which_device
+command/src/lib.rt refuses "now.time <= now.writes_until" for "now.time < now.writes_until" because of yes in which_device
+command/src/lib.rt refuses "" for "only_if(!now.maintenance, Reason::Maintenance)?;" because of yes in which_device
+command/src/lib.rt refuses "" for "only_if(!device.protects_itself, Reason::ProtectsItself)?;" because of yes in which_device
+command/src/lib.rt refuses "lowest < wanted" for "lowest <= wanted" because of no in which_device
 examples/hue-answers/device.json has 0 ensures, 0 requires, 0 #[total]
 examples/hue-answers/light.json has 0 ensures, 0 requires, 0 #[total]
 examples/hue-answers/room.json has 0 ensures, 0 requires, 0 #[total]

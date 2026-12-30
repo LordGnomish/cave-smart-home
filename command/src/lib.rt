@@ -200,8 +200,8 @@ pub fn may_go(written: Record, now: Moment) -> Result<Record, Reason>
         specs.nothing_forbids_it now → specs.no_hand_since written.state now.device → result ≢ Err why
     }
 {
-    let login = who_asks(now)?;
-    only_if(login.number == written.login && login.person == written.person, Reason::NotLoggedIn)?;
+    let who = who_asks(now)?;
+    only_if(who.number == written.login && who.person == written.person, Reason::NotLoggedIn)?;
     let lamp = which_device(now, written.device, written.wish)?;
     only_if(written.writer == now.writer, Reason::NotTheWriter)?;
     let State::Waiting(since) = written.state else {
@@ -236,7 +236,7 @@ pub fn what_came(written: Record, now: u64, step: u16, report: Option<Report>) -
         Some(it) if it.device == written.device && !it.is_only_a_copy && since < it.time && it.time <= now => Some(it.shows),
         _ => None,
     };
-    let state = match (written.wish, shown) {
+    let came = match (written.wish, shown) {
         (Light::Off, Some(Light::Off)) | (Light::On, Some(Light::On | Light::At(_))) => State::Done,
         (Light::At(wanted), Some(Light::At(shown))) if wanted.abs_diff(shown) <= step => State::Done,
         // One that is on and does not say how bright it is does not say enough.
@@ -244,7 +244,7 @@ pub fn what_came(written: Record, now: u64, step: u16, report: Option<Report>) -
         (_, None) | (Light::At(_), Some(Light::On)) => State::Unknown,
         _ => State::Different,
     };
-    Record { state, ..written }
+    Record { state: came, ..written }
 }
 
 /// What a command becomes when the house starts again.
@@ -265,7 +265,7 @@ pub fn after_a_restart(written: Record) -> Record
 
 #[total]
 fn only_if(this_is_so: bool, reason: Reason) -> Result<(), Reason>
-    ensures { result ≡ cond this_is_so (Ok tt) (Err reason) }
+    ensures exact { result ≡ cond this_is_so (Ok tt) (Err reason) }
 {
     if this_is_so { Ok(()) } else { Err(reason) }
 }

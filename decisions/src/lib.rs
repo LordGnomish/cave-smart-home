@@ -9,6 +9,10 @@ pub mod answer;
 
 #[rustfmt::skip]
 #[allow(clippy::complexity, clippy::style)]
+pub mod command;
+
+#[rustfmt::skip]
+#[allow(clippy::complexity, clippy::style)]
 pub mod hue_lamp;
 
 #[rustfmt::skip]
