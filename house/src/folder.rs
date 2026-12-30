@@ -15,8 +15,8 @@ use std::path::{Path, PathBuf};
 #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
 compile_error!("the numbers of these flags are those of Linux on x86_64");
 const O_DIRECTORY: i32 = 0o200_000;
-const O_NOFOLLOW: i32 = 0o400_000;
-const O_NONBLOCK: i32 = 0o4_000;
+pub const O_NOFOLLOW: i32 = 0o400_000;
+pub const O_NONBLOCK: i32 = 0o4_000;
 // What Linux says when the last part of a way is a link and O_NOFOLLOW is set.
 const ELOOP: i32 = 40;
 
@@ -172,6 +172,7 @@ mod tests {
         }
         fs::set_permissions(&inner, PermissionsExt::from_mode(0o1722)).unwrap();
         assert_eq!(safe_folder(&file, ours).err(), Some(No::OpenToOthers), "sticky does not help it");
+        fs::set_permissions(&inner, PermissionsExt::from_mode(0o700)).unwrap();
 
         // Above the folder a folder with the sticky bit is right, as `/tmp` has it.
         let above = [(0o720, Some(No::OpenToOthers)), (0o1777, None), (0o700, None)];

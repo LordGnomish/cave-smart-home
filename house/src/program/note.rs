@@ -69,7 +69,8 @@ fn one_folder(folder: &Path) -> Option<&Path> {
 }
 
 /// The number of a start of the machine: 36 small hexadecimal signs in groups of 8, 4, 4, 4 and 12 with a hyphen in
-/// between, and at most one line end behind it. Another one is no number of a start of the machine.
+/// between, and at most one line end behind it. Another one is no number of a start of the machine. The whole text is
+/// kept as it came, with its line end, so a note of an older version does not count.
 fn a_boot_id(text: &str) -> Option<String> {
     let body = text.strip_suffix('\n').unwrap_or(text);
     let parts: Vec<&str> = body.split('-').collect();
@@ -78,7 +79,7 @@ fn a_boot_id(text: &str) -> Option<String> {
             .iter()
             .zip(GROUPS)
             .all(|(part, len)| part.len() == len && part.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')));
-    is_right.then(|| body.to_owned())
+    is_right.then(|| text.to_owned())
 }
 
 #[cfg(test)]
@@ -105,7 +106,7 @@ mod tests {
             assert_eq!(a_boot_id(text).is_some(), *is_right, "{text:?}");
         }
         assert_eq!(a_boot_id(right).as_deref(), Some(right));
-        assert_eq!(a_boot_id(&format!("{right}\n")).as_deref(), Some(right));
+        assert_eq!(a_boot_id(&format!("{right}\n")), Some(format!("{right}\n")));
     }
 
     #[test]

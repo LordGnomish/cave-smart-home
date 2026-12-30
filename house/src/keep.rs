@@ -204,7 +204,7 @@ fn open_lock(path: &Path) -> Result<File, No> {
 
 /// Opens for reading only, never following a link at the last part.
 fn open_read(path: &Path) -> Result<File, No> {
-    File::options().read(true).custom_flags(0o400_000 | 0o4_000).open(path).map_err(refused)
+    File::options().read(true).custom_flags(folder::O_NOFOLLOW | folder::O_NONBLOCK).open(path).map_err(refused)
 }
 
 /// Opens the file only now and reads the text of today.

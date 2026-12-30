@@ -281,10 +281,10 @@ fn it_listens_on_127_0_0_1_only_and_nothing_is_left_of_thirty_connections_that_b
     let is_ours = |line: &&str| sockets.contains(&format!("socket:[{}]", line.split_whitespace().nth(9).unwrap()));
     let place = format!(" 0100007F:{:04X} 00000000:0000 0A ", house.port);
     assert_eq!(all.lines().filter(is_ours).map(|line| line.contains(&place)).collect::<Vec<_>>(), [true]);
-    let machine = house.folder.join("home/machine").display().to_string();
     let local = fs::read_to_string(about("net/unix")).unwrap();
+    // The socket is made through the open folder, so the kernel shows its way as /proc/self/fd/NUMBER/machine.
     let is_there =
-        |line: &str| line.ends_with(&machine) && sockets.iter().any(|one| line.contains(&one[8..one.len() - 1]));
+        |line: &str| line.ends_with("/machine") && sockets.iter().any(|one| line.contains(&one[8..one.len() - 1]));
     assert!(local.lines().any(is_there) && sockets.len() == 2, "{sockets:?}");
 
     let before = files().len();
