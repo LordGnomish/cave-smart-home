@@ -175,8 +175,10 @@ fn two_first_commands_at_once_leave_one_good_pair() {
     let child = command.spawn().unwrap();
     waits_until("the first command waits", || house.folder.join("waiting").exists());
 
+    let before = fs::read(house.book()).unwrap();
+    assert!(!house.last_book().exists(), "the first command made a second file already");
     assert_eq!(says(&house, &words), Err(HELD.to_owned()));
-    assert!(!house.book().exists(), "the second command made a book");
+    assert_eq!(fs::read(house.book()).unwrap(), before, "the second command changed the book");
     assert!(!house.last_book().exists(), "the second command made a second file");
 
     fs::write(house.folder.join("go"), "").unwrap();
