@@ -562,6 +562,135 @@ fn session_links_and_marks() {
 }
 
 #[test]
+fn names_and_passkeys_round_trip() {
+    for name in ["A\"lex", "A\\lex", "Renée", "李", "Ωmega"] {
+        let mut book = base();
+        book.people[0].name = name.into();
+        accept(&book, &format!("name {name}"));
+    }
+    let mut book = base();
+    book.people[0].name = "A\"B\\C".into();
+    let text = book.write();
+    assert!(text.contains(r#""name":"A\"B\\C""#), "name escaping: {text}");
+    let mut book = base();
+    book.people[0].keys[0].passkey = (32_u8..=126).map(char::from).collect();
+    accept(&book, "every printable ASCII passkey sign");
+    for (case, passkey) in
+        [("empty passkey", "".into()), ("DEL passkey", "\u{7f}".into()), ("non-ASCII passkey", "é".into())]
+    {
+        let mut book = base();
+        book.people[0].keys[0].passkey = passkey;
+        invalid(&book, "people[0].keys[0]", case);
+    }
+}
+
+#[test]
+fn whitespace_and_field_order() {
+    let mut keys = key_fields();
+    keys.reverse();
+    let mut person = person_fields();
+    person[5].1 = format!("[{}]", object(&keys));
+    person.reverse();
+    let mut session = session_fields();
+    session.reverse();
+    let mut root = root_fields();
+    root[3].1 = format!("[{}]", object(&person));
+    root[4].1 = format!("[{}]", object(&session));
+    root.reverse();
+    let text = object(&root).replace(',', " , \n ").replace(':', " \t: ").replace('{', " { ").replace('}', " } ");
+    let decoded = read_ok(&text, "white space and field order");
+    assert!(decoded == base(), "reordered book values");
+    assert_eq!(decoded.write(), base().write(), "reordered book canonical write");
+}
+
+#[test]
+fn only_people_drops_keys_and_sessions() {
+    let mut book = base();
+    book.new_owner_key = Some(4000);
+    book.people.push(person_at(0, false));
+    let expected = Written {
+        latest: book.latest,
+        new_owner_key: None,
+        people: book
+            .people
+            .iter()
+            .map(|person| Person {
+                id: person.id.clone(),
+                name: person.name.clone(),
+                handle: person.handle,
+                owner: person.owner,
+                rooms: person.rooms.clone(),
+                keys: vec![],
+            })
+            .collect(),
+        sessions: vec![],
+    };
+    let reduced = book.only_people();
+    assert!(reduced == expected, "only_people values");
+    accept(&reduced, "only_people can be read again");
+}
+
+fn next_random(state: &mut u64) -> u64 {
+    *state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+    *state
+}
+
+fn random_book(seed: u64) -> Written {
+    let mut random = seed + 1;
+    let latest = next_random(&mut random) % 5000;
+    let people_count = (next_random(&mut random) % 4) as usize;
+    let owner = (next_random(&mut random) % people_count.max(1) as u64) as usize;
+    let names = ["Alex", "A\"lex", "A\\lex", "Renée", "李"];
+    let mut people = vec![];
+    let mut sessions = vec![];
+    let mut key_serial = 0;
+    let mut session_serial = 0;
+    for index in 0..people_count {
+        let id = format!("person-{index}");
+        let name = names[(next_random(&mut random) as usize) % names.len()].into();
+        let mut handle = [0_u8; 16];
+        handle[..8].copy_from_slice(&(index as u64 + 1).to_be_bytes());
+        for byte in &mut handle[8..] {
+            *byte = next_random(&mut random) as u8;
+        }
+        let rooms = if next_random(&mut random) % 2 == 0 {
+            None
+        } else {
+            Some((0..next_random(&mut random) % 3).map(|room| format!("room-{room}")).collect())
+        };
+        let mut keys = vec![];
+        for _ in 0..next_random(&mut random) % 4 {
+            key_serial += 1;
+            let mut key = key_at(key_serial);
+            key.made = next_random(&mut random) % (latest + 1);
+            let length = (next_random(&mut random) % 24 + 1) as usize;
+            key.passkey = (0..length).map(|_| ((next_random(&mut random) % 95) as u8 + 32) as char).collect();
+            keys.push(key);
+        }
+        let session_count = if keys.is_empty() { 0 } else { next_random(&mut random) % 3 };
+        for _ in 0..session_count {
+            let began = next_random(&mut random) % (latest + 1);
+            let last_used = began + next_random(&mut random) % (latest - began + 1);
+            let last_yes = began + next_random(&mut random) % (latest - began + 1);
+            let key = keys[(next_random(&mut random) as usize) % keys.len()].id.clone();
+            sessions.push(Session { mark: mark(session_serial), person: id.clone(), key, began, last_used, last_yes });
+            session_serial += 1;
+        }
+        people.push(Person { id, name, handle, owner: index == owner, rooms, keys });
+    }
+    let new_owner_key =
+        if next_random(&mut random) % 3 == 0 { Some(next_random(&mut random) % (latest + 1)) } else { None };
+    Written { latest, new_owner_key, people, sessions }
+}
+
+#[test]
+fn thousand_random_books_round_trip() {
+    for seed in 0..1000 {
+        accept(&random_book(seed), &format!("random book {seed}"));
+    }
+}
+
+#[test]
 fn public_traits_and_debug_names() {
     fn traits<T: Clone + Eq>() {}
     traits::<Written>();
