@@ -10,7 +10,7 @@ use std::sync::{Mutex, Once};
 use std::time::Duration;
 use std::{process, thread};
 
-/// Between two lines about the same kind of trouble.
+/// Between two lines that say the same.
 const PAUSE: Moment = 60_000;
 
 /// The one sentence of a program that ends. It goes past the queue. Whoever reads the log has half a second for it, and
@@ -33,8 +33,8 @@ pub fn ends(sentence: &str) -> ! {
 pub struct Log {
     /// To the one thread that writes. Whoever reads the log can hold up that thread and nobody else.
     lines: SyncSender<String>,
-    /// When each kind of trouble has last got a line.
-    told: Mutex<BTreeMap<Trouble, Moment>>,
+    /// When each sentence has last got a line.
+    told: Mutex<BTreeMap<&'static str, Moment>>,
 }
 
 impl Log {
@@ -51,24 +51,29 @@ impl Log {
         let _ = self.lines.try_send(format!("{line}\n"));
     }
 
-    pub fn tell(&self, troubles: Vec<Trouble>, now: Moment) {
-        for trouble in troubles.into_iter().filter(|trouble| self.is_due(*trouble, now)) {
-            self.say(match trouble {
-                Trouble::NoClock => "The clock of this machine was not set, or it went back. Nobody gets an answer.",
-                Trouble::NotKept => "The book could not be written. Nobody gets an answer until it can.",
-                Trouble::NoPlace => "There was no place for one more open line.",
-            });
+    /// The same sentence gets one line in a minute at most.
+    pub fn tell(&self, sentence: &'static str, now: Moment) {
+        if self.is_due(sentence, now) {
+            self.say(sentence);
         }
     }
 
     /// Two threads can come here in another order than their moments, so `now` can lie before the last line.
-    fn is_due(&self, trouble: Trouble, now: Moment) -> bool {
+    fn is_due(&self, sentence: &'static str, now: Moment) -> bool {
         let mut told = unbroken(self.told.lock());
-        let is_due = told.get(&trouble).is_none_or(|last| now.saturating_sub(*last) >= PAUSE);
+        let is_due = told.get(sentence).is_none_or(|last| now.saturating_sub(*last) >= PAUSE);
         if is_due {
-            told.insert(trouble, now);
+            told.insert(sentence, now);
         }
         is_due
+    }
+}
+
+pub fn about(trouble: Trouble) -> &'static str {
+    match trouble {
+        Trouble::NoClock => "The clock of this machine was not set, or it went back. Nobody gets an answer.",
+        Trouble::NotKept => "The book could not be written. Nobody gets an answer until it can.",
+        Trouble::NoPlace => "There was no place for one more open line.",
     }
 }
 
@@ -96,11 +101,11 @@ mod tests {
     }
 
     #[test]
-    fn each_kind_of_trouble_gets_one_line_in_a_minute() {
+    fn each_sentence_gets_one_line_in_a_minute() {
         let told = Log::opens(io::sink()).unwrap();
         for (now, is_due) in [(5, true), (5, false), (4, false), (60_004, false), (60_005, true), (60_006, false)] {
-            assert_eq!(told.is_due(Trouble::NoClock, now), is_due, "at {now}");
+            assert_eq!(told.is_due("one", now), is_due, "at {now}");
         }
-        assert!(told.is_due(Trouble::NotKept, 60_006), "each kind has a minute of its own");
+        assert!(told.is_due("another", 60_006), "each one has a minute of its own");
     }
 }

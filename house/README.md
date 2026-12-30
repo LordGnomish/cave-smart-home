@@ -8,7 +8,8 @@ The parts of the house, each in a file of its own. Most of them have no network,
 - `question`: what a question is, which session it names, and whether it comes from our own page or app. It says these three things and decides nothing.
 - `book`: the people, what each of them may see, the sessions, and the latest moment that the house has believed. The time of the house never goes back. For each question it gives out one thing, what it has found. Nobody else can make one, and after the next look at the clock it is worth nothing.
 - `line`: which word goes out on an open line, and when. Before each word the proved decision is asked again. `Places` counts the open lines.
-- `settings`: what the owner has written down for the program: our own address, the port, the file of the book, and which home it is. A refusal names the place and says how it has to look, and never what stands there.
+- `settings`: what the owner has written down for the program: our own address, the port, the file of the book, and which home it is, with its readers. A refusal names the place and says how it has to look, and never what stands there.
+- `told`: what a reader says over its connection, one word in a line. A line, the things and the numbers have a bound, and after one wrong line nothing of it counts any more.
 - `invented`: a home that does not exist, with twelve lamps and three thermometers that speak like real ones. With it two people can try the panel and the app before anything touches a real lamp.
 
 All of them come together in one place, which touches nothing of the machine either:
@@ -28,11 +29,39 @@ Two parts touch the machine, and each one only one thing of it:
 {"address": "https://home.example.com", "port": 8080, "book": "/srv/house/book.json", "home": "invented"}
 ```
 
-- **What comes in is bounded.** 64 connections are open at the same time. A head has ten seconds to come in, and an answer has ten to get through. When all places are taken, the connection that has waited longest without a whole head is closed for a new one. When all of them are being answered, the new one waits for a place, for one second at most. It needs up to 160 open files for that. After its answer, a connection waits for its client to close too, for one second at most. The client of an open line has nothing more to say, so any byte from it ends the line.
+- **What comes in is bounded.** 64 connections are open at the same time. A head has ten seconds to come in, and an answer has ten to get through. When all places are taken, the connection that has waited longest without a whole head is closed for a new one. When all of them are being answered, the new one waits for a place, for one second at most. It needs up to 160 open files for that, and two more for each reader. After its answer, a connection waits for its client to close too, for one second at most. The client of an open line has nothing more to say, so any byte from it ends the line.
 - **It needs a clock that was set once since the machine has started.** Only the kernel can say so, and it does while a time service such as `chrony` or `systemd-timesyncd` runs. Until then every question gets 503. After that the house needs no internet for its time. It also leaves a note, `clock-was-set`, in the folder that systemd names in `RUNTIME_DIRECTORY`, and finds it when it starts anew. In it stands the number that the kernel gives to each start of the machine, so an old note is worth nothing. It counts only when it belongs to the user of the program, nobody else can read or write it, and nobody else but root can write into its folder. The unit needs `RuntimeDirectory=` with one folder for that. With `RuntimeDirectoryPreserve=yes` the note is still there after a stop of the unit. Without that the house is as safe, but it has to hear from the kernel again that the clock was set. The same holds with `ProcSubset=pid`, because then it cannot read that number. The unit must not have `ProtectClock=yes`: it forbids the question to the kernel, and then nobody gets an answer. Nobody has tried this under systemd yet. For its tests, a debug build takes the word `clock-is-set` behind `SETTINGS` instead.
 - **No word leaves after the end.** The step that ends a session also ends the connections of its open lines. A word that was taken before and has not left yet stays in the house. What the machine has taken over before can still arrive. Each word of it was allowed at its moment, and none holds a value. This is for lines: whoever has asked while he was signed in gets the answer to that question.
 - **Whoever wants it to end kills it,** at any moment. The book on the disk is always whole, and everything else is known anew after the start.
-- **Its log is the standard error:** one line for the start, and at most one in a minute for each kind of trouble. No name, no id and nothing from outside gets into it. When nobody reads it, 16 lines can wait, and more are lost. Nothing else waits for it. When the program cannot start or cannot go on, it says one sentence and ends with a 1, within a second and also when nobody reads it.
+- **Its log is the standard error:** one line for the start, and at most one in a minute for each kind of trouble and for each way in which the connection of a reader ends. No name, no id and nothing from outside gets into it. When nobody reads it, 16 lines can wait, and more are lost. Nothing else waits for it. When the program cannot start or cannot go on, it says one sentence and ends with a 1, within a second and also when nobody reads it.
+
+### A home with readers
+
+A real home stands in a file that looks like `HOME` in `src/invented.rs`, and `home` is the whole way to it. Then two more fields have to be there:
+
+```json
+{"address": "https://home.example.com", "port": 8080, "book": "/srv/house/book.json",
+ "home": "/srv/house/home.json", "socket": "/run/house/readers",
+ "readers": [{"user": 1001, "things": ["lamp-1", "lamp-2"]}, {"user": 1002, "things": ["air-1"]}]}
+```
+
+A reader is a program of its own that asks one kind of device. It has a user of its own, who is not root, and `user` is his number. There can be 16 readers with 256 things in all, and no user and no thing stands there twice. When things of the home have no reader, the log says how many. A reader opens the socket and says what it has heard, each word in one line with 1024 bytes at most:
+
+```json
+{"word": "report", "thing": "lamp-1", "at": 5000, "holds": 60, "on": true, "brightness": 4250}
+{"word": "report", "thing": "air-1", "at": 5000, "holds": 60, "temperature": 2150, "humidity": null, "co2": 600}
+{"word": "doubt", "thing": "lamp-1", "at": 5000, "why": "silent"}
+{"word": "here"}
+```
+
+- `at` is the moment at which it has heard that, in milliseconds of `CLOCK_BOOTTIME`, and `holds` is for how many seconds that is good. Brightness, temperature and humidity are hundredths. `why` is `silent` or `unfit`.
+- **The kernel says who it is.** Everybody on the machine may open the socket, and whoever is no reader is closed at once. No reader can speak about a thing of another one.
+- **What ends a connection:** a wrong word or a thing of somebody else, and then nothing counts that came in with it. 30 seconds without a whole word, so `here` is for a reader that has nothing to say. And a newer connection of the same reader.
+- **After an end** the house does not stand behind the things of this reader, until they are heard anew. What was heard before the end does not count for that. So a reader that opens the socket waits for a second, and then it asks its device.
+- **A reader that says too much** only holds up itself. The house takes 4096 bytes from it, 20 times in a second at most.
+- The socket of a house that was killed is taken away at the next start, and nothing else that has its name. The readers have to get to its folder, and nobody but the user of the program may write into it. The folder that systemd names in `RUNTIME_DIRECTORY` is such a place.
+
+### The word of the owner
 
 `house the-clock-is-right SETTINGS` is for the owner at the machine itself, while the program does not run. He needs it when the house has once believed a time that was too late, because its time never goes back. It shows the time of the machine. Only the word `yes` changes the book, and then everybody has to sign in again.
 

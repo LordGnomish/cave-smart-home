@@ -41,7 +41,7 @@ fn a_wrong_book_wrong_settings_or_a_taken_port_get_one_sentence_and_no_start() {
     house.port = taken.local_addr().unwrap().port();
     let right = house.settings();
     let too_long = "settings: the text is more than the house reads.";
-    for (bytes, wanted) in [(8_193, too_long), (8_192, "port: address in use.")] {
+    for (bytes, wanted) in [(32_769, too_long), (32_768, "port: address in use.")] {
         fs::write(house.folder.join("settings"), format!("{right:bytes$}")).unwrap();
         assert_eq!(sentence(&house, &RUN), wanted, "settings with {bytes} bytes");
     }
@@ -54,7 +54,9 @@ fn a_wrong_book_wrong_settings_or_a_taken_port_get_one_sentence_and_no_start() {
     assert_eq!(sentence(&house, &RUN), "book: people[1] has another form.");
 
     fs::write(house.folder.join("settings"), house.settings().replace("invented", "castle")).unwrap();
-    assert_eq!(sentence(&house, &RUN), "home: this home cannot be run yet.");
+    let wanted =
+        "home: there has to be the word invented, or the whole way to a file that does not end with .lock or .new.";
+    assert_eq!(sentence(&house, &RUN), wanted);
     assert_eq!(sentence(&house, &["run", "no-settings"]), "settings: entity not found.");
     assert!(Command::new("mkfifo").arg(house.folder.join("pipe")).status().unwrap().success());
     for file in ["pipe", "/dev/zero", "home"] {

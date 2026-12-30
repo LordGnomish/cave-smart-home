@@ -1,10 +1,12 @@
-//! The two clocks of the machine. No other file looks at a clock of the kernel, and no other file has unsafe code.
+//! What only the kernel knows: the two clocks of the machine, and who is at the other end of a socket. No other file has
+//! unsafe code.
 
 use super::note::Note;
 use super::{log, unbroken};
 use house::heard::Moment;
 use house::inside::Clocks;
 use std::env;
+use std::os::{fd::AsRawFd, unix::net::UnixStream};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -76,6 +78,17 @@ fn kernel_says_it_is_set() -> bool {
 /// A state below zero is a kernel that has not answered.
 fn is_set(state: i32, status: i32) -> bool {
     state >= 0 && state != libc::TIME_ERROR && status & libc::STA_UNSYNC == 0
+}
+
+/// The number of the user who has opened the other end. Nobody but root can take the number of somebody else.
+pub fn user_behind(stream: &UnixStream) -> Option<u32> {
+    let mut who = libc::ucred { pid: 0, uid: 0, gid: 0 };
+    let mut size = size_of_val(&who) as libc::socklen_t;
+    // SAFETY: the kernel writes no more than `size` bytes into `who`, and into `size` how many they were.
+    let state = unsafe {
+        libc::getsockopt(stream.as_raw_fd(), libc::SOL_SOCKET, libc::SO_PEERCRED, (&raw mut who).cast(), &mut size)
+    };
+    (state == 0).then_some(who.uid)
 }
 
 #[cfg(test)]

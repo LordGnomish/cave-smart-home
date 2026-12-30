@@ -1,20 +1,23 @@
 //! The program around the parts. It carries bytes and decides nothing: each question is one step of [`Inside`].
 
-#[allow(unsafe_code)] // Two questions to the kernel about its clocks. Everywhere else it is refused.
-pub mod clocks;
 mod door;
+#[allow(unsafe_code)] // Three questions to the kernel. Everywhere else it is refused.
+pub mod kernel;
 pub mod log;
 mod note;
 pub mod owner;
+pub mod readers;
 
-use clocks::Clock;
 use door::{Door, Visit};
 use house::heard::Moment;
 use house::inside::{Clocks, Inside, Said};
 use house::invented::{self, Invented};
 use house::line::Next;
+use house::told::Word;
 use house::wire::{self, Kind, Pieces, Trouble};
+use kernel::Clock;
 use log::Log;
+use readers::Readers;
 use std::convert::Infallible;
 use std::io::{self, Read};
 use std::net::{Shutdown, TcpListener, TcpStream};
@@ -43,11 +46,19 @@ impl House {
         Ok(Box::leak(Box::new(House { inside: Mutex::new(inside), news: Condvar::new(), clock, log, door })))
     }
 
-    /// From here on the house answers. It comes back only when the machine gives no thread for the start.
-    pub fn opens(&'static self, listener: &TcpListener) -> io::Result<Infallible> {
-        thread::Builder::new().spawn(|| self.hears_the_invented_home())?;
+    /// From here on the house answers. It comes back only when the machine gives no thread for the start. Without readers
+    /// its home is the invented one.
+    pub fn opens(&'static self, listener: &TcpListener, readers: Option<Readers>) -> io::Result<Infallible> {
         thread::Builder::new().spawn(|| self.keeps_the_book(Duration::from_secs(60)))?;
-        self.log.say(&format!("The house answers on port {}. Its home is invented.", listener.local_addr()?.port()));
+        let (home, without) = readers.as_ref().map_or(("invented", 0), |readers| ("in a file", readers.things_without));
+        match readers {
+            None => drop(thread::Builder::new().spawn(|| self.hears_the_invented_home())?),
+            Some(readers) => self.hears(readers)?,
+        }
+        self.log.say(&format!("The house answers on port {}. Its home is {home}.", listener.local_addr()?.port()));
+        if without > 0 {
+            self.log.say(&format!("Things of the home without a reader: {without}."));
+        }
         loop {
             let Ok((stream, _)) = listener.accept() else {
                 // The machine has no file left, for example. Then it has none in the next moment either.
@@ -120,12 +131,17 @@ impl House {
     }
 
     fn hears_the_invented_home(&self) {
-        let mut home = Invented::new(clocks::time().unwrap_or_default(), clocks::stopwatch());
+        let mut home = Invented::new(kernel::time().unwrap_or_default(), kernel::stopwatch());
         loop {
             thread::sleep(Duration::from_millis(200));
-            if self.step(|inside, clocks| hands_on(inside, home.until(clocks.stopwatch), clocks.stopwatch)) {
-                self.news.notify_all();
-            }
+            self.takes(|now| home.until(now).into_iter().map(as_told).collect());
+        }
+    }
+
+    /// Words about the home, all of them in one step. When one of them is new, all lines wake up.
+    fn takes(&self, words: impl FnOnce(Moment) -> Vec<Word>) {
+        if self.step(|inside, clocks| hands_on(inside, words(clocks.stopwatch), clocks.stopwatch)) {
+            self.news.notify_all();
         }
     }
 
@@ -149,7 +165,7 @@ impl House {
             // When no clock counts or the disk says no, all lines have ended.
             self.news.notify_all();
         }
-        self.log.tell(troubles, clocks.stopwatch);
+        troubles.into_iter().for_each(|trouble| self.log.tell(log::about(trouble), clocks.stopwatch));
         result
     }
 }
@@ -176,16 +192,24 @@ impl Drop for Ends {
     }
 }
 
-/// Hands on every word of the home, and says whether one of them was new.
-fn hands_on(inside: &mut Inside, words: Vec<invented::Said>, now: Moment) -> bool {
+/// Hands on every word, and says whether one of them was new.
+fn hands_on(inside: &mut Inside, words: Vec<Word>, now: Moment) -> bool {
     let mut is_new = false;
     for word in words {
         is_new |= match word {
-            invented::Said::Report(report) => inside.hears(report, now),
-            invented::Said::Doubt { thing, at, why } => inside.doubts(&thing, why, at, now),
+            Word::Report(report) => inside.hears(report, now),
+            Word::Doubt { thing, at, why } => inside.doubts(&thing, why, at, now),
         };
     }
     is_new
+}
+
+/// The invented home speaks like a reader.
+fn as_told(said: invented::Said) -> Word {
+    match said {
+        invented::Said::Report(report) => Word::Report(report),
+        invented::Said::Doubt { thing, at, why } => Word::Doubt { thing, at, why },
+    }
 }
 
 /// Whether all of it got through in time.
@@ -230,9 +254,9 @@ mod tests {
         let mut inside = with_an_empty_book(|_| true);
         let lamp = |thing: &str| {
             let values = Values::Lamp { on: Some(true), brightness: None };
-            invented::Said::Report(Report { thing: thing.to_owned(), at: 5, holds: 60, values })
+            Word::Report(Report { thing: thing.to_owned(), at: 5, holds: 60, values })
         };
-        let silent = |thing: &str| invented::Said::Doubt { thing: thing.to_owned(), at: 5, why: Why::Silent };
+        let silent = |thing: &str| Word::Doubt { thing: thing.to_owned(), at: 5, why: Why::Silent };
         assert!(hands_on(&mut inside, vec![silent("lamp-1")], 5), "a doubt is news too");
         assert!(hands_on(&mut inside, vec![lamp("lamp-2"), lamp("lamp-3"), silent("lamp-1")], 5));
         for word in [silent("lamp-1"), lamp("lamp-2"), lamp("lamp-3")] {
@@ -253,7 +277,7 @@ mod tests {
     /// A house with one open line that has not said anything yet. Its disk says no from the moment on that the test says.
     fn with_an_open_line() -> (&'static House, u64, TcpStream, TcpStream, &'static AtomicBool) {
         let mark = "0f007385b6f9d4b7eeb2748605afe1a984a0a3bfa3f014d09e2a784ce9e5cd1a"; // of the word with 43 times A
-        let now = clocks::time().unwrap();
+        let now = kernel::time().unwrap();
         let book = format!(
             r#"{{"form":"house-book-1","latest":{now},"people":[{{"id":"a","owner":true,"rooms":null,"key_taken_away":null}}],
             "sessions":[{{"mark":"{mark}","person":"a","began":{now},"last_used":{now},"closed":false,"last_yes":null}}]}}"#
