@@ -181,7 +181,7 @@ impl Door {
             Asks::People => self.people(book, &owner?, now),
             Asks::Invite { person, name } => self.invite(book, &owner?, person, &name, now),
             Asks::Accept { person, digits } => self.accept(&owner?, &person, &digits, now),
-            Asks::Refuse { person } => self.refuse(&owner?, &person),
+            Asks::Refuse { person } => owner.and_then(|_| self.refuse(&person)),
             Asks::TakeKey { person, key } => owner.and_then(|_| Door::take_key(book, &person, &key)),
             Asks::End { session } => owner.and_then(|_| Door::end(book, &session)),
         }
@@ -312,8 +312,8 @@ impl Door {
         Ok(Reply::with(NOTHING))
     }
 
-    fn refuse(&mut self, owner: &Session, person: &str) -> Answer {
-        self.links.refuses(&owner.mark, person);
+    fn refuse(&mut self, person: &str) -> Answer {
+        self.links.refuses(person);
         Ok(Reply::with(NOTHING))
     }
 

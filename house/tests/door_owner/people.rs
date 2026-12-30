@@ -84,6 +84,10 @@ fn refuse_ends_open_waiting_accepted_and_missing_links() {
     rig.ok("refuse accepted", "refuse", &body, Some(&main));
     rig.no("accepted link gone", "look", &look_body(&link), None, (403, No::NoLink));
     rig.ok("refuse nobody", "refuse", &body, Some(&main));
+    // The owner sits at another device now. His no counts for the link of the first one, too.
+    let (link, extra) = (invited_link(&mut rig, OTHER), rig.extra.clone());
+    rig.ok("refuse from another session", "refuse", &body, Some(&extra));
+    rig.no("link of another session gone", "look", &look_body(&link), None, (403, No::NoLink));
 }
 
 #[test]

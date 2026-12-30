@@ -246,8 +246,10 @@ impl<T> Links<T> {
         Ok(())
     }
 
-    pub fn refuses(&mut self, session: &str, person: &str) {
-        self.links.retain(|stored| stored.session.as_deref() != Some(session) || stored.id() != Some(person));
+    /// The link of this person ends, whichever session of the owner has asked for it. One from the machine stays, so nobody
+    /// at an open browser of the owner can keep him from getting back in there.
+    pub fn refuses(&mut self, person: &str) {
+        self.links.retain(|stored| stored.session.is_none() || stored.id() != Some(person));
     }
 
     pub fn session_ended(&mut self, session: &str) {
@@ -383,7 +385,7 @@ mod tests {
         let drops = Rc::new(Cell::new(0));
 
         let mut links = counted_link(&drops);
-        links.refuses(&mark('1'), "person");
+        links.refuses("person");
         assert_eq!(drops.get(), 1);
 
         let mut links = counted_link(&drops);

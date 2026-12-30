@@ -259,9 +259,12 @@ impl Model {
         Ok(())
     }
 
-    fn end(&mut self, session: &str, person: Option<&str>) {
-        self.links
-            .retain(|l| !(l.session.as_deref() == Some(session) && person.is_none_or(|p| whom_id(&l.whom) == Some(p))));
+    fn end(&mut self, session: &str) {
+        self.links.retain(|l| l.session.as_deref() != Some(session));
+    }
+
+    fn refuse(&mut self, person: &str) {
+        self.links.retain(|l| l.session.is_none() || whom_id(&l.whom) != Some(person));
     }
 
     fn asked_by(&self, session: &str, now: Moment) -> Vec<Asked> {
@@ -371,12 +374,12 @@ fn chance_play_twenty_thousand_steps() {
                 count("accepts", accepted.is_ok());
             }
             68..70 => {
-                links.refuses(&s, &p);
-                model.end(&s, Some(p.as_str()));
+                links.refuses(&p);
+                model.refuse(&p);
             }
             70..72 => {
                 links.session_ended(&s);
-                model.end(&s, None);
+                model.end(&s);
             }
             _ => {
                 let k = one.as_ref().and_then(|l| l.key.clone()).unwrap_or_else(|| bad_key(&mut chance));

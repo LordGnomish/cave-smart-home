@@ -199,7 +199,7 @@ fn state_table() {
             "state {state}: brings"
         );
         let mut c = setup(state);
-        c.links.refuses(&c.s, &c.p);
+        c.links.refuses(&c.p);
         assert!(
             c.links.asked_by(&c.s, 5000).is_empty()
                 && c.links.looks(&c.m, 5000).is_none()
@@ -315,7 +315,6 @@ fn other_session_changes_nothing() {
     l.makes(&m, Whom::New(p.clone()), "mira", &sa, 1000).unwrap();
     l.brings(&m, &k, 9, None, Some("123456"), 2000).unwrap();
     assert_eq!(l.accepts(&sb, &p, "123456", 3000), Err(No::Dead), "another session cannot accept");
-    l.refuses(&sb, &p);
     l.session_ended(&sb);
     assert_eq!(
         l.waits(&m, 3000),
@@ -325,11 +324,14 @@ fn other_session_changes_nothing() {
     assert!(l.asked_by(&sb, 3000).is_empty(), "another session sees nothing");
     assert_eq!(l.accepts(&sa, &p, "123456", 3000), Ok(()), "the own session accepts");
     assert_eq!(l.waits(&m, 3000), Some(Waits { digits: Some("123456".to_owned()), accepted: true }), "accepted now");
-    l.refuses(&sa, &p);
-    assert!(l.waits(&m, 3000).is_none(), "the own session refuses and ends it");
+    l.refuses(&p);
+    assert!(l.waits(&m, 3000).is_none(), "a refuse ends it, whichever session of the owner says it");
     l.makes(&m, Whom::Person(p.clone()), "olga", &sa, 4000).unwrap();
-    l.refuses(&sa, &p);
+    l.refuses(&p);
     assert!(l.looks(&m, 4000).is_none(), "an open link is refused too");
+    l.makes_at_the_machine(&m, Whom::Owner(p.clone()), Some("olga"), 4000).unwrap();
+    l.refuses(&p);
+    assert!(l.looks(&m, 4000).is_some(), "a link from the machine is not refused");
     l.makes(&m, Whom::Person(p.clone()), "olga", &sa, 4000).unwrap();
     l.brings(&m, &key(2), 1, None, Some("222222"), 4100).unwrap();
     l.session_ended(&sa);
