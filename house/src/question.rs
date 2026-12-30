@@ -1,5 +1,6 @@
 use crate::forms::is_word;
 use std::fmt;
+use std::net::{IpAddr, Ipv6Addr};
 
 const COOKIE_NAME: &[u8] = b"__Host-cave";
 const SAME_ORIGIN: &[u8] = b"same-origin";
@@ -115,7 +116,7 @@ pub fn knocking(head: &Head<'_>, address: &Address) -> Option<Knocking> {
         && ["transfer-encoding", "expect"].iter().all(|name| header_value(head.headers, name).0 == 0);
     Some(Knocking {
         name: if is_right { name } else { "" }.to_owned(),
-        address: client(head.headers).unwrap_or("unknown").to_owned(),
+        address: client(head.headers).unwrap_or_else(|| "unknown".to_owned()),
         session: session(head.headers),
         from_us: from_us(head.headers, address) && header_value(head.headers, "origin").0 == 1,
     })
@@ -127,10 +128,18 @@ fn is_json(headers: &[(&str, &[u8])]) -> bool {
     count == 1 && kind.trim_ascii().eq_ignore_ascii_case(b"application/json")
 }
 
-fn client<'a>(headers: &[(&str, &'a [u8])]) -> Option<&'a str> {
+fn client(headers: &[(&str, &[u8])]) -> Option<String> {
     let (1, Some(value)) = header_value(headers, "cave-address") else { return None };
-    let is_right = |byte: &u8| byte.is_ascii_hexdigit() || matches!(byte, b'.' | b':');
-    str::from_utf8(value).ok().filter(|text| (1..=45).contains(&text.len()) && text.as_bytes().iter().all(is_right))
+    let text = str::from_utf8(value).ok()?;
+    Some(one_name(text.parse::<IpAddr>().ok()?).to_string())
+}
+
+/// One device has one name: an IPv4 address as its four numbers, any other IPv6 address only its first 64 bits.
+fn one_name(address: IpAddr) -> IpAddr {
+    let canonical = address.to_canonical();
+    let IpAddr::V6(six) = canonical else { return canonical };
+    let [one, two, three, four, _, _, _, _] = six.segments();
+    IpAddr::V6(Ipv6Addr::new(one, two, three, four, 0, 0, 0, 0))
 }
 
 fn asked(head: &Head<'_>) -> Option<Asked> {
@@ -255,6 +264,48 @@ mod tests {
     fn with_headers(headers: &[(&str, &[u8])]) -> Question {
         let head = Head { method: "GET", target: "/api/home/v2/changes", headers };
         read(&head, &Address::new(ADDRESS).expect("the address is right"))
+    }
+
+    fn at_the_door(headers: &[(&str, &[u8])]) -> Knocking {
+        let head = Head { method: "POST", target: "/api/door/v1/ping", headers };
+        knocking(&head, &Address::new(ADDRESS).expect("the address is right")).expect("the door answers")
+    }
+
+    #[test]
+    fn one_device_has_one_name() {
+        let table = [
+            ("127.0.0.1", "127.0.0.1"),
+            ("192.168.0.1", "192.168.0.1"),
+            ("::ffff:192.168.0.1", "192.168.0.1"),
+            ("::FFFF:10.0.0.1", "10.0.0.1"),
+            ("::", "::"),
+            ("2001:db8:1:2::", "2001:db8:1:2::"),
+            ("2001:db8:1:2:3:4:5:6", "2001:db8:1:2::"),
+            ("2001:DB8:1:2::9", "2001:db8:1:2::"),
+            ("64:ff9b::192.0.2.1", "64:ff9b::"),
+            ("fe80::a:b:c:d", "fe80::"),
+        ];
+        for (given, expected) in table {
+            assert_eq!(at_the_door(&[("Cave-Address", given.as_bytes())]).address, expected, "for {given}");
+        }
+    }
+
+    #[test]
+    fn without_a_right_address_it_is_unknown() {
+        let table: [&[(&str, &[u8])]; 9] = [
+            &[],
+            &[("Cave-Address", b"")],
+            &[("Cave-Address", BAD)],
+            &[("Cave-Address", b" house.example ")],
+            &[("Cave-Address", b"192.168.0.256")],
+            &[("Cave-Address", b"127.0.0.1:8080")],
+            &[("Cave-Address", b"2001:db8:::1")],
+            &[("Cave-Address", b"2001:db8::1"), ("cave-address", b"2001:db8::2")],
+            &[("X-Forwarded-For", b"127.0.0.1")],
+        ];
+        for headers in table {
+            assert_eq!(at_the_door(headers).address, "unknown");
+        }
     }
 
     #[test]
