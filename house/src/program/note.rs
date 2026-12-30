@@ -70,7 +70,7 @@ fn one_folder(folder: &Path) -> Option<&Path> {
 
 /// The number of a start of the machine: 36 small hexadecimal signs in groups of 8, 4, 4, 4 and 12 with a hyphen in
 /// between, and at most one line end behind it. Another one is no number of a start of the machine. The whole text is
-/// kept as it came, with its line end, so a note of an older version does not count.
+/// kept as it came, with its line end, so a note that an older version has left still counts.
 fn a_boot_id(text: &str) -> Option<String> {
     let body = text.strip_suffix('\n').unwrap_or(text);
     let parts: Vec<&str> = body.split('-').collect();
