@@ -22,6 +22,9 @@ from security.run_program import run_program, running_program
 NAME = "home.example.com"
 IDS = ["lamp-1", "lamp-2", "lamp-3", "lamp-4"]
 UUID = "a0000000-0000-4000-8000-000000000"
+BRIDGE = "10.99.0.1"
+READER = "/etc/hue-reader/bridge"
+DROPIN = "/etc/systemd/system/hue-reader.service.d/bridge.conf"
 RESULTS = []
 HEADERS = {}
 TLS = None
@@ -97,7 +100,7 @@ def start_bridge(stack, folder, prefix=""):
         "/usr/bin/openssl",
         "s_server",
         "-accept",
-        "10.99.0.1:8443",
+        BRIDGE + ":8443",
         "-cert",
         path("bridge.pem"),
         "-key",
@@ -194,28 +197,25 @@ def values():
         conn.close()
 
 
-def lit(state, ident, on, level):
+def says(state, ident, values, why):
+    """This thing has exactly these values, and exactly this word as its `why`."""
     item = state.get(ident, {})
-    current = item.get("values") or {}
-    return item.get("why") is None and current.get("on") is on and current.get("brightness") == level
+    return "values" in item and item["values"] == values and item.get("why") == why
 
 
-def unavailable(state, ident):
-    item = state.get(ident, {})
-    why = item.get("why")
-    return "values" in item and item["values"] is None and isinstance(why, str) and len(why.split()) == 1
-
-
-def expected(state, second_on):
+def expected(state, second_on, why=None):
+    """Both lamps as the bridge has said them. When something is gone, the last values stay, and `why` says what it is:
+    so `cave-home-2` marks them as old. The third one is a plug and the fourth is not there, so they never have any."""
     return (
-        lit(state, "lamp-1", True, 100)
-        and lit(state, "lamp-2", second_on, 42.5)
-        and all(unavailable(state, ident) for ident in ("lamp-3", "lamp-4"))
+        says(state, "lamp-1", {"on": True, "brightness": 100}, why)
+        and says(state, "lamp-2", {"on": second_on, "brightness": 42.5}, why)
+        and says(state, "lamp-3", None, why or "unfit")
+        and says(state, "lamp-4", None, why or "silent")
     )
 
 
 def empty(state):
-    return all(ident in state and state[ident].get("values") is None for ident in IDS)
+    return all(says(state, ident, None, "unseen") or says(state, ident, None, "silent") for ident in IDS)
 
 
 def poll(seconds, good):
@@ -272,10 +272,32 @@ def change_trial(folder):
             conn.close()
 
 
+def takes_away(folder):
+    """What only this trial has brought: the reader with its false key, its exception, the address, and the folder."""
+    os.chdir("/")
+    run(["/usr/bin/systemctl", "stop", "hue-reader.service", "house.service"])
+    for path in (folder, READER, os.path.dirname(DROPIN)):
+        shutil.rmtree(path, ignore_errors=True)
+    run(["/usr/bin/systemctl", "daemon-reload"])
+    run(["/usr/sbin/ip", "address", "del", BRIDGE + "/32", "dev", "lo"])
+    network = run(["/usr/sbin/ip", "address"]).stdout + run(["/usr/bin/ss", "-Hltn"]).stdout
+    left = [path for path in (folder, READER, DROPIN) if os.path.exists(path)]
+    left += [word for word in (BRIDGE, ":8443") if word.encode() in network]
+    return not left, left
+
+
 def trial():
-    global TLS, HEADERS
     folder = tempfile.mkdtemp(prefix="then-lamps-")
-    run(["/usr/sbin/ip", "address", "add", "10.99.0.1/32", "dev", "lo"])
+    run(["/usr/sbin/ip", "address", "add", BRIDGE + "/32", "dev", "lo"])
+    try:
+        lamps(folder)
+    finally:
+        report("nothing-left", takes_away(folder))
+    return 0 if len(RESULTS) == 7 and all(RESULTS) else 1
+
+
+def lamps(folder):
+    global TLS, HEADERS
     certificates(folder)
     certificates(folder, "false-")
     TLS = ssl.create_default_context(cafile="/etc/caddy/home.crt")
@@ -286,22 +308,21 @@ def trial():
         "Sec-Fetch-Site": "same-origin",
         "Cookie": "__Host-cave=" + session,
     }
-    reader = "/etc/hue-reader/bridge"
-    os.makedirs(reader, mode=0o700, exist_ok=True)
+    os.makedirs(READER, mode=0o700, exist_ok=True)
     with open(os.path.join(folder, "ca.pem"), encoding="utf-8") as file:
         ca = file.read()
     files = {
         "ca.pem": ca,
         "ca.sha256": hashlib.sha256(ssl.PEM_cert_to_DER_cert(ca)).hexdigest(),
-        "binding.json": json.dumps({"ip": "10.99.0.1", "port": 8443, "bridge_id": "ecb5fafffe000001"}),
+        "binding.json": json.dumps({"ip": BRIDGE, "port": 8443, "bridge_id": "ecb5fafffe000001"}),
         "app.key": "trial",
     }
     for name, text in files.items():
-        path = os.path.join(reader, name)
+        path = os.path.join(READER, name)
         write_text(path, text, 0o600)
         shutil.chown(path, user="hue-reader", group="hue-reader")
-    os.chmod(reader, 0o700)
-    shutil.chown(reader, user="hue-reader", group="hue-reader")
+    os.chmod(READER, 0o700)
+    shutil.chown(READER, user="hue-reader", group="hue-reader")
     resources = os.path.join(folder, "clip/v2/resource")
     os.makedirs(resources)
     for name in ("light", "device", "room", "zigbee_connectivity"):
@@ -332,9 +353,8 @@ def trial():
     write_text("/etc/house/home.json", json.dumps(home), 0o644)
     write_text("/etc/house/lamps.json", json.dumps({"things": mapping}), 0o644)
     write_book(settings, session)
-    dropin = "/etc/systemd/system/hue-reader.service.d/bridge.conf"
-    os.makedirs(os.path.dirname(dropin), exist_ok=True)
-    write_text(dropin, "[Service]\nIPAddressAllow=10.99.0.1\n", 0o644)
+    os.makedirs(os.path.dirname(DROPIN), exist_ok=True)
+    write_text(DROPIN, f"[Service]\nIPAddressAllow={BRIDGE}\n", 0o644)
     run(["/usr/bin/systemctl", "daemon-reload"])
     run(["/usr/bin/systemctl", "reset-failed", "house.service", "hue-reader.service"])
     with ExitStack() as stack:
@@ -358,17 +378,16 @@ def trial():
         report("room-change", change_trial(folder))
         bridge.kill()
         bridge.wait(timeout=5)
-        down = poll(25, lambda s: all(s.get(i, {}).get("why") == "silent" for i in ("lamp-1", "lamp-2")))
+        down = poll(25, lambda s: expected(s, True, "silent"))
         bridge = start_bridge(stack, folder)
         up = poll(45, lambda s: expected(s, True))
         report("bridge-loss", (down[0] and up[0], {"gone": down[1], "returned": up[1]}))
         run(["/usr/bin/systemctl", "kill", "--signal=KILL", "hue-reader.service"])
-        down = poll(5, lambda s: all(s.get(i, {}).get("why") == "apart" for i in ("lamp-1", "lamp-2")))
+        down = poll(5, lambda s: expected(s, True, "apart"))
         up = poll(50, lambda s: expected(s, True))
         report("reader-loss", (down[0] and up[0], {"killed": down[1], "returned": up[1]}))
         run(["/usr/bin/systemctl", "kill", "--signal=KILL", "house.service"])
         report("house-loss", poll(40, lambda s: expected(s, True)))
-        return 0 if len(RESULTS) == 6 and all(RESULTS) else 1
 
 
 def main():
