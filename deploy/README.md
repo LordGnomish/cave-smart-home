@@ -1,7 +1,7 @@
 # First installation
 
-Run these steps as root on Debian 13. Install Caddy 2.10, nftables and Python 3.12 first; the
-Caddy package must create its `caddy` user. Create the two mount points, add their mounts to
+Run these steps as root on Debian 13. Install nftables, Python 3.12 and Caddy 2.11.9 or a newer 2.11 first; older
+ones have known holes. The Caddy package must create its `caddy` user. Create the two mount points, add their mounts to
 `fstab`, mount them, and check them with `findmnt` before continuing.
 
 1. Install `house.sysusers` as `/etc/sysusers.d/house.conf` and run `systemd-sysusers`.
