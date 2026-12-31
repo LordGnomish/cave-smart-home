@@ -60,6 +60,11 @@ impl Readers {
         let things_without = home.things().iter().filter(|thing| !has_reader(&thing.id)).count();
         Ok(Readers { listener, all: all.collect(), things_without })
     }
+
+    /// The number of each one, in the order of the settings.
+    pub fn users(&self) -> Vec<u32> {
+        self.all.iter().map(|reader| reader.about.user).collect()
+    }
 }
 
 /// Opens the folder of a socket, and gives the way to the socket through the open folder itself, so nobody can put
@@ -119,6 +124,8 @@ impl House {
     }
 
     fn hears_to_the_end(&self, reader: &Reader, mut stream: UnixStream) {
+        let user = reader.about.user;
+        self.step(|inside, _| inside.watched().comes(user));
         let (mut told, mut things, mut bytes) = (Told::new(kernel::stopwatch()), Vec::new(), [0; 4_096]);
         let end = loop {
             thread::sleep(PAUSE);
@@ -138,7 +145,13 @@ impl House {
                         break BROKEN;
                     }
                     things = all;
-                    self.takes(|_| words);
+                    self.takes(|watched, now| {
+                        // The word `here` is none about a thing, so it does not stand among them.
+                        if !words.is_empty() {
+                            watched.hears(user, now);
+                        }
+                        words
+                    });
                 }
                 Err(error) if matches!(error.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted) => {}
                 Err(_) => break CLOSED,
@@ -148,7 +161,10 @@ impl House {
                 break QUIET;
             }
         };
-        self.takes(|now| things.into_iter().map(|thing| Word::Doubt { thing, at: now, why: Why::Apart }).collect());
+        self.takes(|watched, now| {
+            watched.goes(user);
+            things.into_iter().map(|thing| Word::Doubt { thing, at: now, why: Why::Apart }).collect()
+        });
         self.log.tell(end, kernel::stopwatch());
     }
 }

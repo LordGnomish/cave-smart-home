@@ -15,6 +15,8 @@ mod program {
     mod connections;
     #[cfg(debug_assertions)]
     mod door;
+    #[cfg(debug_assertions)]
+    mod well;
 }
 
 use house::two_files::TwoFiles;
@@ -40,6 +42,7 @@ const RUN: [&str; 2] = ["run", "settings"];
 #[cfg(debug_assertions)] // Only a program that was built for its tests takes their word for the clock.
 const WITH_A_CLOCK: [&str; 3] = ["run", "settings", "clock-is-set"];
 const NO_CLOCK: &str = "The clock of this machine was not set, or it went back. Nobody gets an answer.";
+const NOBODY: &str = "machine: the house does not run, or not with these settings.";
 
 /// The head of a question as a browser on our own page sends it, and as our app does.
 const BROWSER: &str = "GET WAY HTTP/1.1\r\nHost: house.test:8443\r\nConnection: keep-alive\r\nsec-ch-ua-mobile: ?0\r\n\

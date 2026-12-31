@@ -20,6 +20,7 @@ The parts of the house, each in a file of its own. Most of them have no network,
 - `line`: which word goes out on an open line, and when. Before each word the proved decision is asked again. `Places` counts the open lines.
 - `settings`: what the owner has written down for the program: our own address, the port, the two files of the book, a socket for the machine itself, and which home it is, with its readers. A refusal names the place and says how it has to look, and never what stands there.
 - `told`: what a reader says over its connection, one word in a line. A line, the things and the numbers have a bound, and after one wrong line nothing of it counts any more.
+- `well`: whether the house is well, and the one line that says so. It remembers whether each reader is here and when it was heard, so nobody has to be asked for that.
 - `invented`: a home that does not exist, with twelve lamps and three thermometers that speak like real ones. With it two people can try the panel and the app before anything touches a real lamp.
 
 All of them come together in one place, which touches nothing of the machine either:
@@ -89,7 +90,14 @@ These commands are for the owner at the machine itself, as the user of the progr
 - `house book-from-backup SETTINGS FILE` makes both files anew out of a copy of the book, while the program does not run. The people of that day are back with what they may see, and nobody has a key, because one of them may have been taken away since then. So `owner-again` comes next, and after that a look at who is known here. `FILE` may also be the book itself, which repairs a pair after an interrupted command.
 - `house the-clock-is-right SETTINGS` is for a house that has once believed a time that was too late, because its time never goes back. The program must not run. The command shows the time of the machine, and after the yes everybody has to sign in again.
 
-A link is good for ten minutes and for one new key. It stands on this screen and nowhere else: the program gets only its mark, over the socket `machine`. The kernel says who is at the other end, and only the user of the program is heard. Nobody else may even enter the folder of this socket. So it cannot be the one in `RUNTIME_DIRECTORY`, into which the readers have to get. `systemd-tmpfiles` can make it at each start of the machine.
+`house is-well SETTINGS` says whether the running house is well, and not only alive. It wants no yes and changes nothing, and root may say it too: for a timer, or after a new version was put there. It shows one line and ends with a 0 when all is well. Otherwise, and when nobody answers, it ends with a 1.
+
+```json
+{"version":"0.4.1","settings":"…","clock":true,"disk":true,"readers":[{"user":1001,"here":true,"heard":3}]}
+```
+`settings` is the SHA-256 of the settings that this house has read when it started, and `null` with the invented home. `disk` is false while the last text of the book is not on the disk, and with each question the house tries once more. It writes once a minute, so it notices a disk that is gone after a minute at most, also after a start. `here` says whether the reader is connected. `heard` is how many seconds ago it has said something about one of its things, and `null` before the first time. Each reader has to be here and to be heard once. How long ago is too long is for whoever reads the line.
+
+A link is good for ten minutes and for one new key. It stands on this screen and nowhere else: the program gets only its mark, over the socket `machine`. The kernel says who is at the other end. The user of the program may say everything, and root only `is-well`. Nobody else may even enter the folder of this socket. So it cannot be the one in `RUNTIME_DIRECTORY`, into which the readers have to get. `systemd-tmpfiles` can make it at each start of the machine.
 
 The program and its tests have one author. Each part was written by one of two developers, and its tests in `tests/` by the other one, from the same description and without seeing the program.
 

@@ -25,5 +25,6 @@ pub mod settings;
 pub mod ticket;
 pub mod told;
 pub mod two_files;
+pub mod well;
 pub mod wire;
 pub mod written;

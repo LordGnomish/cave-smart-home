@@ -3,16 +3,16 @@
 use crate::*;
 use std::sync::mpsc;
 
-const NOT_KEPT: &str = "The book could not be written. Nobody gets an answer until it can.";
+pub(crate) const NOT_KEPT: &str = "The book could not be written. Nobody gets an answer until it can.";
 
 /// A session that nobody has used for 31 days. The first question with it closes it. Nobody has more than sixteen.
-fn unused(number: usize, latest: u64) -> Session {
+pub(crate) fn unused(number: usize, latest: u64) -> Session {
     let person = format!("person-{}", number / 16);
     session(&format!("unused-{number}"), &person, latest - 90 * DAY, latest - 31 * DAY)
 }
 
 /// A session that is over does not stand in the book on the disk any more.
-fn is_closed(house: &House, session: &Session) -> bool {
+pub(crate) fn is_closed(house: &House, session: &Session) -> bool {
     house.reads_the_book().sessions.iter().all(|stored| stored.mark != session.mark)
 }
 

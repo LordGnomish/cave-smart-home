@@ -17,6 +17,7 @@ use house::invented::{self, Invented};
 use house::line::Next;
 use house::question::{self, Address, Head, Knocking};
 use house::told::Word;
+use house::well::Watched;
 use house::wire::{self, Kind, Pieces, Trouble};
 use kernel::Clock;
 use log::Log;
@@ -179,13 +180,17 @@ impl House {
         let mut home = Invented::new(kernel::time().unwrap_or_default(), kernel::stopwatch());
         loop {
             thread::sleep(Duration::from_millis(200));
-            self.takes(|now| home.until(now).into_iter().map(as_told).collect());
+            self.takes(|_, now| home.until(now).into_iter().map(as_told).collect());
         }
     }
 
     /// Words about the home, all of them in one step. When one of them is new, all lines wake up.
-    fn takes(&self, words: impl FnOnce(Moment) -> Vec<Word>) {
-        if self.step(|inside, clocks| hands_on(inside, words(clocks.stopwatch), clocks.stopwatch)) {
+    fn takes(&self, words: impl FnOnce(&mut Watched, Moment) -> Vec<Word>) {
+        let is_new = self.step(|inside, clocks| {
+            let words = words(inside.watched(), clocks.stopwatch);
+            hands_on(inside, words, clocks.stopwatch)
+        });
+        if is_new {
             self.news.notify_all();
         }
     }

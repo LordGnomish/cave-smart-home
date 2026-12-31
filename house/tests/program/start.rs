@@ -55,8 +55,8 @@ fn a_wrong_book_wrong_settings_or_a_taken_port_get_one_sentence_and_no_start() {
 #[test]
 fn only_a_program_that_was_built_for_its_tests_knows_the_word_for_the_clock() {
     let house = House::new("words", now(), &[]);
-    let usage = "Say: house run SETTINGS. At the machine itself also: house first SETTINGS, house owner-again SETTINGS, \
-        house the-clock-is-right SETTINGS, or house book-from-backup SETTINGS FILE.";
+    let usage = "Say: house run SETTINGS. At the machine itself also: house is-well SETTINGS, house first SETTINGS, \
+        house owner-again SETTINGS, house the-clock-is-right SETTINGS, or house book-from-backup SETTINGS FILE.";
     for words in [&[][..], &["run"], &["walk", "settings"], &["run", "settings", "clock-was-set"]] {
         assert_eq!(sentence(&house, words), usage, "{words:?}");
     }

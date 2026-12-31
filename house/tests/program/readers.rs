@@ -22,12 +22,12 @@ pub(crate) const KERNEL: &str = r#"
     }"#;
 /// Two readers, and what the log says about the other 12 things of the home.
 pub(crate) const LAMPS: u32 = 1_001;
-const AIR: u32 = 1_002;
+pub(crate) const AIR: u32 = 1_002;
 pub(crate) const READERS: &str = r#"[{"user":1001,"things":["lamp-1","lamp-2"]},{"user":1002,"things":["air-1"]}]"#;
-const WITHOUT: &str = "Things of the home without a reader: 12.";
+pub(crate) const WITHOUT: &str = "Things of the home without a reader: 12.";
 
-const CLOSED: &str = "A reader has closed its connection.";
-const BROKEN: &str = "A reader has said something wrong, and its connection was closed.";
+pub(crate) const CLOSED: &str = "A reader has closed its connection.";
+pub(crate) const BROKEN: &str = "A reader has said something wrong, and its connection was closed.";
 const QUIET: &str = "A reader has said no whole word for 30 seconds, and its connection was closed.";
 const NEWER: &str = "A reader has opened a newer connection, and its older one was closed.";
 const NO_READER: &str = "Somebody who is no reader has opened the socket, and his connection was closed.";
@@ -49,7 +49,7 @@ fn air(at: u64) -> String {
     format!(r#"{{"word":"report","thing":"air-1","at":{at},"holds":60,{values}}}"#) + "\n"
 }
 
-fn doubt(thing: &str, at: u64) -> String {
+pub(crate) fn doubt(thing: &str, at: u64) -> String {
     format!(r#"{{"word":"doubt","thing":"{thing}","at":{at},"why":"silent"}}"#) + "\n"
 }
 
