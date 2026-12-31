@@ -277,7 +277,7 @@ class Visit:
 def main():
     real_clock = len(sys.argv) == 3 and sys.argv[2] == "--real-clock"
     if len(sys.argv) != 2 and not real_clock:
-        print("usage: whole_house.py PROGRAM")
+        print("usage: whole_house.py PROGRAM [--real-clock]")
         return 1
     port = free_port()
     first, second = Visit(port), Visit(port)

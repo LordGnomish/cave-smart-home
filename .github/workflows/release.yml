@@ -80,12 +80,10 @@ jobs:
         run: |
           set -euo pipefail
           python3 -B house/check/whole_house.py house/target/release/house --real-clock
-          set +e
-          hue-reader/target/release/hue-reader
-          status=$?
-          set -e
-          if [[ $status -ne 1 ]]; then
-            echo "::error::hue-reader ended with $status instead of 1"
+          status=0
+          said=$(hue-reader/target/release/hue-reader 2>&1) || status=$?
+          if [[ $status -ne 1 || $(wc -l <<< "$said") -ne 1 ]]; then
+            echo "::error::hue-reader without a word has to say one sentence and end with a 1, and it ended with $status: $said"
             exit 1
           fi
       - name: Pack the programs and prepare the two lock files
