@@ -177,7 +177,7 @@ def log_secrets():
 
 
 def client_address():
-    """Caddy does not forward a client-supplied Cave-Address value."""
+    """The house hears one Cave-Address, the one that Caddy has seen, whatever the client says about itself."""
     need(active("house.service"), "house.service was not active")
     listener = socket.socket()
     seen = {}
@@ -208,7 +208,7 @@ def client_address():
 
         thread = threading.Thread(target=serve, daemon=True)
         thread.start()
-        request("/api/", extra=(f"Cave-Address: {SPOOF}",))
+        request("/api/", extra=[f"{name}: {SPOOF}" for name in ("Cave-Address", "cave-address", "X-Forwarded-For")])
     finally:
         if thread is not None:
             thread.join(10)
@@ -217,7 +217,8 @@ def client_address():
                     capture_output=True, check=True)
     need(active("house.service"), "house.service was not active after its restart")
     text = seen.get("text", "")
-    need("text" in seen and SPOOF not in text,
+    told = [line for line in text.split("\r\n") if line.lower().startswith("cave-address:")]
+    need(told == [f"Cave-Address: {LOOP}"] and SPOOF not in text,
          f"backend request={text!r}, backend error={seen.get('error')}")
 
 
