@@ -212,12 +212,12 @@ class Trial(unittest.TestCase):
         return set(re.findall(r"[0-9a-f]{40}", self.good("shows")))
 
     def state(self):
-        """What lies in both folders, byte for byte, but not the file for the lock."""
+        """What lies in both folders, but not the file for the lock: where a link leads, and the checksum of a file."""
         found = {}
         for folder in (self.at, self.last):
             for path in sorted(folder.rglob("*")):
                 if path.is_symlink():
                     found[str(path)] = os.readlink(path)
                 elif path.name != ".release.lock":
-                    found[str(path)] = path.read_bytes() if path.is_file() else None
+                    found[str(path)] = hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
         return found
