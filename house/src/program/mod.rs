@@ -147,7 +147,8 @@ impl House {
         let mut goes_on = self.ties(number, stream).is_ok() && sends(stream, &wire::answer(200, Kind::Line, b""));
         while goes_on {
             goes_on = match self.next_word(number) {
-                Next::Say(word) => sends(stream, word.as_bytes()),
+                // A client that has said something hears no word after it, also when one is due already.
+                Next::Say(word) => wire::is_quiet(stream) && sends(stream, word.as_bytes()),
                 Next::WaitUntil(_) => wire::is_quiet(stream),
                 Next::End => false,
             };
@@ -306,6 +307,7 @@ mod tests {
     use house::heard::{Report, Values, Why};
     use house::home::Home;
     use house::written::{Key, Person, Session, Written};
+    use std::io::Write;
     use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
     use std::sync::mpsc;
 
@@ -346,7 +348,8 @@ mod tests {
         assert!((10..12).contains(&start.elapsed().as_secs()), "{:?}", start.elapsed());
     }
 
-    /// A house with one open line that has not said anything yet. Its disk says no from the moment on that the test says.
+    /// A house with one open line that has not said anything yet, and that is not tied to its connection yet. Its disk
+    /// says no from the moment on that the test says.
     fn with_an_open_line() -> (&'static House, u64, TcpStream, TcpStream, &'static AtomicBool) {
         let (word, now) = ("A".repeat(43), kernel::time().unwrap());
         let keys = vec![Key { id: "key1".to_owned(), made: now, passkey: "{}".to_owned() }];
@@ -367,14 +370,49 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
         let (stream, _) = listener.accept().unwrap();
-        house.ties(number, &stream).unwrap();
         (house, number, stream, client, disk_is_full)
+    }
+
+    #[test]
+    fn a_byte_from_the_client_ends_its_line_before_the_next_word() {
+        let (house, number, mut stream, mut client, _) = with_an_open_line();
+        client.write_all(b"x").unwrap();
+        assert_eq!(stream.peek(&mut [0]).unwrap(), 1, "the byte is here before the first word, which is due at once");
+        let start = Instant::now();
+        house.stays_on_the_line(number, &mut stream);
+        assert!(start.elapsed() < Duration::from_secs(1), "{:?}", start.elapsed());
+        assert!(matches!(house.next_word(number), Next::End), "its place is free");
+        closes(stream);
+        assert_eq!(io::read_to_string(&mut client).unwrap().as_bytes(), wire::answer(200, Kind::Line, b""), "no word");
+    }
+
+    #[test]
+    fn a_byte_on_a_line_that_gets_nothing_through_ends_it_after_ten_seconds() {
+        let (house, number, mut stream, mut client, _) = with_an_open_line();
+        // As much as the machine takes over while nobody reads. Whatever comes after that has to wait.
+        stream.set_nonblocking(true).unwrap();
+        let (mut waits, mut last) = (0, Instant::now());
+        while last.elapsed() < Duration::from_millis(300) {
+            if let Ok(more) = stream.write(&[b' '; 1024]) {
+                (waits, last) = (waits + more, Instant::now());
+            }
+        }
+        stream.set_nonblocking(false).unwrap();
+        client.write_all(b"x").unwrap();
+        let start = Instant::now();
+        house.stays_on_the_line(number, &mut stream);
+        assert!((10..12).contains(&start.elapsed().as_secs()), "{:?}", start.elapsed());
+        drop(stream);
+        let mut got = Vec::new();
+        let _ = client.read_to_end(&mut got); // The end may come as a reset, because the byte was never read.
+        assert!(got.len() <= waits && got.iter().all(|byte| *byte == b' '), "neither the head nor a word has left");
     }
 
     #[test]
     fn a_word_that_was_taken_before_the_end_does_not_leave_after_it() {
         for leaves_in_time in [true, false] {
             let (house, number, mut stream, mut client, disk_is_full) = with_an_open_line();
+            house.ties(number, &stream).unwrap();
             let Next::Say(word) = house.next_word(number) else { panic!("the first word is due at once") };
             assert!(!leaves_in_time || sends(&mut stream, word.as_bytes()), "the line is open");
             // Now the step in which all lines end comes in between.
@@ -393,7 +431,8 @@ mod tests {
 
     #[test]
     fn a_client_that_reads_nothing_does_not_hold_up_the_end() {
-        let (house, _, mut stream, _client, disk_is_full) = with_an_open_line();
+        let (house, number, mut stream, _client, disk_is_full) = with_an_open_line();
+        house.ties(number, &stream).unwrap();
         let writes = thread::spawn(move || (sends(&mut stream, &vec![b' '; 50_000_000]), Instant::now()));
         thread::sleep(Duration::from_millis(200));
         assert!(!writes.is_finished(), "nobody reads, so it waits");

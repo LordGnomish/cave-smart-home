@@ -75,9 +75,11 @@ fn a_byte_on_an_open_line_ends_it_whether_its_client_stays_or_goes() {
     };
     let [quiet, mut stays, mut goes, also_quiet] = [(); 4].map(|()| opens().expect("a place"));
     stays.get_mut().write_all(b"x").unwrap();
+    let start = Instant::now();
     goes.get_mut().write_all(b"x").unwrap();
     drop(goes);
     while !next_word(&mut stays, 10_000).is_empty() {}
+    assert!(start.elapsed() < Duration::from_secs(6), "a quiet line looks every five seconds: {:?}", start.elapsed());
     thread::sleep(Duration::from_secs(1));
     let [one, other] = [(); 2].map(|()| opens().expect("the places of both are free"));
     assert!([&quiet, &also_quiet, &one, &other].iter().all(|line| is_open(line.get_ref())));
