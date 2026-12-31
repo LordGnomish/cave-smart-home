@@ -26,12 +26,12 @@ WHO = "Test <test@example.com> 1700000000 +0000"
 # Starts the program, and counts each step that the disk keeps. At the step with this number the program gets a
 # `kill -9`, right before it or right after it, or the disk says that it does not work. So each place where a stop could
 # do harm is tried, and none by chance.
-# Its clock runs a hundred times faster, so the 15 seconds for a sign of life are over at once.
+# Its clock runs faster, so the 15 seconds for a sign of life are over at once.
 STOPS = """
 import os, runpy, signal, sys, time
-number, when, says, *sys.argv = int(sys.argv[1]), *sys.argv[2:]
+number, when, says, speed, *sys.argv = int(sys.argv[1]), *sys.argv[2:4], int(sys.argv[4]), *sys.argv[5:]
 now, sleep = time.monotonic, time.sleep
-time.monotonic, time.sleep = lambda: now() * 100, lambda seconds: sleep(seconds / 100)
+time.monotonic, time.sleep = lambda: now() * speed, lambda seconds: sleep(seconds / speed)
 steps = 0
 def counted(does):
     def step(*words, **more):
@@ -141,6 +141,7 @@ class Trial(unittest.TestCase):
     """`at` is the folder of the versions, `last` the one of the list, and `answer` what the played house says."""
 
     systemctl = "/usr/bin/true"
+    speed = 100
 
     def setUp(self):
         folder = tempfile.TemporaryDirectory(prefix="house-release-test-")
@@ -171,7 +172,8 @@ class Trial(unittest.TestCase):
         and `steps` how many steps it had, if it has come to an end."""
         count = self.root / "steps"
         count.unlink(missing_ok=True)
-        command = [sys.executable, "-c", STOPS, str(number), when, str(count), *self.command(*words)[1:]]
+        runner = [sys.executable, "-c", STOPS, str(number), when, str(count), str(self.speed)]
+        command = runner + self.command(*words)[1:]
         done = run_program(command, timeout=timeout, input=given, capture_output=True, cwd=REPO)
         steps = int(count.read_text()) if count.exists() else None
         return types.SimpleNamespace(code=done.returncode, says=(done.stdout + done.stderr).decode(), steps=steps)

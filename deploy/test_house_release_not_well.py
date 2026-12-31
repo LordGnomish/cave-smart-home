@@ -85,6 +85,7 @@ class NotWell(Trial):
 
     def test_a_late_answer_is_a_sign_of_life(self):
         self.says("500")
+        self.speed = 1
         began = time.monotonic()
         self.status = lambda: 401 if time.monotonic() - began >= 5 else 500
         self.install(A)
