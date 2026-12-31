@@ -100,8 +100,8 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
-      id-token: write
-      attestations: write
+      id-token: write # GitHub signs what was built with it, so no key lies anywhere
+      attestations: write # the signed origin is kept at GitHub, where everybody can check it
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:

@@ -48,7 +48,7 @@ state, only when freshness, weather, daylight, owner and pending-operation
 gates all allow it. It does not execute proposals.
 
 Optional: install the independent Python research product (not a Rattle binary)
-in an isolated Python environment with setuptools and wheel already available:
+in an isolated Python environment with setuptools 84.2.1 and wheel already available:
 ```sh
 python3 -m pip install --no-index --no-build-isolation .
 cave-smart-home --config examples/synthetic.json

@@ -33,6 +33,8 @@ DEPENDENCY_FILES = re.compile(
 # Rust lives only in these folders. Each has a Cargo.toml and its Cargo.lock.
 RUST_FOLDERS = frozenset({'decisions', 'house', 'hue-reader'})
 CRATES_IO = "registry+https://github.com/rust-lang/crates.io-index"
+# The one library that builds the Python reference. pyproject.toml names it, and requirements.txt has its checksum.
+BUILDS = "setuptools==84.2.1"
 # The tables that a Cargo.toml may have here. The others can bring packages: build-dependencies, target, patch, replace and
 # workspace. And what may be said about a package: no git, no other registry, no other name, no workspace.
 CARGO_TABLES = frozenset({'package', 'lints', 'profile', 'dependencies', 'dev-dependencies'})
@@ -109,7 +111,7 @@ def source_path(path: str) -> PurePosixPath:
         raise GuardError("a program that Cargo runs while it builds")
     if any(part.lower() == ".cargo" for part in p.parts):
         raise GuardError("a setting of Cargo could fetch packages from somewhere else")
-    if DEPENDENCY_FILES.fullmatch(p.name) and not is_rust_manifest(p):
+    if DEPENDENCY_FILES.fullmatch(p.name) and not is_rust_manifest(p) and path != "requirements.txt":
         raise GuardError("dependency manifest requires approved lock/audit update")
     return p
 
@@ -143,10 +145,16 @@ def check_dependency_policy(raw: bytes) -> None:
         raise GuardError("nonzero/missing/dynamic application dependency declaration")
     if project.get("optional-dependencies") or project.get("dynamic"):
         raise GuardError("optional/dynamic dependencies require a lock and SCA gate")
-    if config.get("build-system") != {"requires": ["setuptools>=61"], "build-backend": "setuptools.build_meta"} or "dependency-groups" in config:
+    if config.get("build-system") != {"requires": [BUILDS], "build-backend": "setuptools.build_meta"} or "dependency-groups" in config:
         raise GuardError("build/dependency changes require a lock and SCA gate")
     if set(config.get("tool", {}).get("setuptools", {}).get("py-modules", [])) != APPLICATION_MODULES:
         raise GuardError("module declaration changed; update scanner scope")
+
+
+def check_what_builds(raw: bytes) -> None:
+    lines = [line for line in raw.decode("utf-8").splitlines() if not line.startswith("#")]
+    if not re.fullmatch(re.escape(BUILDS) + r" \\\n    --hash=sha256:[0-9a-f]{64}", "\n".join(lines)):
+        raise GuardError("requirements.txt has the one library that builds the reference, with its checksum, and nothing else")
 
 
 def packages_of_ours(manifest: dict, folders: set[str]) -> set[str]:
@@ -207,6 +215,7 @@ def run(root: Path) -> None:
     total = 0
     findings = []
     raw_project = None
+    has_what_builds = False
     rust = {}
     for _, name in tracked_files(root):
         try:
@@ -228,6 +237,9 @@ def run(root: Path) -> None:
                 findings.append((name, finding))
             if name == "pyproject.toml":
                 raw_project = data
+            if name == "requirements.txt":
+                check_what_builds(data)
+                has_what_builds = True
             if is_rust_manifest(src):
                 rust[name] = data
         except (OSError, UnicodeError, GuardError, SyntaxError) as exc:
@@ -240,6 +252,8 @@ def run(root: Path) -> None:
         findings.append(("Cargo.lock", str(exc) if isinstance(exc, GuardError) else type(exc).__name__))
     if HAS_PYTHON_REFERENCE and raw_project is None:
         findings.append(("pyproject.toml", "missing dependency declaration"))
+    elif HAS_PYTHON_REFERENCE and not has_what_builds:
+        findings.append(("requirements.txt", "missing or not right"))
     elif HAS_PYTHON_REFERENCE:
         try:
             check_dependency_policy(raw_project)

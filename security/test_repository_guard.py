@@ -2,11 +2,11 @@ import unittest
 import tempfile
 from pathlib import Path
 from run_program import run_program
-from check_repository import GIT, GuardError, source_path, check_text, check_dependency_policy, APPLICATION_MODULES, HAS_PYTHON_REFERENCE, APPROVED_PYTHON_PATHS, check_rust_packages, run
+from check_repository import GIT, GuardError, source_path, check_text, check_dependency_policy, check_what_builds, APPLICATION_MODULES, HAS_PYTHON_REFERENCE, APPROVED_PYTHON_PATHS, check_rust_packages, run
 
 class GuardTests(unittest.TestCase):
     def test_denies_artifacts(self):
-        for path in ("models/demo", "demo.gguf", ".env", "generated/eval.jsonl", "weights/model.bin", "secrets.txt", "foo.pyc", "requirements.txt", "uv.lock", "x.sqlite3", "../bad.py", "Cargo.toml", "package-lock.json", "Dockerfile"):
+        for path in ("models/demo", "demo.gguf", ".env", "generated/eval.jsonl", "weights/model.bin", "secrets.txt", "foo.pyc", "requirements-dev.txt", "extra/requirements.txt", "Requirements.txt", "uv.lock", "x.sqlite3", "../bad.py", "Cargo.toml", "package-lock.json", "Dockerfile"):
             with self.subTest(path=path), self.assertRaises(GuardError):
                 source_path(path)
     def test_normal_source_paths(self):
@@ -26,7 +26,15 @@ class GuardTests(unittest.TestCase):
         raw=Path(__file__).resolve().parents[1].joinpath("pyproject.toml").read_bytes()
         check_dependency_policy(raw)
         with self.assertRaises(GuardError):
-            check_dependency_policy(raw.replace(b"setuptools>=61",b"setuptools"))
+            check_dependency_policy(raw.replace(b"setuptools==84.2.1",b"setuptools"))
+    def test_what_builds_the_reference_has_one_version_and_a_checksum(self):
+        raw=Path(__file__).resolve().parents[1].joinpath("requirements.txt").read_bytes()
+        check_what_builds(raw)
+        lock=raw[raw.index(b"setuptools"):]
+        for other in (b"",b"# nothing\n",b"setuptools==84.2.1\n",lock.replace(b"84.2.1",b"84.2.0"),lock.replace(b"==",b">="),lock[:-2],raw+b"wheel==0.45.1\n",
+                      raw+lock,b"-r other.txt\n"+raw,b"--index-url https://example.com/simple\n"+raw):
+            with self.subTest(other=other),self.assertRaises(GuardError):
+                check_what_builds(other)
 
     def test_scanner_scope_matches_repository_admission(self):
         from check_scan_paths import EXPECTED
@@ -42,11 +50,11 @@ class GuardTests(unittest.TestCase):
         for path in ('extra/pyproject.toml','PyProject.toml','extra/runtime.py','src/plug.py','tests/new_test.py','tests/nested/test_fixture.py','security/new_tool.py','unknown.py','extra/foo.PY','extra/foo.pyw','extra/foo.pyi'):
             with self.subTest(path=path),self.assertRaises(GuardError):source_path(path)
     def test_actual_tracked_scope_admission(self):
-        root_manifest=Path(__file__).resolve().parents[1].joinpath('pyproject.toml').read_bytes()
-        for forbidden in ('extra/pyproject.toml','extra/runtime.py','requirements.txt'):
+        root_manifest,builds=(Path(__file__).resolve().parents[1].joinpath(name).read_bytes() for name in ('pyproject.toml','requirements.txt'))
+        for forbidden in ('extra/pyproject.toml','extra/runtime.py','extra/requirements.txt','requirements.txt'):
             with self.subTest(forbidden=forbidden),tempfile.TemporaryDirectory() as td:
                 root=Path(td).resolve();run_program([GIT,'init','-q',td],check=True,timeout=15)
-                (root/'pyproject.toml').write_bytes(root_manifest)
+                (root/'pyproject.toml').write_bytes(root_manifest);(root/'requirements.txt').write_bytes(builds)
                 (root/'tests').mkdir();(root/'tests/test_reference.py').write_text('import unittest\n')
                 run_program([GIT,'-C',td,'add','.'],check=True,timeout=15);run(root)
                 target=root/forbidden;target.parent.mkdir(parents=True,exist_ok=True)
@@ -150,11 +158,11 @@ class RustTests(unittest.TestCase):
                 self.check_house(ours, lock)
 
     def test_whole_repository_with_rust(self):
-        project = Path(__file__).resolve().parents[1].joinpath('pyproject.toml').read_text()
-        good = {'pyproject.toml': project, 'hue-reader/Cargo.toml': MANIFEST.decode(), 'hue-reader/Cargo.lock': LOCK}
+        project, builds = (Path(__file__).resolve().parents[1].joinpath(name).read_text() for name in ('pyproject.toml', 'requirements.txt'))
+        good = {'pyproject.toml': project, 'requirements.txt': builds, 'hue-reader/Cargo.toml': MANIFEST.decode(), 'hue-reader/Cargo.lock': LOCK}
         for name, text in ((None, None), ('hue-reader/Cargo.lock', None), ('hue-reader/Cargo.toml', None),
                            ('hue-reader/Cargo.lock', LOCK.replace('0a', '')), ('hue-reader/Cargo.lock', 'package = 1\n'),
-                           ('hue-reader/Cargo.lock', '[[')):
+                           ('hue-reader/Cargo.lock', '[['), ('requirements.txt', None), ('requirements.txt', builds.replace('==', '>='))):
             with self.subTest(name=name, text=text), tempfile.TemporaryDirectory() as folder:
                 root = Path(folder).resolve()
                 (root / 'hue-reader').mkdir()
