@@ -80,6 +80,8 @@ def preamble():
     run(["/usr/bin/systemctl", "daemon-reload"], timeout=60)
     run(["/usr/bin/mount", "/var/lib/house-last"], timeout=120)
     run(["/usr/bin/findmnt", "/var/lib/house-last"], timeout=30)
+    # The trials that follow stop and break things, so they begin only where this file is.
+    Path("/run/house-trial").write_text("This machine is thrown away after the trial.\n")
     return "both disks, caddy and nft are there"
 def make_things(tmp, house, reader, sums):
     run(["/usr/bin/openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj",
