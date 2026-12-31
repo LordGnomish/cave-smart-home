@@ -183,5 +183,3 @@ src/hue_lamp.rt refuses "<= 10001;" for "<= 10000;" because of never_above_10000
 src/hue_lamp.rt refuses "< 10000;" for "<= 10000;" because of never_held_back_if_all_is_right in hue_brightness_usable
 src/hue_lamp.rt refuses "== 2 &&" for "!= 0 &&" because of never_held_back_if_all_is_right in hue_brightness_usable
 src/hue_lamp_main.rt has 0 ensures, 0 requires, 0 #[total]
-src/hue_observation.rt is not proved
-src/reconciler.rt is not proved
