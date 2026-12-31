@@ -1,0 +1,22 @@
+name: Planted mistakes
+on:
+  push:
+    branches: [trial/plant]
+permissions:
+  contents: read
+jobs:
+  plant:
+    name: Part ${{ matrix.shard }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4]
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: sudo -E python3 .plant/plant_shard.py ${{ matrix.shard }} 5
