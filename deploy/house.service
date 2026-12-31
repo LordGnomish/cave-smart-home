@@ -1,5 +1,7 @@
 [Unit]
 Description=The house and its panel API
+Requires=house-settle.service
+After=house-settle.service
 # Both state paths, including an explicitly configured second disk, must be mounted.
 RequiresMountsFor=/var/lib/house /var/lib/house-last
 StartLimitIntervalSec=600

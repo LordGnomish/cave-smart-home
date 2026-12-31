@@ -19,8 +19,9 @@ Caddy package must create its `caddy` user. Create the two mount points, add the
    `docs/hue-reader.md`. The folder is 0700 and `app.key` is 0600, both owned by `hue-reader`.
 5. Install `house.tmpfiles` as `/etc/tmpfiles.d/house.conf` and run `systemd-tmpfiles --create`.
    It fixes the configuration modes: settings root:house 0640, lamps root:root 0644.
-6. Install all three service files in `/etc/systemd/system`, then run `systemctl daemon-reload`
-   and `systemctl enable house.service hue-reader.service`.
+6. Install `deploy/house_release.py` and `security/run_program.py` below `/usr/local/lib/house`, in folders
+   with the same names, both root:root 0644. Install all four service files in `/etc/systemd/system`, then
+   run `systemctl daemon-reload` and `systemctl enable house.service hue-reader.service`.
 7. Install `house.nft` as `/etc/nftables/house.nft`, include that path from `nftables.conf`, run
    `nft -f /etc/nftables/house.nft`, and enable nftables. Do not flush the host's other tables.
 8. Install `Caddyfile` as `/etc/caddy/Caddyfile`, make the certificate and key readable by caddy, and
@@ -39,7 +40,7 @@ Caddy package must create its `caddy` user. Create the two mount points, add the
    ```
 10. Choose a new 40-character lowercase hexadecimal NAME and verify both SHA-256 values yourself:
     ```sh
-    python3 deploy/house_release.py put NAME programs.tar.gz PROGRAMS_SHA256 panel.tar.gz PANEL_SHA256
+    python3 /usr/local/lib/house/deploy/house_release.py put NAME programs.tar.gz PROGRAMS_SHA256 panel.tar.gz PANEL_SHA256
     ```
     The first `put` ends with 1 and names both commands for the next step. A successful later
     command has restarted both units and received 401 or 503 from the house (liveness only).
@@ -56,9 +57,14 @@ Caddy package must create its `caddy` user. Create the two mount points, add the
 ## When a command was stopped
 
 A command that was stopped on its way, by a power cut or a `kill`, leaves the file `.undo` in `/opt/house`,
-and `shows` says so. The next `put`, `take` or `back` first goes back to the version that ran before it, and
-then it does its own work. When `.undo` does not fit what lies there, every command refuses. Then look at `now`,
-`before` and the folders yourself, and take `.undo` away only when `now` leads to the version that you want.
+and `shows` says so.
+
+- **At the start of the machine** `house-settle.service` selects what was there before, and only then do both
+  programs start. When it cannot do that, both stay off, and the alarm says `house-settle stays down.`
+- **Every later command but `shows`** does the same first, and goes on only when the house has given a sign of
+  life. Until then `.undo` stays, and every command refuses. So look first why the version of before is silent.
+- **When `.undo` does not fit** what lies there, nothing is changed. Then look at `now`, `before` and the
+  folders yourself, and take `.undo` away only when `now` leads to the version that you want.
 
 ## When something stays down
 

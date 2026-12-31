@@ -1,5 +1,7 @@
 [Unit]
 Description=Read one Hue bridge for the house
+Requires=house-settle.service
+After=house-settle.service
 # Ordering only: restarting or stopping house.service does not stop this reader.
 After=house.service
 StartLimitIntervalSec=600

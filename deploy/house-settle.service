@@ -1,0 +1,32 @@
+[Unit]
+Description=Recover a stopped house release command before the programs start
+RequiresMountsFor=/opt/house /var/lib/house-last
+OnFailure=house-down@house-settle.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+User=root
+ExecStart=/usr/bin/python3 -I -B /usr/local/lib/house/deploy/house_release.py settle
+ProtectSystem=strict
+ReadWritePaths=/opt/house
+PrivateDevices=yes
+PrivateNetwork=yes
+ProtectHome=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+RemoveIPC=yes
+SystemCallArchitectures=native
+MemoryDenyWriteExecute=yes
+LockPersonality=yes
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+LimitCORE=0
+StandardError=journal

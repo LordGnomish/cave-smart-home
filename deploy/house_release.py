@@ -4,6 +4,8 @@
 put verifies both archives before extraction, activates NAME, and checks the API for 15 seconds.
 back exchanges now and before; a second back therefore moves forward again. shows prints the state.
 A command that was stopped on its way leaves the note .undo, and the next one first goes back to what was there before.
+It goes on only when that version gives a sign of life, and until then the note stays. settle does the first half of it
+at the start of the machine, before the programs (house-settle.service). shows changes nothing while there is a note.
 For a trial --at names another folder than /opt/house, --port another port of the house than 8080, --systemctl
 another program than systemctl, and --no-units leaves it out. The house is asked at 127.0.0.1 and nowhere else.
 
@@ -367,27 +369,42 @@ def check_chain(commits, history):
         line = next((line for line in head.split(b"\n") if line.startswith(b"parent ")), b"")
         if line != b"parent " + parent.encode():
             raise Problem(AFTER)
-def recover(base, last, systemctl):
-    note = read_undo(base)
-    if note is None:
-        return
+def put_back(base, last, note):
+    """Selects what was selected before a command that was stopped. True when that command had come to its end."""
     history = read_taken(last) if note["command"] == "take" else None
     finished = bool(history) and history[-1] == note["to"]
     if finished or note["now"] is None:  # This word is only about the very first version.
         (base / ".first-take").unlink(missing_ok=True)
-    if finished:
+    if not finished:
+        set_link(base, "before", note["before"])
+        set_link(base, "now", note["now"])
+        if note["made"]:
+            remove_version(base, base / note["to"])
+    return finished
+
+def settle(base, last):
+    """At the start of the machine, before the programs. The note stays until a command has heard from the house."""
+    note = read_undo(base)
+    if note is None:
+        return
+    if put_back(base, last, note):
         end_command(base)
         return
-    set_link(base, "before", note["before"])
-    set_link(base, "now", note["now"])
-    if note["made"]:
-        remove_version(base, base / note["to"])
-    if note["now"] is None:
-        stop_first(systemctl)
-    else:
-        restart(systemctl)
-    end_command(base)
     print(f"The last command was stopped, so {note['now'] or 'no version'} is selected again.")
+
+def recover(base, last, port, systemctl):
+    """Before every command that changes something. It goes on only when the version of before gives a sign of life."""
+    note = read_undo(base)
+    if note is None:
+        return
+    if not put_back(base, last, note):
+        if note["now"] is None:
+            stop_first(systemctl)
+        elif not (restart(systemctl) and alive(port)):
+            old = note["now"]
+            raise Problem(f"the last command was stopped, {old} is selected again, and it gives no sign of life")
+        print(f"The last command was stopped, so {note['now'] or 'no version'} is selected again.")
+    end_command(base)
 
 def take(base, last, port, systemctl):
     check_last_folder(last)
@@ -515,7 +532,8 @@ def back(base, port, systemctl):
 def shows(base, port=8080, last=Path("/var/lib/house-last")):
     running, before = selected(base, "now"), selected(base, "before")
     pending = base / ".first-take"
-    if running and pending.exists() and not os.path.lexists(last / "taken"):
+    stopped = os.path.lexists(base / ".undo")
+    if not stopped and running and pending.exists() and not os.path.lexists(last / "taken"):
         if pending.read_text(encoding="ascii") == running and alive(port):
             check_last_folder(last)
             save_taken(last, [running])
@@ -530,10 +548,7 @@ def shows(base, port=8080, last=Path("/var/lib/house-last")):
         print(".undo does not fit what lies here.")
         return
     if note:
-        print(
-            "The last command was stopped. The next put, take or back "
-            f"first goes back to {note['now'] or 'no version'}."
-        )
+        print(f"The last command was stopped. The next one first goes back to {note['now'] or 'no version'}.")
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--at", default="/opt/house", help="release folder (default: /opt/house)")
@@ -541,14 +556,14 @@ def main():
     parser.add_argument("--port", type=int, default=8080, help="port of the house at 127.0.0.1 (default: 8080)")
     parser.add_argument("--systemctl", default="/usr/bin/systemctl", help="the full path of systemctl")
     parser.add_argument("--no-units", action="store_true", help="do not call systemctl")
-    parser.add_argument("command", choices=("put", "back", "shows", "take", "last-was"))
+    parser.add_argument("command", choices=("put", "back", "shows", "take", "last-was", "settle"))
     parser.add_argument("words", nargs="*")
     args = parser.parse_args()
     expected = 5 if args.command == "put" else 1 if args.command == "last-was" else 0
     if len(args.words) != expected:
         parser.error(
             "put needs NAME PROGRAMS SHA256 PANEL SHA256; last-was needs COMMIT; "
-            "take, back and shows need no arguments"
+            "take, back, shows and settle need no arguments"
         )
     if not Path(args.systemctl).is_absolute():
         parser.error("--systemctl needs a full path")
@@ -565,20 +580,24 @@ def main():
             try:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
+                if args.command == "settle":
+                    return 0
                 raise Problem("another command of this program is at work") from None
+            if args.command == "shows":
+                shows(base, args.port, last)
+                return 0
             cleanup(base)
-            if args.command in ("put", "take", "back"):
-                recover(base, last, systemctl)
+            if args.command == "settle":
+                settle(base, last)
+                return 0
+            recover(base, last, args.port, systemctl)
             if args.command == "put":
                 return end_command(base, put(base, args.port, systemctl, args.words))
             if args.command == "take":
                 return end_command(base, take(base, last, args.port, systemctl))
             if args.command == "back":
                 return end_command(base, back(base, args.port, systemctl))
-            if args.command == "last-was":
-                return last_was(last, args.words[0])
-            shows(base, args.port, last)
-            return 0
+            return last_was(last, args.words[0])
     except (Problem, OSError, ValueError, tarfile.TarError) as error:
         print(f"Refused or interrupted: {error}; use shows to see what is selected now.", file=sys.stderr)
         return 1
