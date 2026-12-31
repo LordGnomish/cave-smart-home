@@ -17,12 +17,12 @@ Caddy package must create its `caddy` user. Create the two mount points, add the
 3. Save that as `/etc/house/settings.json`, and save the owner's thing list as `lamps.json`.
 4. Put `ca.pem`, `ca.sha256`, `binding.json` and `app.key` in `/etc/hue-reader/bridge`, following
    `docs/hue-reader.md`. The folder is 0700 and `app.key` is 0600, both owned by `hue-reader`.
-   A house without a bridge does not get this folder. Then its reader is not started, and nobody misses it.
+   A house without a bridge gets neither this folder nor `readers` in its settings, and its reader is never started.
 5. Install `house.tmpfiles` as `/etc/tmpfiles.d/house.conf` and run `systemd-tmpfiles --create`.
    It fixes the configuration modes: settings root:house 0640, lamps root:root 0644.
 6. Install `deploy/house_release.py` and `security/run_program.py` below `/usr/local/lib/house`, in folders
    with the same names, both root:root 0644. Install all four service files in `/etc/systemd/system`, then
-   run `systemctl daemon-reload` and `systemctl enable house.service hue-reader.service`.
+   run `systemctl daemon-reload` and `systemctl enable house.service`, and with a bridge `hue-reader.service` too.
 7. Install `house.nft` as `/etc/nftables/house.nft`, include that path from `nftables.conf`, run
    `nft -f /etc/nftables/house.nft`, and enable nftables. Do not flush the host's other tables.
 8. Install `Caddyfile` as `/etc/caddy/Caddyfile`, make the certificate and key readable by caddy, and
@@ -44,8 +44,8 @@ Caddy package must create its `caddy` user. Create the two mount points, add the
     python3 /usr/local/lib/house/deploy/house_release.py put NAME programs.tar.gz PROGRAMS_SHA256 panel.tar.gz PANEL_SHA256
     ```
     The first `put` ends with 1 and names both commands for the next step. A successful later
-    command has restarted both units and received 401 or 503 from the house (liveness only).
-11. Make the book, once, with the selected program, and then start both units:
+    command has restarted the units and received 401 or 503 from the house (liveness only).
+11. Make the book, once, with the selected program, and then start the units (without a bridge only the first one):
     ```sh
     sudo -u house /opt/house/now/house first /etc/house/settings.json
     systemctl start house.service hue-reader.service
@@ -59,9 +59,10 @@ Caddy package must create its `caddy` user. Create the two mount points, add the
 
 `put`, `take` and `back` leave the file `.undo` in `/opt/house` until they have seen how they end: the version that
 was wanted runs and answers, or the one of before runs again and answers, or, when there was none, nothing runs any
-more. With a bridge folder (step 4) the reader has to run too, under every version, also when it had broken down
-before. The file stays after a power cut or a `kill`, and also when neither version gives a sign of life or something
-cannot be stopped. `shows` says so.
+more. When the settings name the reader (`readers` with its user, 491), it has to run too, under every version, also
+when it had broken down before or its folder is gone. Only the settings can say that a house has no reader. The file
+stays after a power cut or a `kill`, and also when neither version gives a sign of life or something cannot be stopped.
+`shows` says so.
 
 - **At the start of the machine** `house-settle.service` selects what was there before, and only then do both
   programs start. When another command is at work at that moment, it waits for it, 15 minutes at most. When it

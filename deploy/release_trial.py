@@ -22,6 +22,7 @@ from security.run_program import run_program
 REPO = Path(__file__).resolve().parents[1]
 COMMIT = re.compile(r"[0-9a-f]{40}")
 ENDPOINT = "/api/home/v2/names"
+READER_USER = 491
 WHO = "Test <test@example.com> 1700000000 +0000"
 # Starts the program, and counts each step that the disk keeps. At the step with this number the program gets a
 # `kill -9`, right before it or right after it, or the disk says that it does not work. So each place where a stop could
@@ -61,9 +62,9 @@ finally:
 # proc/NUMBER/exe leads to its program, and calls has a line for each call. Each `restart` or `stop` takes the first
 # word out of plan, if there is one: `fail` does nothing and ends with 1, `ignored` does nothing and ends with 0,
 # `reader-dies` starts both, but the reader has another process at each look, and a number is what the house answers
-# from then on. A unit with a file in unneeded has a condition that is not met, so it is never started.
+# from then on.
 # While a unit has no main process, left/UNIT says the rest, if it is there: its state, its control process, and the
-# tasks that are left, as in `activating 0 [not set]` or `failed 0 2`.
+# group of its processes. What the kernel says about that group lies in groups/.
 # A `restart` that nobody has asked for with the second lock is a line of its own in calls.
 SYSTEMCTL = """#!/bin/sh
 here=${0%/*}
@@ -96,7 +97,6 @@ for unit in "$@"; do
         stop) rm -f "$here/units/$unit" ;;
         restart)
             [ -L "$here/at/now" ] || exit 1
-            [ -f "$here/unneeded/$unit" ] && continue
             process "$unit"
             [ "$word" = reader-dies ] && [ "$unit" = hue-reader.service ] && number=dies
             echo "$number" > "$here/units/$unit" ;;
@@ -104,12 +104,11 @@ for unit in "$@"; do
             number=0
             [ -f "$here/units/$unit" ] && read -r number < "$here/units/$unit"
             [ "$number" = dies ] && process "$unit"
-            state=active control=0 tasks=1 met=yes
-            [ "$number" = 0 ] && state=inactive tasks="[not set]"
-            [ "$number" = 0 ] && [ -f "$here/left/$unit" ] && read -r state control tasks < "$here/left/$unit"
-            [ -f "$here/unneeded/$unit" ] && met=no
+            state=active control=0 group="/system.slice/$unit"
+            [ "$number" = 0 ] && state=inactive group=
+            [ "$number" = 0 ] && [ -f "$here/left/$unit" ] && read -r state control group < "$here/left/$unit"
             printf 'MainPID=%s\nControlPID=%s\nId=%s\nActiveState=%s\n' "$number" "$control" "$unit" "$state"
-            printf 'ConditionResult=%s\nTasksCurrent=%s\n\n' "$met" "$tasks" ;;
+            printf 'ControlGroup=%s\n\n' "$group" ;;
     esac
 done
 """
@@ -207,8 +206,10 @@ class Trial(unittest.TestCase):
         self.systemctl = self.root / "systemctl"
         self.systemctl.write_text(SYSTEMCTL)
         self.systemctl.chmod(0o700)
-        for path in (self.at, self.last, *(self.root / name for name in ("units", "proc", "unneeded", "left"))):
+        for path in (self.at, self.last, *(self.root / name for name in ("units", "proc", "left", "groups"))):
             path.mkdir()
+        (self.root / "groups" / "cgroup.controllers").touch()
+        self.set_up(READER_USER)
         (self.root / "number").write_text("100\n")
         self.house = http.server.ThreadingHTTPServer(("127.0.0.1", 0), House)
         self.house.trial, self.house.asked = self, []
@@ -225,6 +226,7 @@ class Trial(unittest.TestCase):
     def command(self, *words):
         options = ["--at", self.at, "--last", self.last]
         options += ["--port", self.house.server_port, "--systemctl", self.systemctl, "--proc", self.root / "proc"]
+        options += ["--groups", self.root / "groups", "--settings", self.root / "settings.json"]
         return [sys.executable, "deploy/house_release.py", *map(str, options), *map(str, words)]
 
     def call(self, *words, given=b"", timeout=60, number=0, when="never"):
@@ -247,15 +249,20 @@ class Trial(unittest.TestCase):
         """What the played systemctl does at the next calls that start or stop something, one word for each of them."""
         (self.root / "plan").write_text(" ".join(words) + "\n")
 
-    def left(self, unit, words=None):
-        """What is left of this unit when it has no main process any more. Without words: nothing."""
-        path = self.root / "left" / unit
-        path.write_text(words + "\n") if words else path.unlink(missing_ok=True)
+    def set_up(self, *users):
+        """The settings of the house name these users as its readers."""
+        readers = {"readers": [{"user": user, "things": ["lamp-1"]} for user in users]} if users else {}
+        (self.root / "settings.json").write_text(json.dumps({"port": 8080} | readers))
 
-    def nobody_has_set_up(self, unit):
-        """The condition of this unit is not met, and it does not run."""
-        (self.root / "unneeded" / unit).touch()
-        (self.root / "units" / unit).unlink(missing_ok=True)
+    def left(self, unit, state="inactive", control=0, group="", populated=None):
+        """What is left of this unit when it has no main process any more: what systemd says, and what the kernel says
+        about the processes in its group, 0 or 1. None: the group is gone."""
+        (self.root / "left" / unit).write_text(f"{state} {control} {group}\n")
+        shutil.rmtree(self.root / "groups" / "system.slice", ignore_errors=True)
+        if populated is not None:
+            events = self.root / "groups" / (group or f"/system.slice/{unit}").lstrip("/") / "cgroup.events"
+            events.parent.mkdir(parents=True, exist_ok=True)
+            events.write_text(f"populated {populated}\nfrozen 0\n")
 
     def said(self):
         """Every call of the played systemctl since the last look that starts or stops something."""

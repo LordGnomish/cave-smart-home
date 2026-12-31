@@ -35,11 +35,36 @@ class Needed(Line):
         self.ends(self.next_command(), 0, False)
         self.assertEqual(self.now(), old)
 
-    def test_reader_not_set_up(self):
-        self.nobody_has_set_up(READER)
+    def test_a_house_without_a_reader(self):
+        """The reader runs until the owner takes it out of the settings. From then on it is stopped."""
         self.there("one", "two")
-        self.good("back")
-        self.assertEqual(self.runs(), {"house": self.chain[0].name})
+        self.assertEqual(self.runs(), dict.fromkeys(("house", "hue-reader"), self.now()))
+        for users in ((), (7,)):
+            with self.subTest(users=users):
+                self.set_up(*users)
+                self.good("back")
+                self.assertEqual(self.runs(), {"house": self.now()})
+
+    def test_settings_that_cannot_be_read(self):
+        self.there("one", "two")
+        words, before = self.put_words(self.version("three")), self.state()
+        self.said()
+        wrong = ("{", "[]", '{"readers": 7}', '{"readers": [7]}', '{"readers": [{}]}', '{"port": 1, "port": 1}')
+        for text in (*wrong, None):
+            with self.subTest(text=text):
+                path = self.root / "settings.json"
+                path.write_text(text) if text else path.unlink()
+                done = self.call(*words)
+                self.ends(done, 1, False)
+                self.assertIn("the settings of the house cannot be read", done.says)
+                self.assertEqual((self.state(), self.said()), (before, []))
+
+    def test_the_owner_takes_the_reader_out_after_a_kill(self):
+        """The note of before knows nothing about it. What the settings say at that moment counts."""
+        self.stopped_put()
+        self.set_up()
+        self.ends(self.next_command(), 0, False)
+        self.assertEqual(self.runs(), {"house": self.chain[1].name})
 
     def test_reader_broken_before_command(self):
         self.there("one", "two")
@@ -128,6 +153,16 @@ class Needed(Line):
         self.ends(done, 1, False)
         self.assertIn("(the programs cannot be started)", done.says)
 
+    def test_a_service_that_is_not_active_does_not_run(self):
+        """It has a main process, but systemd says that it is on its way up or down."""
+        self.there("one", "two")
+        script = SYSTEMCTL.replace("state=active control=0", "state=deactivating control=0")
+        self.assertNotEqual(script, SYSTEMCTL)
+        self.systemctl.write_text(script)
+        done = self.call(*self.put_words(self.version("three")))
+        self.ends(done, 1, True)
+        self.assertEqual(done.says.count(f"({HOUSE} does not run)"), 2)
+
     def test_house_does_not_run(self):
         """Somebody answers at its port, but the service has no process."""
         self.there("one", "two")
@@ -139,15 +174,16 @@ class Needed(Line):
 
     def test_stopped_means_quiet(self):
         kept = self.keep()
-        noisy = ["inactive 0 1", "failed 0 2", "inactive 7 [not set]", "activating 0 [not set]", "deactivating 0 0"]
-        quiet = ["inactive 0 [not set]", "inactive 0 0", "failed 0 [not set]"]
+        noisy = [("inactive", 0, "", 1), ("failed", 0, "/system.slice/x", 1), ("inactive", 7, "", None),
+                 ("activating", 0, "", None), ("deactivating", 0, "", None)]
+        quiet = [("inactive", 0, "", None), ("failed", 0, "", None), ("inactive", 0, "/system.slice/x", 0)]
         for unit in (HOUSE, READER):
             for words in (*noisy, *quiet):
                 with self.subTest(unit=unit, words=words):
                     self.back_to(kept)
                     made = self.version(f"{unit} {words}")
                     self.dead.add(made.name)
-                    self.left(unit, words)
+                    self.left(unit, *words)
                     done = self.call(*self.put_words(made))
                     self.ends(done, 1, words in noisy)
                     self.assertEqual("Its programs cannot be stopped." in done.says, words in noisy)
@@ -157,6 +193,20 @@ class Needed(Line):
                         self.assertIn("and its programs cannot be stopped", done.says)
                         self.assertEqual(self.state(), before)
                     self.left(unit)
+
+    def test_the_kernel_shows_nothing(self):
+        """No groups of processes at all, or one that cannot be read. That is not the same as a group that is gone."""
+        kept, groups = self.keep(), self.root / "groups"
+        for path in (groups / "cgroup.controllers", groups / "system.slice" / READER / "cgroup.events"):
+            with self.subTest(path=path.name):
+                self.back_to(kept)
+                path.unlink() if path.exists() else path.mkdir(parents=True)
+                made = self.version(path.name)
+                self.dead.add(made.name)
+                done = self.call(*self.put_words(made))
+                self.ends(done, 1, True)
+                self.assertIn("systemctl does not say what runs", done.says)
+                (groups / "cgroup.controllers").touch()
 
     def test_flag_only_where_a_version_is_selected(self):
         self.there("one", "two", taken=True)
@@ -183,10 +233,9 @@ class Needed(Line):
     def test_look_fails(self):
         self.there("one", "two")
         kept = self.keep()
-        said = {"MainPID": "7", "ControlPID": "0", "ActiveState": "active", "TasksCurrent": "1"}
-        said["ConditionResult"] = "yes"
+        said = {"MainPID": "7", "ControlPID": "0", "ActiveState": "active", "ControlGroup": ""}
         table = [{name: value for name, value in said.items() if name != gone} for gone in said]
-        table += [said | {name: "many"} for name in ("MainPID", "ControlPID", "TasksCurrent", "ConditionResult")]
+        table += [said | {name: "many"} for name in ("MainPID", "ControlPID")]
         for found in table:
             with self.subTest(found=found):
                 self.back_to(kept)

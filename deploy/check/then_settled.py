@@ -3,6 +3,7 @@
 A real start of the machine is not possible here. So all three units are stopped, and the two programs are started
 as the machine starts them: they call for house-settle.service, and have to wait for it.
 """
+import contextlib
 import fcntl
 import hashlib
 import json
@@ -23,7 +24,6 @@ NOTE = BASE / ".undo"
 PROGRAMS = ("house.service", "hue-reader.service")
 SETTLE = "house-settle.service"
 RELEASE = ["/usr/bin/python3", "-I", "-B", "/usr/local/lib/house/deploy/house_release.py"]
-BRIDGE = Path("/etc/hue-reader/bridge")
 
 
 def run(command):
@@ -207,38 +207,66 @@ def a_command_at_work_gets_the_start_it_asks_for():
     return good, saw
 
 
-def the_program_reads_what_systemd_says():
-    """The tests of the program play systemctl. Here it is the real one, and nobody has set up a reader."""
-    services = Services(BASE, "/usr/bin/systemctl", Path("/proc"))
-    ctl("start", *PROGRAMS)
-    found = services.running() if runs() else None
-    stopped = services.stop()
-    words = [shown("house.service", what) for what in ("ActiveState", "MainPID", "ControlPID", "TasksCurrent")]
-    started = ctl("start", *PROGRAMS)[0] == 0 and runs()
-    good = found == ({"house.service": now()}, False) and stopped and started
-    return good and words == ["inactive", "0", "0", "[not set]"], f"{found} stopped={stopped} {words} started={started}"
+def services():
+    """The class of the program itself, with the real systemd and the real kernel. Its tests only play them."""
+    kernel = (Path("/proc"), Path("/sys/fs/cgroup"))
+    return Services(BASE, "/usr/bin/systemctl", *kernel, Path("/etc/house/settings.json"))
 
 
-def a_reader_that_is_set_up_has_to_run():
-    """An empty folder for the bridge: the reader is wanted and cannot run. So no version is well until it is gone."""
+def the_program_sees_what_runs_and_what_is_over():
+    ctl("start", "house.service")
+    found = services().running() if runs() else None
+    stopped = services().stop()
+    after = {unit: state["over"] for unit, state in services().look().items()}
+    started = ctl("start", "house.service")[0] == 0 and runs()
+    good = found == {"house.service": now()} and stopped and all(after.values()) and started
+    return good, f"{found} stopped={stopped} over={after} started={started}"
+
+
+def a_process_that_is_left_behind_is_seen():
+    """systemd says that the service is inactive, and a process of it still runs."""
+    extra = Path("/etc/systemd/system/house.service.d/left.conf")
+    extra.parent.mkdir(exist_ok=True)
+    extra.write_text("[Service]\nKillMode=process\nExecStartPost=/bin/sh -c '/usr/bin/sleep 300 &'\n")
+    try:
+        ctl("daemon-reload")
+        ctl("restart", "house.service")
+        up, stopped = runs(), services().stop()
+        state = shown("house.service", "ActiveState")
+    finally:
+        with contextlib.suppress(OSError):
+            Path("/sys/fs/cgroup/system.slice/house.service/cgroup.kill").write_text("1")
+        extra.unlink()
+        ctl("daemon-reload")
+    then = services().stop()
+    started = ctl("start", "house.service")[0] == 0 and runs()
+    saw = f"up={up} state={state} stopped={stopped}, and without that process {then} started={started}"
+    return up and state == "inactive" and not stopped and then and started, saw
+
+
+def a_reader_that_the_settings_name_has_to_run():
+    """Its folder is not there, so it cannot run. No version is well until the settings do not name it any more."""
     old, new = now(), "5" * 40
     shutil.copytree(BASE / old, BASE / new)
     (BASE / "before").unlink(missing_ok=True)
     (BASE / "before").symlink_to(new)
-    BRIDGE.mkdir(mode=0o700)
+    named = Path("/run/house-trial-settings.json")
+    named.write_text(json.dumps({"readers": [{"user": 491, "things": ["lamp-1"]}]}))
     try:
-        code, says = run([*RELEASE, "back"])
+        code, says = run([*RELEASE, "--settings", str(named), "back"])
         stayed = NOTE.exists() and now() == old
-        refused = run([*RELEASE, "take"])
+        refused = run([*RELEASE, "--settings", str(named), "take"])
         held = NOTE.exists() and f"no sign of life ({PROGRAMS[1]} does not run)" in refused[1]
+        last = run([*RELEASE, "take"])  # Nothing to read: it goes back, hears from the house, and refuses.
+        gone = not NOTE.exists() and f"so {old} is selected again" in last[1] and runs()
+        off = shown(PROGRAMS[1], "ActiveState")
     finally:
-        BRIDGE.rmdir()
-    last = run([*RELEASE, "take"])  # Nothing to read: it goes back, hears from the house, and refuses.
-    gone = not NOTE.exists() and f"so {old} is selected again" in last[1] and runs()
-    shutil.rmtree(BASE / new)
-    (BASE / "before").unlink()
+        named.unlink()
+        shutil.rmtree(BASE / new)
+        (BASE / "before").unlink(missing_ok=True)
     good = code == 1 and says.count(f"({PROGRAMS[1]} does not run)") == 2 and stayed and held and gone
-    return good, f"code={code} stayed={stayed} held={held} gone={gone} says={says.strip()[:300]}"
+    saw = f"code={code} stayed={stayed} held={held} gone={gone} reader={off} says={says.strip()[:300]}"
+    return good and off == "inactive", saw
 
 
 def main():
@@ -253,8 +281,9 @@ def main():
                   without_the_note_the_house_starts_again,
                   the_start_of_the_machine_waits_for_a_command_at_work,
                   a_command_at_work_gets_the_start_it_asks_for,
-                  the_program_reads_what_systemd_says,
-                  a_reader_that_is_set_up_has_to_run):
+                  the_program_sees_what_runs_and_what_is_over,
+                  a_process_that_is_left_behind_is_seen,
+                  a_reader_that_the_settings_name_has_to_run):
         try:
             good, saw = trial()
         except (OSError, ValueError, ProgramError) as error:

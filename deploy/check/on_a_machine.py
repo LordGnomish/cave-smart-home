@@ -125,8 +125,8 @@ def services():
     for path in ("deploy/house_release.py", "security/run_program.py"):
         run(["/usr/bin/install", "-D", "-m", "0644", str(ROOT / path), f"/usr/local/lib/house/{path}"], timeout=30)
     run(["/usr/bin/systemctl", "daemon-reload"], timeout=60)
-    run(["/usr/bin/systemctl", "enable", "house.service", "hue-reader.service"], timeout=60)
-    return f"{len(files)} service files and the release program installed, house and hue-reader enabled"
+    run(["/usr/bin/systemctl", "enable", "house.service"], timeout=60)
+    return f"{len(files)} service files and the release program installed, house enabled"
 def caddy_unit():
     try:
         pwd.getpwnam("caddy")
@@ -161,11 +161,11 @@ def the_book():
     run(["/usr/bin/sudo", "-u", "house", "/opt/house/now/house", "first", "/etc/house/settings.json"], timeout=120)
     if not Path("/var/lib/house/book.json").is_file():
         raise StepError("no book at /var/lib/house/book.json")
-    run(["/usr/bin/systemctl", "start", "house.service", "hue-reader.service"], timeout=120)
+    run(["/usr/bin/systemctl", "start", "house.service"], timeout=120)
     run(["/usr/local/bin/caddy", "validate", "--envfile", "/etc/caddy/house.env",
          "--config", "/etc/caddy/Caddyfile"], timeout=60)
     run(["/usr/bin/systemctl", "restart", "caddy.service"], timeout=60)
-    return "the book is made, both units started, caddy validated and restarted"
+    return "the book is made, the house started, caddy validated and restarted"
 def release(tmp, sums):
     args = [str(tmp / "programs.tar.gz"), sums["programs.tar.gz"], str(tmp / "panel.tar.gz"), sums["panel.tar.gz"]]
     result = run_program(["/usr/bin/python3", "/usr/local/lib/house/deploy/house_release.py", "put", NAME] + args,
@@ -173,7 +173,7 @@ def release(tmp, sums):
     output = result.stdout + result.stderr
     commands = (
         "sudo -u house /opt/house/now/house first /etc/house/settings.json",
-        "systemctl start house.service hue-reader.service",
+        "systemctl start house.service.",
     )
     if result.returncode != 1 or any(command not in output for command in commands):
         raise StepError("the first put did not end with 1 and name both commands")

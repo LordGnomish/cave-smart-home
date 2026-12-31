@@ -3,14 +3,14 @@
 
 put verifies both archives before extraction, activates NAME, and looks whether it is well: both services were started,
 the house answers within 15 seconds, what runs three seconds later is this version, and the house still answers then.
-The reader has to run too when its folder /etc/hue-reader/bridge is there. Otherwise it goes back.
+The reader has to run too when /etc/house/settings.json names its user (491). Otherwise it goes back.
 back exchanges now and before; a second back therefore moves forward again. shows prints the state.
 A command leaves the note .undo until it has seen how it ends. While the note is there, the next one first goes back to
 what was there before, and goes on only when that is well. settle does the first half of it at the start of the machine,
 before the programs (house-settle.service), and waits for a command at work. shows changes nothing then.
 For a trial --at names another folder than /opt/house, --port another port of the house than 8080, --systemctl
-another program than systemctl, --proc another folder than /proc, and --no-units leaves the services out. The house is
-asked at 127.0.0.1 and nowhere else.
+another program than systemctl, --settings another file than /etc/house/settings.json, --proc and --groups other folders
+than /proc and /sys/fs/cgroup, and --no-units leaves the services out. The house is asked at 127.0.0.1 and nowhere else.
 
 Examples:
   python3 deploy/house_release.py put NAME programs.tar.gz SHA256 panel.tar.gz SHA256
@@ -41,6 +41,7 @@ from security.run_program import ProgramError, run_program
 VERSION = re.compile(r"[0-9a-f]{40}")
 DIGEST = re.compile(r"[0-9a-fA-F]{64}")
 PROGRAMS = {"house", "hue-reader"}
+READER_USER = 491  # The number of hue-reader in deploy/house.sysusers.
 LIMIT = 200 * 1024 * 1024
 SUM = re.compile(r"[0-9a-f]{64}")
 RELEASE_ERROR = "release.json is not the one of this commit"
@@ -279,14 +280,28 @@ def prune(base, note):
         if path.name not in keep:
             remove_version(base, path)
 class Services:
-    """Both services of the house, and which version each of them runs."""
+    """The services of the house, and which version each of them runs."""
 
     units = ("house.service", "hue-reader.service")
 
-    def __init__(self, base, systemctl, proc):
+    def __init__(self, base, systemctl, proc, groups, settings):
         self.base = base
         self.systemctl = systemctl
         self.proc = proc
+        self.groups = groups
+        self.settings = settings
+
+    def wanted(self):
+        """The services that have to run. The settings of the house say it: the reader is one of them when its user
+        stands there. So only the owner can take it away, and no folder that is gone and no process that has ended."""
+        if self.systemctl is None:
+            return ()
+        try:
+            settings = json.loads(self.settings.read_text(encoding="utf-8"), object_pairs_hook=unique)
+            users = [reader["user"] for reader in settings.get("readers", [])]
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, Problem):
+            raise Problem("the settings of the house cannot be read, and they say which services have to run") from None
+        return self.units if READER_USER in users else self.units[:1]
 
     def version(self, unit, number):
         """The version of the program that this process runs. None when the process is gone."""
@@ -298,48 +313,56 @@ class Services:
         return program.parent.name if ours else "another"
 
     def look(self):
-        """One look at both services: what systemd says about each, and the version that its main process runs."""
-        words = "Id,ActiveState,MainPID,ControlPID,TasksCurrent,ConditionResult"
-        command = [self.systemctl, "show", f"--property={words}", *self.units]
+        """One look at both services: what systemd says about each, and what the kernel still has of it."""
+        words = ("Id", "ActiveState", "MainPID", "ControlPID", "ControlGroup")
+        command = [self.systemctl, "show", f"--property={','.join(words)}", *self.units]
         try:
+            need((self.groups / "cgroup.controllers").is_file())  # Without it a group that is gone would say nothing.
             said = run_program(command, timeout=60, text=True, capture_output=True, check=True).stdout
             blocks = [dict(line.split("=", 1) for line in block.splitlines()) for block in said.strip().split("\n\n")]
             found = {block["Id"]: block for block in blocks}
-            return {unit: self.read(unit, found[unit]) for unit in self.units}
+            return {unit: self.read(unit, *(found[unit][word] for word in words[1:])) for unit in self.units}
         except (OSError, ProgramError, KeyError, ValueError):
             raise Problem("systemctl does not say what runs") from None
 
-    def read(self, unit, said):
-        """The process is None when there is none. A service is quiet when it is over and has left nothing behind."""
-        number, control, left = int(said["MainPID"]), int(said["ControlPID"]), said["TasksCurrent"]
-        tasks = 0 if left == "[not set]" else int(left)
-        need(said["ConditionResult"] in ("yes", "no"))
-        version = self.version(unit, number) if number else None
+    def read(self, unit, state, main, control, group):
+        """`process` is the main process of an active service, with its version. `over` says that a service has ended,
+        and that nothing of it is left."""
+        number, control = int(main), int(control)
+        version = self.version(unit, number) if number and state == "active" else None
+        left = any(self.holds(path) for path in {group, f"/system.slice/{unit}"} - {""})
         return {
             "process": (number, version) if version else None,
-            "wanted": said["ConditionResult"] == "yes",
-            "quiet": said["ActiveState"] in ("inactive", "failed") and not number and not control and not tasks,
+            "over": state in ("inactive", "failed") and not number and not control and not left,
         }
 
-    def running(self):
-        """The version of each service that goes on running: three seconds later it is still the same process.
+    def holds(self, group):
+        """Whether the kernel has a process in this group, or below it. A group that is gone has none."""
+        try:
+            return "populated 0" not in (self.groups / group.lstrip("/") / "cgroup.events").read_text().splitlines()
+        except FileNotFoundError:
+            return False
 
-        And whether the reader has to run. It has to when its condition was met, whatever ran before."""
+    def running(self):
+        """The version of each service that goes on running: three seconds later it is still the same process."""
         first = self.look()
         time.sleep(3)
-        now = self.look()
-        same = [unit for unit in self.units if now[unit]["process"] and now[unit]["process"] == first[unit]["process"]]
-        return {unit: now[unit]["process"][1] for unit in same}, now["hue-reader.service"]["wanted"]
+        now = {unit: found["process"] for unit, found in self.look().items()}
+        return {unit: found[1] for unit, found in now.items() if found and found == first[unit]["process"]}
 
     def restart(self):
         """The second lock says that this command itself asks for the start. So settle lets it through (wait_for)."""
         if self.systemctl is None:
             return True
+        wanted = self.wanted()
+        others = [unit for unit in self.units if unit not in wanted]
         with lock_file(self.base, ".release.start") as start:
             fcntl.flock(start, fcntl.LOCK_EX)
             try:
                 run_program([self.systemctl, "reset-failed", *self.units], timeout=60)
-                run_program([self.systemctl, "restart", *self.units], timeout=120, check=True)
+                if others:
+                    run_program([self.systemctl, "stop", *others], timeout=120, check=True)
+                run_program([self.systemctl, "restart", *wanted], timeout=120, check=True)
                 return True
             except (OSError, ProgramError):
                 return False
@@ -351,7 +374,7 @@ class Services:
         for action, timeout in (("stop", 120), ("reset-failed", 60)):
             with contextlib.suppress(OSError, ProgramError):
                 run_program([self.systemctl, action, *self.units], timeout=timeout)
-        return all(service["quiet"] for service in self.look().values())
+        return all(service["over"] for service in self.look().values())
 def answers(port, timeout):
     """One question to the house."""
     with contextlib.closing(http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)) as connection:
@@ -374,14 +397,13 @@ def unwell(services, port, name):
         return "the house does not answer"
     if services.systemctl is None:
         return None
-    runs, needed = services.running()
-    if "house.service" not in runs:
-        return "house.service does not run"
+    runs = services.running()
+    for unit in services.wanted():
+        if unit not in runs:
+            return f"{unit} does not run"
     for unit, version in runs.items():
         if version != name:
             return f"{unit} runs another version"
-    if needed and "hue-reader.service" not in runs:
-        return "hue-reader.service does not run"
     if not answers(port, 5):
         return "the house does not answer any more"
     return None
@@ -637,7 +659,7 @@ def put(base, port, services, words, command="put"):
         stopped = services.stop()
         says = (f"{name} stays selected as the first version; next: sudo -u house "
                 "/opt/house/now/house first /etc/house/settings.json; after that: "
-                "systemctl start house.service hue-reader.service.")
+                f"systemctl start {' '.join(services.wanted() or services.units)}.")
         if not stopped:
             says += f" Its programs cannot be stopped. The note stays, and the next command takes {name} away again."
         print(says, file=sys.stderr)
@@ -708,6 +730,8 @@ def main():
     parser.add_argument("--systemctl", default="/usr/bin/systemctl", help="the full path of systemctl")
     parser.add_argument("--no-units", action="store_true", help="do not call systemctl")
     parser.add_argument("--proc", default="/proc", help="where the kernel shows what runs (default: /proc)")
+    parser.add_argument("--groups", default="/sys/fs/cgroup", help="where it shows the groups of processes")
+    parser.add_argument("--settings", default="/etc/house/settings.json", help="the settings of the house")
     parser.add_argument("--although-silent", action="store_true",
                         help="go on although the version of before gives no sign of life; only for a person")
     parser.add_argument("command", choices=("put", "back", "shows", "take", "last-was", "settle"))
@@ -727,7 +751,8 @@ def main():
     os.umask(0o022)  # What is unpacked belongs to root, and everybody else may only read it.
     base = Path(args.at).absolute()
     last = Path(args.last).absolute()
-    services = Services(base, systemctl, Path(args.proc).absolute())
+    folders = (Path(args.proc).absolute(), Path(args.groups).absolute())
+    services = Services(base, systemctl, *folders, Path(args.settings).absolute())
     try:
         base.mkdir(parents=True, exist_ok=True)
         if base.is_symlink() or base.stat().st_uid != 0 or base.stat().st_mode & 0o022:
@@ -747,6 +772,7 @@ def main():
                 if note:
                     settle(base, last, note)
                 return 0
+            services.wanted()  # Settings that cannot be read are said before anything changes.
             if note:
                 recover(base, last, args.port, services, note, args.although_silent)
             if args.command == "last-was":
