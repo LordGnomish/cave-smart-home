@@ -286,24 +286,26 @@ def t_house_files():
 
 def t_closed_net():
     """Root reaches another address where somebody answers. The house and the reader without its bridge do not."""
-    run(["/usr/sbin/ip", "address", "add", OTHER + "/32", "dev", "lo"], 15)
-    with running_program(["/usr/bin/python3", "-I", "-B", "-m", "http.server", "--bind", OTHER, "8444"]):
-        root = ""
-        for _ in range(20):
-            root = run(["/usr/bin/python3", "-I", "-B", "-c", SNIP_NET], 20)[1]
-            if "other reached" in root:
-                break
-            time.sleep(0.5)
-        house, seen = sandbox_all(HOUSE_U, [(SNIP_NET, ["other denied", "loop reached"])])
-        reader, more = sandbox_all(READER_U, [(SNIP_NET, ["other denied"])])
-        after = run(["/usr/bin/python3", "-I", "-B", "-c", SNIP_NET], 20)[1]
-    ok = "other reached" in root and house and reader and "other reached" in after
-    return ok, "root %s | house %s | reader %s | root again %s" % (
-        root.split("\n")[0],
-        seen,
-        more,
-        after.split("\n")[0],
-    )
+    place = [OTHER + "/32", "dev", "lo"]
+    asks = ["/usr/bin/python3", "-I", "-B", "-c", SNIP_NET]
+    run(["/usr/sbin/ip", "address", "add", *place], 15)
+    try:
+        with running_program(["/usr/bin/python3", "-I", "-B", "-m", "http.server", "--bind", OTHER, "8444"]):
+            root = ""
+            for _ in range(20):
+                root = run(asks, 20)[1]
+                if "other reached" in root:
+                    break
+                time.sleep(0.5)
+            house, seen = sandbox_all(HOUSE_U, [(SNIP_NET, ["other denied", "loop reached"])])
+            reader, more = sandbox_all(READER_U, [(SNIP_NET, ["other denied"])])
+            again = run(asks, 20)[1]
+    finally:
+        run(["/usr/sbin/ip", "address", "del", *place], 15)
+    gone = OTHER not in run(["/usr/sbin/ip", "address", "show", "dev", "lo"], 15)[1]
+    ok = "other reached" in root and house and reader and "other reached" in again and gone
+    saw = [text.split("\n")[0] for text in (root, again)]
+    return ok, "root %s | house %s | reader %s | root again %s | address gone %s" % (saw[0], seen, more, saw[1], gone)
 
 
 def t_house_clock():
@@ -385,11 +387,13 @@ def t_disk_away():
     run(["/usr/sbin/losetup", "-d", src], 30)
     away = DISK + ".away"
     os.rename(DISK, away)
-    rc, out = ctl("start", "house.service", timeout=150)
-    blocked = rc != 0 and active("house.service") != "active"
-    empty = not any(Path(LAST).iterdir())
-    ctl("reset-failed", "house.service", timeout=30)
-    os.rename(away, DISK)
+    try:
+        rc, out = ctl("start", "house.service", timeout=150)
+        blocked = rc != 0 and active("house.service") != "active"
+        empty = not any(Path(LAST).iterdir())
+    finally:
+        os.rename(away, DISK)
+        ctl("reset-failed", "house.service", timeout=30)
     up = ensure_up()
     if not up:
         run(["/usr/bin/mount", "-o", "loop", DISK, LAST], 30)
@@ -519,6 +523,9 @@ TRIALS = [
 def main():
     if os.geteuid() != 0:
         print("no root: this check runs with sudo")
+        return 1
+    if not Path("/run/house-trial").is_file():
+        print("no start: deploy/check/on_a_machine.py has not set up this machine, and this program breaks things")
         return 1
     if not Path(HOUSE).is_file() or not user_exists("house"):
         print("no %s or no user house: refusing to run" % HOUSE)
