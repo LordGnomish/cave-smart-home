@@ -63,7 +63,8 @@ finally:
 # `reader-dies` starts both, but the reader has another process at each look, and a number is what the house answers
 # from then on. A unit with a file in unneeded has a condition that is not met, so it is never started. While a unit has
 # no main process, left/UNIT says the rest, if it is there: its state, its control process, and the tasks that are left,
-# as in `activating 0 [not set]` or `failed 0 2`.
+# as in `activating 0 [not set]` or `failed 0 2`. A `restart` that nobody has asked for with the second lock is a line of
+# its own in calls.
 SYSTEMCTL = """#!/bin/sh
 here=${0%/*}
 echo "$*" >> "$here/calls"
@@ -77,6 +78,7 @@ process() {
     ln -s "$(readlink "$here/at/now" | sed "s|^|$here/at/|")/${1%.service}" "$here/proc/$number/exe"
 }
 word=
+[ "$does" = restart ] && flock -n "$here/at/.release.start" true && echo "nobody asks for this start" >> "$here/calls"
 if [ "$does" = restart ] || [ "$does" = stop ]; then
     if [ -s "$here/plan" ]; then
         read -r word rest < "$here/plan"
