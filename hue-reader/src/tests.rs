@@ -9,6 +9,10 @@ use std::{env::current_exe, fs::*, net::TcpListener, os::unix::fs::*, process::*
 const NUMBER: &str = "ecb5fafffe000001";
 const OTHER: &str = "ecb5fafffe000002";
 const KEY: &str = "invented-key-of-the-tests";
+const OWNER_LIST: &str =
+    r#"{"things":[{"thing":"t0","lamp":"00000000-0000-4000-8000-000000000000"}]}"#;
+const SAFE_LIST: &str =
+    "things: it has to be an ordinary file of ours or root's that nobody else can write";
 const HEAD: &str = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n";
 const GOOD: [&str; 2] = [HEAD, "Content-Length: 2\r\n\r\n[]"];
 const AUTHORITY: IsCa = IsCa::Ca(BasicConstraints::Unconstrained);
@@ -188,6 +192,8 @@ tests! {
     an_old_processor: String::from_utf8_lossy(&Command::new(current_exe().unwrap()).args(["--exact", "tests::what_debug_prints"]).env("GRAVIOLA_CPU_DISABLE_aes", "1").output().unwrap().stdout).contains("OldProcessor") => cfg!(debug_assertions);
     what_debug_prints: format!("{:?}", load(&maker(), |_| {}).unwrap()) => "Bridge";
     the_four_questions: [Lights, Rooms, Devices, Connections].map(|it| load(&maker(), |_| {}).unwrap().request(it)) => ["light", "room", "device", "zigbee_connectivity"].map(|name| format!("GET /clip/v2/resource/{name} HTTP/1.1\r\nHost: 192.168.0.2\r\nhue-application-key: {KEY}\r\nAccept: application/json\r\nConnection: close\r\n\r\n"));
+    a_list_that_others_can_write_is_refused: refused("things.json", |it| { write(it, OWNER_LIST).unwrap(); set_permissions(it, Permissions::from_mode(0o622)).unwrap(); assert_eq!(things::Things::read_path(it).unwrap_err(), SAFE_LIST); }) => None;
+    a_list_that_is_a_link_is_refused: refused("things-link.json", |it| { let target = it.with_file_name("things.json"); write(&target, OWNER_LIST).unwrap(); set_permissions(&target, Permissions::from_mode(0o600)).unwrap(); symlink(&target, it).unwrap(); assert_eq!(things::Things::read_path(it).unwrap_err(), SAFE_LIST); }) => None;
     // The brackets keep these patterns from finding themselves. That GET is found shows that the search works.
     no_other_method: (find("G[E]T /clip").contains(".rlib\n"), find("(P[O]ST|P[U]T|P[A]TCH|D[E]LETE|H[E]AD|O[P]TIONS|C[O]NNECT|T[R]ACE) /|\"(P[O]ST|P[U]T|P[A]TCH|D[E]LETE|H[E]AD|O[P]TIONS|C[O]NNECT|T[R]ACE)")) => (true, String::new());
     nothing_from_the_environment: find("K[e]yLogFile|env::v[a]r") => "";
