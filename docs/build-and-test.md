@@ -47,9 +47,12 @@ JSON
 
 Expected tools: `reconcile_preview` and `desired_state`. Additional fixture
 flags add only read-only observations, never commands. See README for the
-fixture paths. If setuptools 84.2.1 and wheel are already installed in the
-selected development environment, the optional offline package build is
-`python3 -m pip install --no-index --no-build-isolation .`. The two console
+fixture paths. What builds the package comes with its checksum, by
+`python3 -m pip install --require-hashes --no-deps -r requirements.txt`. After
+that the package is built without anything from outside, by
+`python3 -m pip install --no-index --no-build-isolation .`. The reference
+workflow does both in each run: it tries a wrong checksum first, builds the
+package twice, compares both files byte for byte, and keeps one. The two console
 entry points are `cave-smart-home` and `cave-smart-home-mcp`; both require
 `--config`.
 
