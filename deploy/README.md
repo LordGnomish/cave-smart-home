@@ -62,6 +62,7 @@ was wanted runs and answers, or the one of before runs again and answers, or, wh
 more. When the settings name the reader (`readers` with its user, 491), it has to run too, under every version, also
 when it had broken down before or its folder is gone. Only the settings can say that a house has no reader. Then the
 reader never starts, neither by a release nor by a start of the machine, because its unit asks for the same settings.
+Do not change the settings while a command is at work: it would not know what the units have read, and leaves `.undo`.
 The file stays after a power cut or a `kill`, and also when neither version gives a sign of life or something cannot be
 stopped. `shows` says so.
 

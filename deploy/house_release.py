@@ -304,12 +304,19 @@ class Services:
 
     units = ("house.service", "hue-reader.service")
 
-    def __init__(self, base, systemctl, proc, groups, wanted):
+    def __init__(self, base, systemctl, proc, groups, settings):
         self.base = base
         self.systemctl = systemctl
         self.proc = proc
         self.groups = groups
-        self.wanted = wanted
+        self.settings = settings
+        self.wanted = wanted_services(settings) if systemctl else self.units
+
+    def same_settings(self):
+        """Before a command counts as done. A unit asks for the settings anew at its start, so when they name other
+        services now than at the beginning, nobody has seen how it ends, and the note stays."""
+        if self.systemctl and wanted_services(self.settings) != self.wanted:
+            raise Problem("the settings have changed while this command was at work, so the note stays; do it again")
 
     def version(self, unit, number):
         """The version of the program that this process runs. None when the process is gone."""
@@ -578,6 +585,7 @@ def recover(base, last, port, services, note, although_silent):
         return
     take_away(base, note)
     print(f"The last command did not come to a good end, so {old or 'no version'} is selected again.")
+    services.same_settings()
     end_command(base)
 
 def take(base, last, port, services):
@@ -611,6 +619,7 @@ def take(base, last, port, services):
         if current is None and selected(base, "now") == name:
             pending.write_text(name, encoding="ascii")
         if code == 0:
+            services.same_settings()
             save_taken(last, (history or []) + [name])
             pending.unlink(missing_ok=True)
         return code, seen
@@ -795,8 +804,7 @@ def main():
                     settle(base, last, note)
                 return 0
             # They are read once, and before anything changes. So they stay the same for the whole command.
-            wanted = wanted_services(settings) if systemctl else Services.units
-            services = Services(base, systemctl, Path(args.proc).absolute(), Path(args.groups).absolute(), wanted)
+            services = Services(base, systemctl, Path(args.proc).absolute(), Path(args.groups).absolute(), settings)
             cleanup(base)
             if note:
                 recover(base, last, args.port, services, note, args.although_silent)
@@ -809,6 +817,7 @@ def main():
             else:
                 code, seen = back(base, args.port, services)
             if seen:
+                services.same_settings()
                 end_command(base)
             return code
     except (Problem, OSError, ValueError, tarfile.TarError) as error:

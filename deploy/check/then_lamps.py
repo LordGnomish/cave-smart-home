@@ -280,13 +280,29 @@ def read_text(path):
         return file.read()
 
 
+def as_it_is(path):
+    """What a file says, whose it is, and who may do what with it."""
+    found = os.stat(path)
+    return read_text(path), found.st_uid, found.st_gid, found.st_mode & 0o777
+
+
+def what_was_there():
+    """The files that this trial writes over. What it makes anew must not be there yet, because it takes that away."""
+    there = [path for path in (HOME, READER, os.path.dirname(DROPIN)) if os.path.lexists(path)]
+    if there:
+        raise ValueError(f"these are there already: {there}")
+    settings = json.loads(read_text(SETTINGS))
+    return {path: as_it_is(path) for path in (SETTINGS, LAMPS, settings["book"], settings["last_book"])}
+
+
 def takes_away(folder, kept):
     """What only this trial has brought: the reader with its false key, its place in the settings, its exception, the
-    address, and the folder."""
+    person in the book, the address, and the folder."""
     os.chdir("/")
     run(["/usr/bin/systemctl", "stop", "hue-reader.service", "house.service"])
-    for path, text in kept.items():
-        write_text(path, text)
+    for path, (text, user, group, mode) in kept.items():
+        write_text(path, text, mode)
+        os.chown(path, user, group)
     if os.path.exists(HOME):
         os.unlink(HOME)
     for path in (folder, READER, os.path.dirname(DROPIN)):
@@ -294,15 +310,15 @@ def takes_away(folder, kept):
     run(["/usr/bin/systemctl", "daemon-reload"])
     run(["/usr/sbin/ip", "address", "del", BRIDGE + "/32", "dev", "lo"])
     network = run(["/usr/sbin/ip", "address"]).stdout + run(["/usr/bin/ss", "-Hltn"]).stdout
-    left = [path for path in (folder, READER, DROPIN) if os.path.exists(path)]
+    left = [path for path in (folder, HOME, READER, os.path.dirname(DROPIN)) if os.path.lexists(path)]
     left += [word for word in (BRIDGE, ":8443") if word.encode() in network]
-    left += [path for path, text in kept.items() if read_text(path) != text]
+    left += [path for path, was in kept.items() if as_it_is(path) != was]
     return not left, left
 
 
 def trial():
+    kept = what_was_there()
     folder = tempfile.mkdtemp(prefix="then-lamps-")
-    kept = {path: read_text(path) for path in (SETTINGS, LAMPS)}
     run(["/usr/sbin/ip", "address", "add", BRIDGE + "/32", "dev", "lo"])
     try:
         lamps(folder)
@@ -369,8 +385,10 @@ def lamps(folder):
     os.makedirs(os.path.dirname(DROPIN), exist_ok=True)
     write_text(DROPIN, f"[Service]\nIPAddressAllow={BRIDGE}\n", 0o644)
     run(["/usr/bin/systemctl", "daemon-reload"])
-    # It ends with a 1 for a service that never ran.
-    run_program(["/usr/bin/systemctl", "reset-failed", "house.service", "hue-reader.service"], timeout=20)
+    for unit in ("house.service", "hue-reader.service"):
+        # A service that never ran is not known, and nothing of it can be reset.
+        if run(["/usr/bin/systemctl", "show", "--property=ActiveState", "--value", unit]).stdout.strip() == b"failed":
+            run(["/usr/bin/systemctl", "reset-failed", unit])
     with ExitStack() as stack:
         bridge = start_bridge(stack, folder, "false-")
         run(["/usr/bin/systemctl", "restart", "house.service", "hue-reader.service"])

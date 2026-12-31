@@ -73,6 +73,7 @@ class Needed(Line):
         self.good("wanted", READER)
         for what, does in (("others may write", lambda: path.chmod(0o646)), ("gone", path.unlink),
                            ("a group may write", lambda: path.chmod(0o660)),
+                           ("a pipe", lambda: (path.unlink(), os.mkfifo(path, 0o600))),
                            ("another owner", lambda: os.chown(path, 65534, 0)),
                            ("a link", lambda: (path.rename(other), path.symlink_to(other)))):
             with self.subTest(what=what):
@@ -90,13 +91,38 @@ class Needed(Line):
                 self.assertEqual(list(self.at.iterdir()), [])
 
     def test_the_settings_change_during_the_command(self):
-        """It goes on with what it has read at its beginning."""
+        """It goes on with what it has read at its beginning. Then nobody has seen how it ends, and the note stays."""
         self.there("one", "two")
+        words, kept, change = self.put_words(self.version("three")), self.keep(), "the settings have changed while"
         self.status = lambda: (self.set_up(), 401)[1]
         self.plan("reader-dies")
-        done = self.call(*self.put_words(self.version("three")))
-        self.ends(done, 1, False)
+        done = self.call(*words)
+        self.ends(done, 1, True)
         self.assertIn(f"({READER} does not run)", done.says)
+        self.assertIn(change, done.says)
+        self.back_to(kept)
+        self.set_up(491)
+        done = self.call(*words)
+        self.ends(done, 1, True)
+        self.assertIn(change, done.says)
+        self.ends(self.next_command(), 0, False)
+        self.assertEqual((self.now(), self.runs()), (self.chain[1].name, {"house": self.chain[1].name}))
+
+    def test_the_settings_change_during_take(self):
+        """Then it is not written down either, so the next command goes back."""
+        self.there("one", "two", taken=True)
+        given, before = self.take_input(self.version("three")), self.taken()
+        self.status = lambda: (self.set_up(), 401)[1]
+        self.ends(self.call("take", given=given), 1, True)
+        self.assertEqual(self.taken(), before)
+        self.ends(self.next_command(), 0, False)
+        self.assertEqual(self.now(), self.chain[1].name)
+
+    def test_the_settings_change_during_the_way_back(self):
+        self.stopped_put()
+        self.status = lambda: (self.set_up(), 401)[1]
+        self.ends(self.next_command(), 1, True)
+        self.ends(self.next_command(), 0, False)
 
     def test_a_reader_that_nobody_wants_has_to_be_over(self):
         self.there("one", "two")

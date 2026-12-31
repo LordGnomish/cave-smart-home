@@ -16,7 +16,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from deploy.house_release import Services
-from deploy.house_release import wanted_services
 from security.run_program import ProgramError
 from security.run_program import run_program
 
@@ -210,8 +209,8 @@ def a_command_at_work_gets_the_start_it_asks_for():
 
 def services():
     """The class of the program itself, with the real systemd and the real kernel. Its tests only play them."""
-    wanted = wanted_services(Path("/etc/house/settings.json"))
-    return Services(BASE, "/usr/bin/systemctl", Path("/proc"), Path("/sys/fs/cgroup"), wanted)
+    kernel = (Path("/proc"), Path("/sys/fs/cgroup"))
+    return Services(BASE, "/usr/bin/systemctl", *kernel, Path("/etc/house/settings.json"))
 
 
 def the_program_sees_what_runs_and_what_is_over():
