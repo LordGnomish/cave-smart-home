@@ -23,14 +23,15 @@ Caddy package must create its `caddy` user. Create the two mount points, add the
    and `systemctl enable house.service hue-reader.service`.
 7. Install `house.nft` as `/etc/nftables/house.nft`, include that path from `nftables.conf`, run
    `nft -f /etc/nftables/house.nft`, and enable nftables. Do not flush the host's other tables.
-8. Install `Caddyfile` as `/etc/caddy/Caddyfile`. Give the caddy service these environment values,
-   using its systemd drop-in, and make the certificate and key readable by caddy:
-   ```ini
-   [Service]
-   Environment=HOUSE_NAME=home.example.com
-   Environment=HOUSE_CERTIFICATE=/etc/caddy/home.crt
-   Environment=HOUSE_KEY=/etc/caddy/home.key
+8. Install `Caddyfile` as `/etc/caddy/Caddyfile`, make the certificate and key readable by caddy, and
+   write these values into `/etc/caddy/house.env`:
+   ```sh
+   HOUSE_NAME=home.example.com
+   HOUSE_CERTIFICATE=/etc/caddy/home.crt
+   HOUSE_KEY=/etc/caddy/home.key
    ```
+   The service reads them with `EnvironmentFile=/etc/caddy/house.env` below `[Service]`, in
+   `systemctl edit caddy.service`.
 9. Give the reader its bridge address in `systemctl edit hue-reader.service` (replace the example):
    ```ini
    [Service]
@@ -48,8 +49,9 @@ Caddy package must create its `caddy` user. Create the two mount points, add the
     python3 deploy/house_release.py put NAME programs.tar.gz PROGRAMS_SHA256 panel.tar.gz PANEL_SHA256
     ```
     A successful command has restarted both units and received 401 or 503 from the house (liveness only). Then
-    validate Caddy and `systemctl restart caddy`; restart it for each new certificate or configuration.
-   Use `shows` to inspect versions and `back` to reverse a release.
+    run `caddy validate --envfile /etc/caddy/house.env --config /etc/caddy/Caddyfile` and
+    `systemctl restart caddy`; restart it for each new certificate or configuration.
+    Use `shows` to inspect versions and `back` to reverse a release.
 
 ## When something stays down
 
