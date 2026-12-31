@@ -55,7 +55,7 @@ jobs:
       - name: Native SAST scope statement
         run: echo "Native Rattle/Blood SAST is not covered; compiler and native tests are independent future gates."
       - name: DAST scope statement
-        run: echo "DAST not applicable - no HTTP service or live target in this source-only research repo."
+        run: echo "There is no DAST scanner. The job house in rust.yml starts the program and asks it from outside, with right and with wrong questions."
   python-scan-coverage:
     # Separate evidence from source admission: unreviewed sources remain denied
     # by security-gates even if a static scanner reports them clean.
@@ -93,7 +93,7 @@ jobs:
             python3 security/check_scan_paths.py verify "$scan_dir/inventory.json" "$sg" "$scan_dir/semgrep.json" "$bd" "$scan_dir/bandit.json" "$1"
           }
           scan references 9 semgrep.yml
-          scan helpers 30 semgrep-helpers.yml
+          scan helpers 35 semgrep-helpers.yml
   source-provenance:
     needs: [security-gates, python-scan-coverage]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'LordGnomish/cave-smart-home'

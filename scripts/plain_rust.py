@@ -292,20 +292,32 @@ def leave_out(text, start, end):
     return start, end
 
 
-def without_spans(text, spans):
+def changed(text, edits):
+    """The text with something else in the place of each span. A span inside of one that was changed before is gone with it."""
     kept = []
     at = 0
-    for start, end in sorted(spans):
-        if end <= at:
+    for start, end, instead in sorted(edits):
+        if end <= at and start < at:
             continue
         start = max(start, at)
-        kept.append(text[at:start])
+        kept.append(text[at:start] + instead)
         at = end
     kept.append(text[at:])
     return "".join(kept)
 
 
-def plain_rt(text):
+def paths_into(libraries, code):
+    """Where a path begins with another proved library. In plain Rust that is a module beside this one, so it needs crate::."""
+    before = [""] + [token.text for token in code]
+    after = [token.text for token in code[1:]] + [""]
+    return [
+        (token.start, token.start, "crate::")
+        for token, left, right in zip(code, before, after, strict=False)
+        if token.text in libraries and right == "::" and left != "::"
+    ]
+
+
+def plain_rt(text, libraries=frozenset()):
     tokens = tokens_of(text)
     code = [token for token in tokens if token.kind not in {"space", "comment"}]
     pairs, reverse = matching_brackets(text, code)
@@ -316,6 +328,7 @@ def plain_rt(text):
         leave_out(text, attribute.start, attribute.end)
         for attribute in attributes if attribute.remove
     ]
+    instead = paths_into(libraries, code)
 
     index = 0
     while index < len(code):
@@ -346,7 +359,7 @@ def plain_rt(text):
         if token.kind != "text" and PROOF_SIGNS & set(piece):
             fail(text, token.start, f"proof sign {piece!r} would be left in the Rust")
         index += 1
-    return without_spans(text, spans)
+    return changed(text, [(start, end, "") for start, end in spans] + instead)
 
 
 LISTED = re.compile(r"[a-z][a-z0-9_]*(/[a-z][a-z0-9_]*)*\.r[ts]")
@@ -400,11 +413,12 @@ def load_list(root):
 
 
 def render_all(entries):
+    libraries = {entry.target.stem for entry in entries if entry.source.suffix == ".rt"}
     made = []
     for entry in entries:
         try:
             text = entry.source.read_bytes().decode("utf-8")
-            body = text if entry.source.suffix == ".rs" else plain_rt(text)
+            body = text if entry.source.suffix == ".rs" else plain_rt(text, libraries)
         except Refused as error:
             print(f"{entry.from_name}:{error.line}: {error}")
             return None

@@ -1,6 +1,6 @@
 # house
 
-The parts of the house, each in a file of its own. Most of them have no network, no clock, no file and no log: what they need is handed in, so each one can be tested by itself. The program around them comes later.
+The parts of the house, each in a file of its own. Most of them have no network, no clock, no file and no log: what they need is handed in, so each one can be tested by itself. The program around them stands below.
 
 - `home`: the rooms and the things, as the owner has written them down. It is read with our own proved reader (`decisions::json`), so its size, its depth and keys that stand twice are settled first. A mistake is refused with its place, such as `things[17]`, and never with a name.
 - `heard`: the last report of each thing, and every doubt about it. An older word changes nothing, and what cannot be true is a doubt that only a newer report takes away.
@@ -20,4 +20,22 @@ Two parts touch the machine, and each one only one thing of it:
 - `wire`: one question and one answer over one connection that somebody else has taken, with a bound for everything that comes in.
 - `keep`: one text in one file. After a crash at any moment the old text is there or the new one, whole, and only one program holds it.
 
-Each part was written by one of two developers, and its tests in `tests/` by the other one, from the same description and without seeing the program.
+## The program
+
+`house run SETTINGS` answers on 127.0.0.1 and nowhere else. The encrypted connection stands in front of it. It carries bytes and decides nothing: each question is one step of `inside`, under one lock. `SETTINGS` is the way to a file with one JSON object. `address` is what a browser sees, and `port` is where the program listens. `book` is the whole way to the book. It belongs to the user of the program, and nobody else may read it or write into its folder.
+
+```json
+{"address": "https://home.example.com", "port": 8080, "book": "/srv/house/book.json", "home": "invented"}
+```
+
+- **What comes in is bounded.** 64 connections are open at the same time. A head has ten seconds to come in, and an answer has ten to get through. When all places are taken, the connection that has waited longest without a whole head is closed for a new one. When all of them are being answered, the new one waits for a place, for one second at most. It needs up to 160 open files for that. After its answer, a connection waits for its client to close too, for one second at most. The client of an open line has nothing more to say, so any byte from it ends the line: before the next word, and after five seconds at most when no word is due. Only a word that does not get through holds up the end, for ten seconds at most.
+- **It needs a clock that was set once since the machine has started.** Only the kernel can say so, and it does while a time service such as `chrony` or `systemd-timesyncd` runs. Until then every question gets 503. After that the house needs no internet for its time. It also leaves a note, `clock-was-set`, in the folder that systemd names in `RUNTIME_DIRECTORY`, and finds it when it starts anew. In it stands the number that the kernel gives to each start of the machine, so an old note is worth nothing. It counts only when it belongs to the user of the program, nobody else can read or write it, and nobody else but root can write into its folder. The unit needs `RuntimeDirectory=` with one folder for that. With `RuntimeDirectoryPreserve=yes` the note is still there after a stop of the unit. Without that the house is as safe, but it has to hear from the kernel again that the clock was set. The same holds with `ProcSubset=pid`, because then it cannot read that number. The unit must not have `ProtectClock=yes`: it forbids the question to the kernel, and then nobody gets an answer. Nobody has tried this under systemd yet. For its tests, a debug build takes the word `clock-is-set` behind `SETTINGS` instead.
+- **No word leaves after the end.** The step that ends a session also ends the connections of its open lines. A word that was taken before and has not left yet stays in the house. What the machine has taken over before can still arrive. Each word of it was allowed at its moment, and none holds a value. This is for lines: whoever has asked while he was signed in gets the answer to that question.
+- **Whoever wants it to end kills it,** at any moment. The book on the disk is always whole, and everything else is known anew after the start.
+- **Its log is the standard error:** one line for the start, and at most one in a minute for each kind of trouble. No name, no id and nothing from outside gets into it. When nobody reads it, 16 lines can wait, and more are lost. Nothing else waits for it. When the program cannot start or cannot go on, it says one sentence and ends with a 1, within a second and also when nobody reads it.
+
+`house the-clock-is-right SETTINGS` is for the owner at the machine itself, while the program does not run. He needs it when the house has once believed a time that was too late, because its time never goes back. It shows the time of the machine. Only the word `yes` changes the book, and then everybody has to sign in again.
+
+The program and its tests have one author. Each part was written by one of two developers, and its tests in `tests/` by the other one, from the same description and without seeing the program.
+
+`python3 -B check/whole_house.py PROGRAM` is a second reader over everything that the program says. It starts the program twice with the invented home, asks for 50 seconds as the browsers of two people do, also with 24 kinds of wrong questions, and holds every answer against the contract in `../contracts`. Whoever wrote it has not seen the program.

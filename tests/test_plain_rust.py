@@ -348,6 +348,36 @@ class PlainRust(unittest.TestCase):
                 self.assertEqual(p.stdout.splitlines()[-1], f"{to} from {frm}")
                 self.assertEqual(self.made(repo, to), header(frm) + "\n" + tail)
 
+    def test_a_path_into_another_proved_library_begins_with_crate(self):
+        before = """\
+#![targets("x86_64-linux")]
+json::list!(names);
+use json::{Kind, read};
+use std::json::other;
+// json::read is a word in here
+#[total]
+fn f(json: u8) -> bool
+    ensures always { json::spec json ≡ true }
+{
+    "json::read" != names && matches!(kind, json::Kind::List | crate::json::Kind::Text) && jsons::f(json) && tests::f(json)
+}
+"""
+        after = """\
+crate::json::list!(names);
+use crate::json::{Kind, read};
+use std::json::other;
+// json::read is a word in here
+fn f(json: u8) -> bool
+{
+    "json::read" != names && matches!(kind, crate::json::Kind::List | crate::json::Kind::Text) && jsons::f(json) && tests::f(json)
+}
+"""
+        self.build(self.repo, [("json/src/lib.rt", "decisions/src/json.rs"), ("src/a.rt", "decisions/src/a.rs"),
+                               ("json/src/tests.rs", "decisions/src/json/tests.rs")],
+                   {"json/src/lib.rt": "mod tests;\n", "src/a.rt": before, "json/src/tests.rs": "fn f() {}\n"})
+        self.assertEqual(self.script(self.repo, "make").returncode, 0)
+        self.assertEqual(self.made(self.repo, "decisions/src/a.rs"), header("src/a.rt") + "\n" + after)
+
     def test_what_is_refused(self):
         for src, line, word in REFUSALS:
             with self.subTest(first_line=src.splitlines()[0], word=word):

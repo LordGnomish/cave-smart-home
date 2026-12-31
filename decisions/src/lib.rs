@@ -14,3 +14,7 @@ pub mod hue_lamp;
 #[rustfmt::skip]
 #[allow(clippy::complexity, clippy::style)]
 pub mod json;
+
+#[rustfmt::skip]
+#[allow(clippy::complexity, clippy::style)]
+pub mod hue;

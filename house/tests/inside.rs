@@ -141,7 +141,11 @@ impl Ask {
 
     fn of(&self, inside: &mut Inside, clocks: Clocks) -> Said {
         let headers: Vec<(&str, &[u8])> = self.headers.iter().map(|(name, value)| (*name, value.as_bytes())).collect();
-        inside.asked(&Head { method: self.method, target: &self.target, headers: &headers }, clocks)
+        let said = inside.asked(&Head { method: self.method, target: &self.target, headers: &headers }, clocks);
+        if let Said::Line(number) = said {
+            inside.ties(number, Box::new(())); // Here stands no connection behind it.
+        }
+        said
     }
 }
 
@@ -443,10 +447,10 @@ fn reports_and_doubts_with_and_without_open_lines() {
     let mut inside = make_inside(&Keep::default(), &ada(), &[open_session(&w, "ada")]);
     assert!(inside.hears(report("ta", 1000), 1000));
     for (why, moment, is_new) in [(Why::Silent, 1000, true), (Why::Silent, 1000, false), (Why::Apart, 999, false)] {
-        assert_eq!(inside.doubts("ta", why, moment), is_new, "{why:?} at {moment}");
+        assert_eq!(inside.doubts("ta", why, moment, moment), is_new, "{why:?} at {moment}");
     }
-    assert!(!inside.doubts("tz", Why::Apart, 1000), "a thing that is not there");
-    assert!(inside.doubts("ta", Why::Apart, 1001), "another reason");
+    assert!(!inside.doubts("tz", Why::Apart, 1000, 1000), "a thing that is not there");
+    assert!(inside.doubts("ta", Why::Apart, 1001, 1001), "another reason");
     let numbers = [(); 3].map(|()| line("open", changes().cookie(&w).of(&mut inside, at(2000, T0))));
     let all_say = |inside: &mut Inside, moment, word: &Next| {
         for number in numbers {
@@ -458,7 +462,7 @@ fn reports_and_doubts_with_and_without_open_lines() {
     all_say(&mut inside, 2000, &changed("rb"));
     assert!(!inside.hears(report("tb", 2000), 2000), "the same again");
     all_say(&mut inside, 3000, &Next::WaitUntil(17_000));
-    assert!(inside.doubts("tb", Why::Silent, 3000));
+    assert!(inside.doubts("tb", Why::Silent, 3000, 3000));
     all_say(&mut inside, 3000, &changed("rb"));
 }
 
@@ -685,7 +689,7 @@ fn play(story: &str, chance: &mut Chance) -> (usize, usize, usize) {
                 let heard = stopwatch.saturating_sub(chance.below(200_000));
                 let thing = chance.one_of(&["ta", "tb", "tc", "tz"]);
                 if chance.below(3) == 0 {
-                    inside.doubts(thing, chance.one_of(&[Why::Silent, Why::Apart, Why::Unfit]), heard);
+                    inside.doubts(thing, chance.one_of(&[Why::Silent, Why::Apart, Why::Unfit]), heard, stopwatch);
                 } else {
                     inside.hears(report(thing, heard), stopwatch);
                 }
