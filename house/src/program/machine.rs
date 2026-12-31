@@ -1,9 +1,11 @@
-//! What the owner says to the running house, at the machine itself. A command connects to a socket, says one line, and gets
-//! a yes or a no. The house and the command each hear only their own user.
+//! What is said to the running house at the machine itself. A command connects to a socket, says one line, and gets a yes or
+//! a no. The house and the command each hear only their own user. The question whether the house is well is another one: root
+//! may ask it too, one line about the house stands behind the yes or the no, and only the user who runs the house may say it.
 
 use super::readers::{open_socket_folder, take_away_an_old_socket};
 use super::{House, kernel};
 use house::forms::is_mark;
+use house::well::{self, Well};
 use std::fs::{self, Permissions};
 use std::io::{self, Read, Write};
 use std::os::unix::fs::PermissionsExt;
@@ -13,6 +15,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 const MOST: usize = 100;
+const MOST_WELL: usize = 4_096; // For the line about the house.
 const STRANGER: &str = "Somebody else has opened the socket of the owner, and his connection was closed.";
 const NOBODY: &str = "machine: the house does not run, or not with these settings.";
 
@@ -31,12 +34,12 @@ impl Machine {
 }
 
 impl House {
-    /// One thread for all commands. They come seldom, so one waits for the other.
-    pub fn listens_at_the_machine(&'static self, machine: Machine) -> io::Result<()> {
+    /// One thread for all commands. They come seldom, so one waits for the other. `settings` is the mark of our settings.
+    pub fn listens_at_the_machine(&'static self, machine: Machine, settings: Option<String>) -> io::Result<()> {
         thread::Builder::new().spawn(move || {
             loop {
                 match machine.0.accept() {
-                    Ok((stream, _)) => self.hears_the_owner(stream),
+                    Ok((stream, _)) => self.hears_the_owner(stream, settings.as_deref()),
                     // The machine has no file left, for example. Then it has none in the next moment either.
                     Err(_) => thread::sleep(Duration::from_millis(100)),
                 }
@@ -45,12 +48,22 @@ impl House {
         Ok(())
     }
 
-    fn hears_the_owner(&self, mut stream: UnixStream) {
-        if !kernel::is_ours(&stream) {
-            self.log.tell(STRANGER, kernel::stopwatch());
+    fn hears_the_owner(&self, mut stream: UnixStream, settings: Option<&str>) {
+        let is_ours = kernel::is_ours(&stream);
+        // The timer and whoever puts a new version there are root, and they only ask whether it is well.
+        if !is_ours && kernel::user_behind(&stream) != Some(0) {
+            return self.log.tell(STRANGER, kernel::stopwatch());
+        }
+        let Some(line) = a_line(&mut stream, Duration::from_secs(1), MOST) else { return };
+        if line == "is-well" {
+            let well = self.step(|inside, clocks| inside.well(clocks));
+            let line = well.line(well::version(option_env!("HOUSE_VERSION")), settings);
+            let _ = stream.write_all(format!("{} {line}\n", word(well.is_well())).as_bytes());
             return;
         }
-        let Some(line) = a_line(&mut stream, Duration::from_secs(1)) else { return };
+        if !is_ours {
+            return self.log.tell(STRANGER, kernel::stopwatch());
+        }
         let Some((what, link)) = line.split_once(' ').filter(|(_, link)| is_mark(link)) else { return };
         let is_done = match what {
             "first" => self.step(|inside, clocks| inside.first(link, clocks)),
@@ -61,11 +74,15 @@ impl House {
     }
 }
 
+fn word(is_so: bool) -> &'static str {
+    if is_so { "yes" } else { "no" }
+}
+
 /// Says one line to the running house, and comes back with its yes or its no.
 pub fn asks(way: &Path, what: &str, link: &str) -> Result<bool, String> {
     let answer = UnixStream::connect(way).ok().filter(kernel::is_ours).and_then(|mut stream| {
         stream.write_all(format!("{what} {link}\n").as_bytes()).ok()?;
-        a_line(&mut stream, Duration::from_secs(5))
+        a_line(&mut stream, Duration::from_secs(5), MOST)
     });
     match answer.as_deref() {
         Some("yes") => Ok(true),
@@ -74,15 +91,28 @@ pub fn asks(way: &Path, what: &str, link: &str) -> Result<bool, String> {
     }
 }
 
-/// One whole line with nothing behind it, or nothing when it is too long or not there in time.
-fn a_line(stream: &mut UnixStream, patience: Duration) -> Option<String> {
+/// Asks the running house whether it is well, and comes back with its word and its line. Only `owner` runs the house, and
+/// the word counts only when the line says the same. Everything else is as if nobody had answered.
+pub fn asks_is_well(way: &Path, owner: u32) -> Result<(bool, String), String> {
+    let is_the_house = |stream: &UnixStream| kernel::user_behind(stream) == Some(owner);
+    let answer = UnixStream::connect(way).ok().filter(is_the_house).and_then(|mut stream| {
+        stream.write_all(b"is-well\n").ok()?;
+        a_line(&mut stream, Duration::from_secs(5), MOST_WELL)
+    });
+    let (said, line) = answer.as_deref().and_then(|answer| answer.split_once(' ')).ok_or(NOBODY)?;
+    let is_well = Well::read(line).ok_or(NOBODY)?.is_well();
+    if said == word(is_well) { Ok((is_well, line.to_owned())) } else { Err(NOBODY.to_owned()) }
+}
+
+/// One whole line with nothing behind it, or nothing when it is longer than `most` bytes or not there in time.
+fn a_line(stream: &mut UnixStream, patience: Duration, most: usize) -> Option<String> {
     let (until, mut line, mut bytes) = (Instant::now() + patience, Vec::new(), [0; MOST]);
     while !line.contains(&b'\n') {
         // A time limit of zero is refused, and that is the end too.
         stream.set_read_timeout(Some(until.saturating_duration_since(Instant::now()))).ok()?;
         let count = stream.read(&mut bytes).ok().filter(|count| *count > 0)?;
         line.extend(bytes.get(..count)?);
-        if line.len() > MOST {
+        if line.len() > most {
             return None;
         }
     }
@@ -110,7 +140,7 @@ mod tests {
                     thread::sleep(Duration::from_millis(600));
                 }
             });
-            a_line(&mut here, Duration::from_millis(300))
+            a_line(&mut here, Duration::from_millis(300), MOST)
         });
         (said, start.elapsed())
     }
@@ -130,6 +160,16 @@ mod tests {
             (&[], None),
         ] {
             assert_eq!(hears(pieces, true).0.as_deref(), wanted, "{pieces:?}");
+        }
+    }
+
+    #[test]
+    fn the_line_about_the_house_may_have_4096_bytes_with_its_end() {
+        for (signs, is_right) in [(4_095, true), (4_096, false)] {
+            let (mut here, mut there) = UnixStream::pair().unwrap();
+            let line = "a".repeat(signs);
+            there.write_all(format!("{line}\n").as_bytes()).unwrap();
+            assert_eq!(a_line(&mut here, Duration::from_millis(300), MOST_WELL), is_right.then_some(line));
         }
     }
 

@@ -8,6 +8,7 @@ use crate::heard::{Heard, Moment, Report, Taken, Why};
 use crate::home::Home;
 use crate::line::{Line, Next, Place, Places};
 use crate::question::{Address, Asked, Head};
+use crate::well::{Watched, Well};
 use crate::wire::Kind;
 use crate::{question, says};
 use decisions::answer::{self, Decision, OnTheLine, Right};
@@ -67,6 +68,7 @@ pub struct Inside {
     door: Door,
     keep: Box<dyn FnMut(&str) -> bool + Send>,
     heard: Heard,
+    watched: Watched,
     places: Places,
     lines: HashMap<u64, OpenLine>,
     next_line: u64,
@@ -100,6 +102,7 @@ impl Inside {
             door,
             keep,
             heard: Heard::new(),
+            watched: Watched::new(&[]),
             places: Places::new(),
             lines: HashMap::new(),
             next_line: 1,
@@ -234,6 +237,24 @@ impl Inside {
     pub fn keeps(&mut self, clocks: Clocks) -> bool {
         self.read_clock(clocks);
         self.keep_book()
+    }
+
+    /// The readers of the settings, before anybody can ask: a house that knows of no reader is well without one.
+    pub fn watches(&mut self, users: &[u32]) {
+        self.watched = Watched::new(users);
+    }
+
+    pub fn watched(&mut self) -> &mut Watched {
+        &mut self.watched
+    }
+
+    /// Whether the house is well. A disk that has said no gets one more try, as before each answer.
+    pub fn well(&mut self, clocks: Clocks) -> Well {
+        let clock = self.read_clock(clocks);
+        if clock && self.behind {
+            self.keep_book();
+        }
+        Well { clock, disk: !self.behind, readers: self.watched.readers(clocks.stopwatch) }
     }
 
     /// What has gone wrong since the last call, for the log.
@@ -457,5 +478,29 @@ mod tests {
         let late = Arc::new(AtomicBool::new(false));
         inside.ties(1, Box::new(Tied(late.clone())));
         assert!(late.load(Relaxed), "it comes too late for a line that has ended already");
+    }
+
+    #[test]
+    fn a_disk_that_has_said_no_gets_one_more_try_with_a_clock_and_none_without() {
+        // What the disk says each time. Nobody tries it once more than that.
+        let mut answers = [false, false, true].into_iter();
+        let keep = Box::new(move |_: &str| answers.next().unwrap());
+        let mut inside = Inside { keep, ..house() };
+        inside.watches(&[7]);
+        inside.watched().hears(7, 2_000);
+        let is_set = Clocks { stopwatch: 5_000, machine: Some(1_000_000) };
+        let not_set = Clocks { machine: None, ..is_set };
+        let mut says = |clocks: Clocks, clock: bool, disk: bool, case: &str| {
+            let readers = vec![crate::well::Reader { user: 7, here: false, heard: Some(3) }];
+            assert_eq!(inside.well(clocks), Well { clock, disk, readers }, "{case}");
+        };
+        says(is_set, true, true, "the last text is on the disk, so nothing is tried");
+        // Four minutes later the time on the disk is too old. Now something has to be written.
+        let later = Clocks { machine: Some(1_240_000), ..is_set };
+        says(later, true, false, "the first no");
+        says(not_set, false, false, "without a clock it is what it was before");
+        says(later, true, false, "the second no");
+        says(later, true, true, "and now it gets there by itself");
+        says(not_set, false, true, "without a clock it is what it was before");
     }
 }

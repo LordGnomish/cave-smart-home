@@ -1,4 +1,5 @@
-//! The house that answers. `house run SETTINGS` is the program. The other commands are for the owner at the machine itself.
+//! The house that answers. `house run SETTINGS` is the program, and `house is-well SETTINGS` says whether it is well. The other
+//! commands are for the owner at the machine itself.
 
 #![deny(unsafe_code)]
 // Nothing outside of the tests may stop the program, and `eprintln!` would do so when nobody takes its words.
@@ -8,6 +9,7 @@ mod program;
 
 use house::book_2::Book;
 use house::door::Door;
+use house::forms::mark;
 use house::home::Home;
 use house::inside::Inside;
 use house::invented;
@@ -23,8 +25,8 @@ use std::{env, panic};
 #[cfg(not(any(test, panic = "abort")))]
 compile_error!("a thread that stops in the middle has to end the whole program, see Cargo.toml");
 
-const USAGE: &str = "Say: house run SETTINGS. At the machine itself also: house first SETTINGS, house owner-again SETTINGS, \
-    house the-clock-is-right SETTINGS, or house book-from-backup SETTINGS FILE.";
+const USAGE: &str = "Say: house run SETTINGS. At the machine itself also: house is-well SETTINGS, house first SETTINGS, \
+    house owner-again SETTINGS, house the-clock-is-right SETTINGS, or house book-from-backup SETTINGS FILE.";
 
 fn main() {
     // A thread that stops in the middle ends the program in the same way. It says where that was, and never a value.
@@ -42,6 +44,7 @@ fn does(mut arguments: Vec<OsString>) -> Result<(), String> {
     let words: Vec<_> = arguments.iter().map(|word| word.to_string_lossy()).collect();
     match (words.first().map(AsRef::as_ref), &arguments[..]) {
         (Some("run"), [_, settings]) => runs(settings, clock),
+        (Some("is-well"), [_, settings]) => commands::is_well(&reads_the_settings(settings)?),
         (Some("first"), [_, settings]) => commands::first(&reads_the_settings(settings)?, &clock),
         (Some("owner-again"), [_, settings]) => commands::owner_again(&reads_the_settings(settings)?),
         (Some("the-clock-is-right"), [_, settings]) => {
@@ -58,7 +61,8 @@ fn does(mut arguments: Vec<OsString>) -> Result<(), String> {
 fn runs(settings: &OsStr, clock: Clock) -> Result<(), String> {
     // Without a stopwatch the program ends here, before it has opened anything.
     kernel::stopwatch();
-    let settings = reads_the_settings(settings)?;
+    let text = reads("settings", settings, settings::MOST_BYTES)?;
+    let settings = Settings::read(&text)?;
     let (mut files, written) = commands::opens_the_book(&settings)?;
     let home = match settings.home() {
         Which::Invented => Home::read(invented::HOME)?,
@@ -74,9 +78,12 @@ fn runs(settings: &OsStr, clock: Clock) -> Result<(), String> {
     let address = settings.address();
     let door = Door::new(address, Box::new(kernel::chance)).map_err(|why| format!("address: {why:?}."))?;
     let keep = Box::new(move |text: &str| files.keeps(text));
-    let inside = Inside::new(address.clone(), home, Book::new(written), door, keep);
+    let mut inside = Inside::new(address.clone(), home, Book::new(written), door, keep);
+    inside.watches(&readers.as_ref().map(Readers::users).unwrap_or_default());
     let house = House::new(inside, address.clone(), clock).map_err(|error| format!("start: {}.", error.kind()))?;
-    let Err(error) = house.listens_at_the_machine(machine).and_then(|()| house.opens(&listener, readers));
+    // Of the very text that was read. By the time somebody asks, another one can lie on the disk.
+    let their_mark = matches!(settings.home(), Which::Real(_)).then(|| mark(&text));
+    let Err(error) = house.listens_at_the_machine(machine, their_mark).and_then(|()| house.opens(&listener, readers));
     Err(format!("start: {}.", error.kind()))
 }
 

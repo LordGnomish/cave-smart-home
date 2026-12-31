@@ -1,5 +1,6 @@
 //! What only the owner can do, and only at the machine itself: the first book of a home, a link for its very first person, one
-//! for himself when he has lost every key, a book out of a backup, and his word that the clock is right.
+//! for himself when he has lost every key, a book out of a backup, and his word that the clock is right. And the question
+//! whether the house is well, which root may ask too.
 
 use super::kernel::{self, Clock};
 use super::{machine, reads};
@@ -61,12 +62,24 @@ fn lie_on_two_disks(settings: &Settings) -> Result<(), String> {
     if is_the_same && settings.home() != Which::Invented { Err(SAME_DISK.to_owned()) } else { Ok(()) }
 }
 
+/// The folder of the book belongs to the user who runs the house.
+fn owner(settings: &Settings) -> Result<u32, String> {
+    let folder = settings.book().parent().ok_or_else(|| "book: it lies in no folder.".to_owned())?;
+    fs::metadata(folder).map(|about| about.uid()).map_err(|error| format!("book: {}.", error.kind()))
+}
+
 /// What this program writes has to belong to the same user who will run the house.
 fn only_the_user(settings: &Settings) -> Result<(), String> {
-    let folder = settings.book().parent().ok_or_else(|| "book: it lies in no folder.".to_owned())?;
-    let owner = fs::metadata(folder).map_err(|error| format!("book: {}.", error.kind()))?.uid();
+    let owner = owner(settings)?;
     let user = kernel::our_user().map_err(|error| format!("user: {}.", error.kind()))?;
     if owner == user { Ok(()) } else { Err(ONLY_THE_USER.to_owned()) }
+}
+
+/// Shows the line of the running house. When it is not well, the end is a 1 without another word: the line says why.
+pub fn is_well(settings: &Settings) -> Result<(), String> {
+    let (is_well, line) = machine::asks_is_well(settings.machine(), owner(settings)?)?;
+    says(&format!("{line}\n"))?;
+    if is_well { Ok(()) } else { std::process::exit(1) }
 }
 
 /// Without a book it makes one, in which nobody is known. With one it gets the link for the very first person.
