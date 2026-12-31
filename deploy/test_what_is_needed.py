@@ -91,14 +91,13 @@ class Needed(Line):
                 self.assertEqual(list(self.at.iterdir()), [])
 
     def test_the_settings_change_during_the_command(self):
-        """It goes on with what it has read at its beginning. Then nobody has seen how it ends, and the note stays."""
+        """Nobody knows then what was looked at, also not when it has gone back. So the note stays."""
         self.there("one", "two")
         words, kept, change = self.put_words(self.version("three")), self.keep(), "the settings have changed while"
         self.status = lambda: (self.set_up(), 401)[1]
         self.plan("reader-dies")
         done = self.call(*words)
         self.ends(done, 1, True)
-        self.assertIn(f"({READER} does not run)", done.says)
         self.assertIn(change, done.says)
         self.back_to(kept)
         self.set_up(491)
@@ -117,6 +116,30 @@ class Needed(Line):
         self.assertEqual(self.taken(), before)
         self.ends(self.next_command(), 0, False)
         self.assertEqual(self.now(), self.chain[1].name)
+
+    def test_the_settings_change_after_take_has_written_it_down(self):
+        """From that moment on the version counts as taken, and a later change has nothing to do with it."""
+        self.there("one", "two", taken=True)
+        kept, made, step = self.keep(), self.version("three"), 0
+        given = self.take_input(made)
+        while made.name not in self.taken():
+            step += 1
+            self.back_to(kept)
+            self.steps("take", given=given, number=step, when="after")
+        self.assertTrue(self.note())
+        self.set_up()
+        self.said()
+        self.ends(self.next_command(), 0, False)
+        self.assertEqual((self.now(), self.said()), (made.name, []))
+
+    def test_any_change_of_the_settings_counts(self):
+        """Also one that says nothing about the services."""
+        self.there("one", "two")
+        path = self.root / "settings.json"
+        text = path.read_text()
+        self.status = lambda: (path.write_text(text + " "), 401)[1]
+        self.ends(self.call(*self.put_words(self.version("three"))), 1, True)
+        self.ends(self.next_command(), 0, False)
 
     def test_the_settings_change_during_the_way_back(self):
         self.stopped_put()

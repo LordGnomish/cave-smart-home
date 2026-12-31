@@ -280,13 +280,16 @@ def prune(base, note):
     for path in versions(base):
         if path.name not in keep:
             remove_version(base, path)
-def wanted_services(path):
-    """The services that have to run. The settings of the house say it: the reader is one of them when its user stands
-    there. So only root can take it away, and no folder that is gone and no process that has ended."""
+def read_settings(path):
+    """The services that have to run, and the checksum of the settings. The settings of the house say it: the reader is
+    one of them when its user stands there. So only root can take it away, and no folder that is gone and no process
+    that has ended."""
     try:
-        found = path.lstat()
-        need(stat.S_ISREG(found.st_mode) and found.st_uid == 0 and not found.st_mode & 0o022)
-        settings = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique)
+        with open(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as file:
+            found = os.fstat(file.fileno())
+            need(stat.S_ISREG(found.st_mode) and found.st_uid == 0 and not found.st_mode & 0o022)
+            data = file.read()
+        settings = json.loads(data.decode("utf-8"), object_pairs_hook=unique)
         need(isinstance(settings, dict))
         readers = settings.get("readers")
         need(readers is None and "readers" not in settings or isinstance(readers, list) and 1 <= len(readers) <= 16)
@@ -298,7 +301,7 @@ def wanted_services(path):
             users.append(reader["user"])
     except (OSError, ValueError, Problem):
         raise Problem("the settings of the house are not right, and they say which services have to run") from None
-    return Services.units if READER_USER in users else Services.units[:1]
+    return Services.units if READER_USER in users else Services.units[:1], hashlib.sha256(data).hexdigest()
 class Services:
     """The services of the house, and which version each of them runs. `wanted` are the ones that have to run."""
 
@@ -310,12 +313,13 @@ class Services:
         self.proc = proc
         self.groups = groups
         self.settings = settings
-        self.wanted = wanted_services(settings) if systemctl else self.units
+        self.wanted, self.checksum = read_settings(settings) if systemctl else (self.units, None)
 
     def same_settings(self):
-        """Before a command counts as done. A unit asks for the settings anew at its start, so when they name other
-        services now than at the beginning, nobody has seen how it ends, and the note stays."""
-        if self.systemctl and wanted_services(self.settings) != self.wanted:
+        """The programs have read the settings at their start, and this command at its beginning. When they are not the
+        same any more, nobody knows what was looked at. A change after this moment has nothing to do with the command.
+        """
+        if read_settings(self.settings)[1] != self.checksum:
             raise Problem("the settings have changed while this command was at work, so the note stays; do it again")
 
     def version(self, unit, number):
@@ -426,7 +430,10 @@ def unwell(services, port, name):
         return "the house does not answer"
     if services.systemctl is None:
         return None
-    return services.what_is_wrong(name) or (None if answers(port, 5) else "the house does not answer any more")
+    wrong = services.what_is_wrong(name) or (None if answers(port, 5) else "the house does not answer any more")
+    if wrong is None:
+        services.same_settings()
+    return wrong
 def git_id(kind, body):
     return hashlib.sha1(kind + b" " + str(len(body)).encode() + b"\0" + body, usedforsecurity=False).hexdigest()
 def tree_entry(data, wanted):
@@ -585,7 +592,6 @@ def recover(base, last, port, services, note, although_silent):
         return
     take_away(base, note)
     print(f"The last command did not come to a good end, so {old or 'no version'} is selected again.")
-    services.same_settings()
     end_command(base)
 
 def take(base, last, port, services):
@@ -619,7 +625,6 @@ def take(base, last, port, services):
         if current is None and selected(base, "now") == name:
             pending.write_text(name, encoding="ascii")
         if code == 0:
-            services.same_settings()
             save_taken(last, (history or []) + [name])
             pending.unlink(missing_ok=True)
         return code, seen
@@ -747,7 +752,7 @@ def shows(base, port=8080, last=Path("/var/lib/house-last")):
 def is_wanted(settings, unit):
     """For the ExecCondition of a unit: 0 starts it, 1 does not start it, and 255 is a mistake that everybody sees."""
     try:
-        return 0 if unit in wanted_services(settings) else 1
+        return 0 if unit in read_settings(settings)[0] else 1
     except Problem as error:
         print(error, file=sys.stderr)
         return 255
@@ -817,7 +822,6 @@ def main():
             else:
                 code, seen = back(base, args.port, services)
             if seen:
-                services.same_settings()
                 end_command(base)
             return code
     except (Problem, OSError, ValueError, tarfile.TarError) as error:
