@@ -8,6 +8,7 @@ import io
 import json
 import os
 import re
+import shutil
 import sys
 import tarfile
 import tempfile
@@ -21,6 +22,33 @@ from security.run_program import run_program
 REPO = Path(__file__).resolve().parents[1]
 ENDPOINT = "/api/home/v2/names"
 WHO = "Test <test@example.com> 1700000000 +0000"
+# Starts the program, and counts each step that the disk keeps. At the step with this number the program gets a
+# `kill -9`, right before it or right after it. So each place where a stop could do harm is tried, and none by chance.
+STOPS = """
+import os, runpy, signal, sys
+number, when, says, *sys.argv = int(sys.argv[1]), *sys.argv[2:]
+steps = 0
+def counted(does):
+    def step(*words, **more):
+        global steps
+        steps += 1
+        ends = steps == number
+        if ends and when == "before":
+            os.kill(os.getpid(), signal.SIGKILL)
+        try:
+            return does(*words, **more)
+        finally:
+            if ends:
+                os.kill(os.getpid(), signal.SIGKILL)
+    return step
+for name in ("fsync", "link", "mkdir", "rename", "replace", "rmdir", "symlink", "unlink"):
+    setattr(os, name, counted(getattr(os, name)))
+try:
+    runpy.run_path(sys.argv[0], run_name="__main__")
+finally:
+    with open(says, "w") as out:
+        out.write(str(steps))
+"""
 
 
 def archive(files):
@@ -135,6 +163,26 @@ class Trial(unittest.TestCase):
         """One command with this input. `says` is everything that it has said."""
         done = run_program(self.command(*words), timeout=timeout, input=given, capture_output=True, cwd=REPO)
         return types.SimpleNamespace(code=done.returncode, says=(done.stdout + done.stderr).decode())
+
+    def steps(self, *words, given=b"", number=0, when="before"):
+        """The same with a stop at this step. Gives back the end of the program, and how many steps a whole run has."""
+        says = self.root / "steps"
+        says.unlink(missing_ok=True)
+        command = [sys.executable, "-c", STOPS, str(number), when, str(says), *self.command(*words)[1:]]
+        done = run_program(command, timeout=60, input=given, capture_output=True, cwd=REPO)
+        return done.returncode, int(says.read_text()) if says.exists() else None
+
+    def keep(self):
+        """Puts both folders aside. `back_to` brings them back as they were."""
+        kept = Path(tempfile.mkdtemp(dir=self.root))
+        for folder in (self.at, self.last):
+            shutil.copytree(folder, kept / folder.name, symlinks=True)
+        return kept
+
+    def back_to(self, kept):
+        for folder in (self.at, self.last):
+            shutil.rmtree(folder)
+            shutil.copytree(kept / folder.name, folder, symlinks=True)
 
     def good(self, *words, given=b""):
         """A command that has to end with a 0. Gives back what it has said."""

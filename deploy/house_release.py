@@ -26,7 +26,6 @@ import signal
 import sys
 import stat
 import tarfile
-import tempfile
 import time
 
 # Only security/run_program.py may start a program.
@@ -305,17 +304,14 @@ def read_taken(folder):
     except (OSError, UnicodeError):
         return None
 def save_taken(folder, lines):
-    fd, name = tempfile.mkstemp(prefix=".taken-", dir=folder)
-    temporary = Path(name)
-    try:
-        with os.fdopen(fd, "w", encoding="ascii") as output:
-            output.write("".join(f"{line}\n" for line in lines))
-            output.flush()
-            os.fsync(output.fileno())
-        os.replace(temporary, folder / "taken")
-        sync_dir(folder)
-    finally:
-        temporary.unlink(missing_ok=True)
+    temporary = folder / ".taken-new"  # Always this name, so the next command writes over what a stopped one has left.
+    place = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(place, "w", encoding="ascii") as output:
+        output.write("".join(f"{line}\n" for line in lines))
+        output.flush()
+        os.fsync(output.fileno())
+    os.replace(temporary, folder / "taken")
+    sync_dir(folder)
 def check_chain(commits, history):
     ids = [number for number, _ in commits]
     if ids[0] in history or ids[-1] != history[-1] or ids.count(history[-1]) != 1:
