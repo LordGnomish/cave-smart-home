@@ -22,8 +22,8 @@ concurrency:
 # Whoever adds a trial names it here. A trial that is not named, and a name without its trial, stop the job.
 env:
   TESTS: >-
-    deploy/test_house_release.py deploy/test_house_release_not_well.py deploy/test_put_refuses.py
-    deploy/test_settle.py deploy/test_stopped.py deploy/test_take_forward.py deploy/test_take_list.py
+    deploy/test_end_seen.py deploy/test_house_release.py deploy/test_house_release_not_well.py
+    deploy/test_put_refuses.py deploy/test_settle.py deploy/test_stopped.py deploy/test_take_forward.py deploy/test_take_list.py
     deploy/test_take_refuses.py
   TRIALS: >-
     deploy/check/then_answers.py deploy/check/then_closed.py deploy/check/then_lamps.py

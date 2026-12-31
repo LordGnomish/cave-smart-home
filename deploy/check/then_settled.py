@@ -3,6 +3,7 @@
 A real start of the machine is not possible here. So all three units are stopped, and the two programs are started
 as the machine starts them: they call for house-settle.service, and have to wait for it.
 """
+import fcntl
 import hashlib
 import json
 import os
@@ -13,6 +14,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
+from security.run_program import ProgramError
 from security.run_program import run_program
 
 BASE = Path("/opt/house")
@@ -118,6 +120,91 @@ def without_the_note_the_house_starts_again():
     return code == 0 and runs(), f"code={code}"
 
 
+def the_start_waits_while_the_lock_is_held(new):
+    """Start both programs as the machine does, without waiting, and look for five seconds."""
+    ctl("start", "--no-block", *PROGRAMS)
+    held = True
+    looks = []
+    end = time.monotonic() + 5
+    while time.monotonic() < end:
+        state = shown(SETTLE, "ActiveState")
+        pids = [shown(unit, "MainPID") for unit in PROGRAMS]
+        where = now()
+        looks.append(f"settle={state} pids={pids} now={where}")
+        if state != "activating":
+            held = False
+        if pids != ["0", "0"]:
+            held = False
+        if where != new:
+            held = False
+        time.sleep(0.5)
+    return held, looks
+
+
+def the_start_of_the_machine_waits_for_a_command_at_work():
+    old, new = now(), "3" * 40
+    shutil.copytree(BASE / old, BASE / new)
+    for link, name in (("now", new), ("before", old)):
+        (BASE / link).unlink(missing_ok=True)
+        (BASE / link).symlink_to(name)
+    NOTE.write_text(json.dumps({"command": "put", "now": old, "before": None, "to": new, "made": True}))
+    ctl("stop", *PROGRAMS, SETTLE)
+    ctl("reset-failed")
+    lock = os.open(str(BASE / ".release.lock"), os.O_RDWR | os.O_CREAT, 0o644)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        held, looks = the_start_waits_while_the_lock_is_held(new)
+        fcntl.flock(lock, fcntl.LOCK_UN)
+        up = runs()
+        settled = int(shown(SETTLE, "ActiveEnterTimestampMonotonic"))
+        started = int(shown("house.service", "ExecMainStartTimestampMonotonic"))
+        there = [path.name for path in (BASE / new, BASE / "before", NOTE) if os.path.lexists(path)]
+        good = up and held and now() == old and there == [".undo"] and 0 < settled <= started
+        saw = f"held={held} last look={looks[-1] if looks else '-'} up={up} now={now()} still there={there}"
+        saw += f" settled at {settled} started at {started}"
+        saw += "; the note is still there, and the next trial begins with take, which takes it away"
+    finally:
+        os.close(lock)
+    return good, saw
+
+
+def back_starts(target):
+    """Run back and say whether the house then runs the version that target names."""
+    code, says = run([*RELEASE, "back"])
+    pid = shown("house.service", "MainPID")
+    exe = os.readlink(f"/proc/{pid}/exe") if pid not in ("", "0") else ""
+    wanted = os.path.realpath(BASE / target / "house")
+    settle = shown(SETTLE, "ActiveState")
+    house = shown("house.service", "ActiveState")
+    good = code == 0 and now() == target and not NOTE.exists()
+    good = good and settle == "active" and house == "active" and exe == wanted
+    saw = f"code={code} now={now()} settle={settle} house={house} pid={pid} exe={exe} wanted={wanted}"
+    saw += f" says={says.strip()[:200]}"
+    return good, saw
+
+
+def a_command_at_work_gets_the_start_it_asks_for():
+    old = now()
+    code, says = run([*RELEASE, "take"])  # Nothing to read: it goes back, hears from the house, refuses.
+    took = code == 1 and not NOTE.exists() and now() == old and runs()
+    new = "4" * 40
+    shutil.copytree(BASE / old, BASE / new)
+    (BASE / "before").unlink(missing_ok=True)
+    (BASE / "before").symlink_to(new)
+    ctl("stop", *PROGRAMS, SETTLE)
+    ctl("reset-failed")
+    try:
+        first, saw_first = back_starts(new)
+        second, saw_second = back_starts(old)
+    finally:
+        shutil.rmtree(BASE / new, ignore_errors=True)
+        (BASE / "before").unlink(missing_ok=True)
+    good = took and first and second
+    saw = f"take code={code} took={took} says={says.strip()[:120]}"
+    saw += f"\n    first: {saw_first}\n    second: {saw_second}"
+    return good, saw
+
+
 def main():
     if os.geteuid() != 0 or not Path("/run/house-trial").is_file():
         print("no start: this breaks things, and on_a_machine.py has not set up this machine")
@@ -127,10 +214,12 @@ def main():
                   the_next_command_hears_from_the_house_and_takes_the_note_away,
                   a_restart_of_the_house_does_not_do_it_again,
                   a_note_that_does_not_fit_keeps_both_programs_off,
-                  without_the_note_the_house_starts_again):
+                  without_the_note_the_house_starts_again,
+                  the_start_of_the_machine_waits_for_a_command_at_work,
+                  a_command_at_work_gets_the_start_it_asks_for):
         try:
             good, saw = trial()
-        except (OSError, ValueError) as error:
+        except (OSError, ValueError, ProgramError) as error:
             good, saw = False, f"error {error!r}"
         print(f"{'ok' if good else 'no'} {trial.__name__.replace('_', ' ')}\n    saw: {saw}", flush=True)
         bad += not good
