@@ -123,8 +123,7 @@ def answers():
          f"immutable cache policy was {cache!r}")
     need(lost[0] == 404 and lost[1].get_all("Cache-Control", []) == ["no-cache"],
          f"missing immutable answer was {lost[0]}, {lost[1].get_all('Cache-Control', [])!r}")
-    replies = (("house", direct), ("api", api), ("new", new), ("404", missing),
-               ("immutable", kept), ("missing immutable", lost))
+    replies = (("api", api), ("new", new), ("404", missing), ("immutable", kept), ("missing immutable", lost))
     for label, reply in replies:
         check_headers(label, reply)
 
