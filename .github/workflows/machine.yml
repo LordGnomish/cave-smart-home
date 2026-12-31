@@ -81,6 +81,8 @@ jobs:
           printf '%s  %s\n' "$CADDY_SHA256" "$archive" | sha256sum --check --strict
           tar -xzf "$archive" -C "$RUNNER_TEMP" caddy
           sudo install -m 0755 "$RUNNER_TEMP/caddy" /usr/local/bin/caddy
+          /usr/local/bin/caddy version
+          sha256sum /usr/local/bin/caddy
 
       # Check failures must not skip later checks, but setup failures must.
       - name: Run the tests of the release program, and none is skipped
