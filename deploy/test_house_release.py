@@ -13,7 +13,9 @@ class HouseReleaseTests(Trial):
         self.assertEqual(done.code, 0, done.says)
         self.seeds[name] = seed
 
-    def refused(self, done, before):
+    def refused(self, act, *words):
+        before = self.state()
+        done = act(*words)
         self.assertEqual(done.code, 1, done.says)
         self.assertEqual(self.state(), before)
 
@@ -39,7 +41,7 @@ class HouseReleaseTests(Trial):
         self.good("back")
         self.check(two, one)
         self.install(two, "two")
-        self.refused(self.put(two, Version("other")), self.state())
+        self.refused(self.put, two, Version("other"))
         self.check(two, one)
 
     def test_pruning_and_back(self):
@@ -59,4 +61,4 @@ class HouseReleaseTests(Trial):
         name = f"{9:040x}"
         self.install(name, "503")
         self.check(name, None)
-        self.refused(self.call("back"), self.state())
+        self.refused(self.call, "back")
