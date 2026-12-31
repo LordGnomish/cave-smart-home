@@ -122,9 +122,11 @@ def services():
     files = sorted(DEPLOY.glob("*.service"))
     for path in files:
         run(["/usr/bin/install", "-D", "-m", "0644", str(path), f"/etc/systemd/system/{path.name}"], timeout=30)
+    for path in ("deploy/house_release.py", "security/run_program.py"):
+        run(["/usr/bin/install", "-D", "-m", "0644", str(ROOT / path), f"/usr/local/lib/house/{path}"], timeout=30)
     run(["/usr/bin/systemctl", "daemon-reload"], timeout=60)
     run(["/usr/bin/systemctl", "enable", "house.service", "hue-reader.service"], timeout=60)
-    return f"{len(files)} service files installed, house and hue-reader enabled"
+    return f"{len(files)} service files and the release program installed, house and hue-reader enabled"
 def caddy_unit():
     try:
         pwd.getpwnam("caddy")
@@ -166,7 +168,7 @@ def the_book():
     return "the book is made, both units started, caddy validated and restarted"
 def release(tmp, sums):
     args = [str(tmp / "programs.tar.gz"), sums["programs.tar.gz"], str(tmp / "panel.tar.gz"), sums["panel.tar.gz"]]
-    result = run_program(["/usr/bin/python3", "deploy/house_release.py", "put", NAME] + args,
+    result = run_program(["/usr/bin/python3", "/usr/local/lib/house/deploy/house_release.py", "put", NAME] + args,
                          timeout=300, text=True, capture_output=True, cwd=str(ROOT))
     output = result.stdout + result.stderr
     commands = (

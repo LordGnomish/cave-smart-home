@@ -23,8 +23,11 @@ concurrency:
 env:
   TESTS: >-
     deploy/test_house_release.py deploy/test_house_release_not_well.py deploy/test_put_refuses.py
-    deploy/test_stopped.py deploy/test_take_forward.py deploy/test_take_list.py deploy/test_take_refuses.py
-  TRIALS: deploy/check/then_answers.py deploy/check/then_closed.py deploy/check/then_lamps.py
+    deploy/test_settle.py deploy/test_stopped.py deploy/test_take_forward.py deploy/test_take_list.py
+    deploy/test_take_refuses.py
+  TRIALS: >-
+    deploy/check/then_answers.py deploy/check/then_closed.py deploy/check/then_lamps.py
+    deploy/check/then_settled.py
 
 jobs:
   machine:

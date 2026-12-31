@@ -1,66 +1,10 @@
 """What a stopped `put`, `take` or `back` has left goes back first. Each is stopped before and after every step."""
-import hashlib
 import json
-import re
 
-from deploy.release_trial import Trial
-from deploy.release_trial import Version
-from deploy.release_trial import pack
-
-COMMIT = re.compile(r"[0-9a-f]{40}")
+from deploy.release_trial import Line
 
 
-class Stopped(Trial):
-    def setUp(self):
-        super().setUp()
-        self.dead, self.versions, self.chain = set(), {}, []
-
-    def status(self):
-        return 500 if self.now() in self.dead else 401
-
-    def now(self):
-        link = self.at / "now"
-        return link.readlink().name if link.is_symlink() else None
-
-    def version(self, seed):
-        """The next version. Its commit comes after the one of the version before it."""
-        made = Version(seed)
-        made.content, made.name = made.commit(self.chain[-1:] and [self.chain[-1].name])
-        parts = {"house": "house", "hue-reader": "hue-reader", "panel/index.html": "panel"}
-        made.files = {path: f"{word} {seed}\n" for path, word in parts.items()}
-        self.chain.append(made)
-        self.versions[made.name] = made
-        return made
-
-    def put_words(self, made):
-        words = ["put", made.name]
-        for part, data in (("programs", made.programs), ("panel", made.panel)):
-            path = self.root / f"{part}-{made.name}.tar.gz"
-            path.write_bytes(data)
-            words += [path, hashlib.sha256(data).hexdigest()]
-        return words
-
-    def take_input(self, made):
-        commits = [one.content for one in self.chain[:self.chain.index(made) + 1]][-2:]
-        return pack(made.parts(*reversed(commits)).items())
-
-    def there(self, *seeds, taken=False):
-        """These versions are put or taken, one after the other."""
-        for seed in seeds:
-            made = self.version(seed)
-            if taken:
-                self.good("take", given=self.take_input(made))
-            else:
-                self.good(*self.put_words(made))
-
-    def check_folders(self):
-        """Each folder with the name of a commit is whole."""
-        for path in self.at.iterdir():
-            if COMMIT.fullmatch(path.name):
-                files = [file for file in path.rglob("*") if file.is_file()]
-                found = {file.relative_to(path).as_posix(): file.read_text() for file in files}
-                self.assertEqual(found, self.versions[path.name].files)
-
+class Stopped(Line):
     def stop_each(self, words, to, end, given=b""):
         """Stops this command at each step. After that the same command ends where it ends without a stop."""
         kept, was = self.keep(), self.now()
@@ -162,19 +106,6 @@ class Stopped(Trial):
         self.there("one", "two", taken=True)
         made = self.version("three")
         self.stop_each(["take"], made.name, 0, self.take_input(made))
-
-    def stopped_put(self):
-        """Two versions are there, and the put of a third one is stopped as soon as `now` leads to it.
-
-        Gives back what was there before."""
-        self.there("one", "two")
-        kept, made = self.keep(), self.version("three")
-        words, step = self.put_words(made), 0
-        while self.now() != made.name:
-            step += 1
-            self.back_to(kept)
-            self.assertEqual(self.steps(*words, number=step, when="after"), (-9, None))
-        return kept
 
     def test_another_command_after_a_stopped_one(self):
         kept = self.stopped_put()

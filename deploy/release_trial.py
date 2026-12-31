@@ -20,10 +20,12 @@ from pathlib import Path
 from security.run_program import run_program
 
 REPO = Path(__file__).resolve().parents[1]
+COMMIT = re.compile(r"[0-9a-f]{40}")
 ENDPOINT = "/api/home/v2/names"
 WHO = "Test <test@example.com> 1700000000 +0000"
 # Starts the program, and counts each step that the disk keeps. At the step with this number the program gets a
-# `kill -9`, right before it or right after it. So each place where a stop could do harm is tried, and none by chance.
+# `kill -9`, right before it or right after it, or the disk says that it does not work. So each place where a stop could
+# do harm is tried, and none by chance.
 # Its clock runs a hundred times faster, so the 15 seconds for a sign of life are over at once.
 STOPS = """
 import os, runpy, signal, sys, time
@@ -38,6 +40,8 @@ def counted(does):
         ends = steps == number
         if ends and when == "before":
             os.kill(os.getpid(), signal.SIGKILL)
+        if ends and when == "fails":
+            raise OSError(5, "the disk has a fault")
         try:
             return does(*words, **more)
         finally:
@@ -162,18 +166,20 @@ class Trial(unittest.TestCase):
         options += ["--port", self.house.server_port, "--systemctl", self.systemctl]
         return [sys.executable, "deploy/house_release.py", *map(str, options), *map(str, words)]
 
-    def call(self, *words, given=b"", timeout=60):
-        """One command with this input. `says` is everything that it has said."""
-        done = run_program(self.command(*words), timeout=timeout, input=given, capture_output=True, cwd=REPO)
-        return types.SimpleNamespace(code=done.returncode, says=(done.stdout + done.stderr).decode())
+    def call(self, *words, given=b"", timeout=60, number=0, when="never"):
+        """One command with this input, and a stop at the step with this number. `says` is everything that it has said,
+        and `steps` how many steps it had, if it has come to an end."""
+        count = self.root / "steps"
+        count.unlink(missing_ok=True)
+        command = [sys.executable, "-c", STOPS, str(number), when, str(count), *self.command(*words)[1:]]
+        done = run_program(command, timeout=timeout, input=given, capture_output=True, cwd=REPO)
+        steps = int(count.read_text()) if count.exists() else None
+        return types.SimpleNamespace(code=done.returncode, says=(done.stdout + done.stderr).decode(), steps=steps)
 
     def steps(self, *words, given=b"", number=0, when="before"):
-        """The same with a stop at this step. Gives back the end of the program, and how many steps a whole run has."""
-        says = self.root / "steps"
-        says.unlink(missing_ok=True)
-        command = [sys.executable, "-c", STOPS, str(number), when, str(says), *self.command(*words)[1:]]
-        done = run_program(command, timeout=60, input=given, capture_output=True, cwd=REPO)
-        return done.returncode, int(says.read_text()) if says.exists() else None
+        """The same. Gives back the end of the program, and how many steps a whole run has."""
+        done = self.call(*words, given=given, number=number, when=when)
+        return done.code, done.steps
 
     def keep(self):
         """Puts both folders aside. `back_to` brings them back as they were."""
@@ -224,3 +230,70 @@ class Trial(unittest.TestCase):
                 elif path.name != ".release.lock":
                     found[str(path)] = hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
         return found
+
+
+class Line(Trial):
+    """Versions that come one after the other, by `put` or by `take`, and that can be dead."""
+
+    def setUp(self):
+        super().setUp()
+        self.dead, self.versions, self.chain = set(), {}, []
+
+    def status(self):
+        return 500 if self.now() in self.dead else 401
+
+    def now(self):
+        link = self.at / "now"
+        return link.readlink().name if link.is_symlink() else None
+
+    def version(self, seed):
+        """The next version. Its commit comes after the one of the version before it."""
+        made = Version(seed)
+        made.content, made.name = made.commit(self.chain[-1:] and [self.chain[-1].name])
+        parts = {"house": "house", "hue-reader": "hue-reader", "panel/index.html": "panel"}
+        made.files = {path: f"{word} {seed}\n" for path, word in parts.items()}
+        self.chain.append(made)
+        self.versions[made.name] = made
+        return made
+
+    def put_words(self, made):
+        words = ["put", made.name]
+        for part, data in (("programs", made.programs), ("panel", made.panel)):
+            path = self.root / f"{part}-{made.name}.tar.gz"
+            path.write_bytes(data)
+            words += [path, hashlib.sha256(data).hexdigest()]
+        return words
+
+    def take_input(self, made):
+        commits = [one.content for one in self.chain[:self.chain.index(made) + 1]][-2:]
+        return pack(made.parts(*reversed(commits)).items())
+
+    def there(self, *seeds, taken=False):
+        """These versions are put or taken, one after the other."""
+        for seed in seeds:
+            made = self.version(seed)
+            if taken:
+                self.good("take", given=self.take_input(made))
+            else:
+                self.good(*self.put_words(made))
+
+    def check_folders(self):
+        """Each folder with the name of a commit is whole."""
+        for path in self.at.iterdir():
+            if COMMIT.fullmatch(path.name):
+                files = [file for file in path.rglob("*") if file.is_file()]
+                found = {file.relative_to(path).as_posix(): file.read_text() for file in files}
+                self.assertEqual(found, self.versions[path.name].files)
+
+    def stopped_put(self):
+        """Two versions are there, and the put of a third one is stopped as soon as `now` leads to it.
+
+        Gives back what was there before."""
+        self.there("one", "two")
+        kept, made = self.keep(), self.version("three")
+        words, step = self.put_words(made), 0
+        while self.now() != made.name:
+            step += 1
+            self.back_to(kept)
+            self.assertEqual(self.steps(*words, number=step, when="after"), (-9, None))
+        return kept
