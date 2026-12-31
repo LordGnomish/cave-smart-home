@@ -1,0 +1,207 @@
+name: release
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - '.github/workflows/release.yml'
+      - 'house/check/whole_house.py'
+      - 'house/Cargo.lock'
+      - 'hue-reader/Cargo.lock'
+permissions:
+  contents: read
+concurrency:
+  # One group per commit: two pushes one after the other both run to the end.
+  group: release-${{ github.sha }}
+  cancel-in-progress: false
+env:
+  HOUSE_VERSION: ${{ github.sha }}
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      programs: ${{ steps.programs.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: The two Rust toolchains
+        shell: bash
+        run: |
+          set -euo pipefail
+          for program in house hue-reader; do
+            (
+              cd "$program"
+              toolchain=$(python3 -c 'import tomllib; print(tomllib.load(open("rust-toolchain.toml", "rb"))["toolchain"]["channel"])')
+              rustup toolchain install "$toolchain"
+            )
+          done
+      - name: Build both programs once
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd house && cargo build --locked --release)
+          (cd hue-reader && cargo build --locked --release)
+      - name: Only the allowed libraries and GLIBC symbols
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - house/target/release/house hue-reader/target/release/hue-reader <<'PY'
+          import re
+          import subprocess
+          import sys
+
+          allowed = {"libgcc_s.so.1", "libc.so.6", "libm.so.6", "ld-linux-x86-64.so.2"}
+          failed = False
+          for program in sys.argv[1:]:
+              dynamic = subprocess.check_output(["objdump", "-p", program], text=True)
+              for line in dynamic.splitlines():
+                  fields = line.split()
+                  if len(fields) == 2 and fields[0] == "NEEDED" and fields[1] not in allowed:
+                      print(f"::error::{program} needs {fields[1]}")
+                      failed = True
+                  if "Requesting program interpreter:" in line:
+                      interpreter = fields[-1]
+                      if interpreter.rsplit("/", 1)[-1] != "ld-linux-x86-64.so.2":
+                          print(f"::error::{program} uses interpreter {interpreter}")
+                          failed = True
+              symbols = subprocess.check_output(["objdump", "-T", program], text=True)
+              for line in symbols.splitlines():
+                  match = re.search(r"\bGLIBC_(\d+)\.(\d+)", line)
+                  if match and (int(match.group(1)), int(match.group(2))) > (2, 41):
+                      print(f"::error::{program}: {line.strip()}")
+                      failed = True
+          if failed:
+              sys.exit(1)
+          PY
+      - name: The programs as they go out
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B house/check/whole_house.py house/target/release/house --real-clock
+          set +e
+          hue-reader/target/release/hue-reader
+          status=$?
+          set -e
+          if [[ $status -ne 1 ]]; then
+            echo "::error::hue-reader ended with $status instead of 1"
+            exit 1
+          fi
+      - name: Pack the programs and prepare the two lock files
+        shell: bash
+        run: |
+          set -euo pipefail
+          commit_time=$(git log -1 --format=%ct HEAD)
+          dist="$RUNNER_TEMP/programs-dist"
+          pack="$RUNNER_TEMP/programs-pack"
+          locks="$RUNNER_TEMP/programs-locks"
+          rm -rf "$dist" "$pack" "$locks"
+          mkdir -p "$dist" "$pack" "$locks/house" "$locks/hue-reader"
+          install -m 0755 house/target/release/house "$pack/house"
+          install -m 0755 hue-reader/target/release/hue-reader "$pack/hue-reader"
+          printf '%s\n' house hue-reader | LC_ALL=C sort > "$RUNNER_TEMP/programs-files"
+          (cd "$pack" && tar --no-recursion --sort=name --owner=0 --group=0 --numeric-owner \
+            --mtime="@$commit_time" --files-from="$RUNNER_TEMP/programs-files" -cf -) | gzip -n > "$dist/programs.tar.gz"
+          cp house/Cargo.lock "$locks/house/Cargo.lock"
+          cp hue-reader/Cargo.lock "$locks/hue-reader/Cargo.lock"
+      - name: Source SBOM (not installed model/runtime SBOM)
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56
+        with:
+          path: ${{ runner.temp }}/programs-locks
+          format: cyclonedx-json
+          output-file: ${{ runner.temp }}/programs-dist/programs.cdx.json
+          syft-version: v1.58.0
+          upload-artifact: "false"
+          upload-release-assets: "false"
+          dependency-snapshot: "false"
+      - name: The three files of the release
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP/programs-dist/programs.cdx.json" <<'PY'
+          import json
+          import sys
+          import tomllib
+
+          with open(sys.argv[1], encoding="utf-8") as stream:
+              sbom = json.load(stream)
+          names = {component.get("name") for component in sbom.get("components", [])}
+          for program in ("house", "hue-reader"):
+              with open(f"{program}/Cargo.toml", "rb") as stream:
+                  package_name = tomllib.load(stream)["package"]["name"]
+              if package_name not in names:
+                  print(f"::error::programs.cdx.json names no package of {program}: {package_name}")
+                  sys.exit(1)
+          PY
+          (cd "$RUNNER_TEMP/programs-dist" && sha256sum programs.tar.gz programs.cdx.json > SHA256SUMS)
+      - name: Upload the three files as the artifact of this run
+        id: programs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: programs-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/programs-dist/programs.tar.gz
+            ${{ runner.temp }}/programs-dist/programs.cdx.json
+            ${{ runner.temp }}/programs-dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7
+  publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: The tag must not be there yet
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="build-${GITHUB_SHA}"
+          # This list is empty when there is none, so every other failure of the question ends the job too.
+          if [[ "$(gh api "repos/${GITHUB_REPOSITORY}/git/matching-refs/tags/${tag}" --jq length)" != 0 ]]; then
+            echo "::error::${tag} is there already, nothing is changed"
+            exit 1
+          fi
+      - name: The three files as the artifact of exactly this run
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          artifact-ids: ${{ needs.build.outputs.programs }}
+          digest-mismatch: error
+          path: ${{ runner.temp }}/programs
+      - name: SHA256SUMS once more
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "${RUNNER_TEMP}/programs"
+          sha256sum --check SHA256SUMS
+      - name: Sign as what was built
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        with:
+          subject-path: ${{ runner.temp }}/programs/programs.tar.gz
+      - name: Sign with the list of packages
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        with:
+          subject-path: ${{ runner.temp }}/programs/programs.tar.gz
+          sbom-path: ${{ runner.temp }}/programs/programs.cdx.json
+      - name: Pre-release at exactly this commit with the three files
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="build-${GITHUB_SHA}"
+          gh release create "$tag" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "${GITHUB_SHA}" \
+            --title "$tag" \
+            --notes "Programs built and signed by the release workflow out of ${GITHUB_SHA}." \
+            --prerelease \
+            "${RUNNER_TEMP}/programs/programs.tar.gz" \
+            "${RUNNER_TEMP}/programs/programs.cdx.json" \
+            "${RUNNER_TEMP}/programs/SHA256SUMS"

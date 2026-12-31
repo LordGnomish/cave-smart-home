@@ -2,6 +2,7 @@
 it, start it again, and say what was wrong. It sees the house only from outside, and watch.py judges what comes.
 
     python3 -B house/check/whole_house.py PROGRAM
+    python3 -B house/check/whole_house.py PROGRAM --real-clock
 """
 import contextlib
 import hashlib
@@ -194,6 +195,12 @@ class Visit:
         if self.process.poll() is not None:
             raise CheckError("the program has ended by itself")
 
+    def kernel_clock_is_not_set(self):
+        """A real program answers 503 until the kernel says that its clock was set."""
+        self.need_the_program()
+        with answer_to(self.port, target("values"), "ada", 10) as answer:
+            return answer.status == 503
+
     def ask_by_hand(self, questions):
         """Each question has a connection of its own."""
         for wanted, request in questions:
@@ -268,7 +275,8 @@ class Visit:
 
 
 def main():
-    if len(sys.argv) != 2:
+    real_clock = len(sys.argv) == 3 and sys.argv[2] == "--real-clock"
+    if len(sys.argv) != 2 and not real_clock:
         print("usage: whole_house.py PROGRAM")
         return 1
     port = free_port()
@@ -277,8 +285,13 @@ def main():
     try:
         with tempfile.TemporaryDirectory(prefix="whole-house-") as folder:
             settings, book = write_files(Path(folder).resolve(), port)
-            command = [os.path.abspath(sys.argv[1]), "run", str(settings), "clock-is-set"]
+            command = [os.path.abspath(sys.argv[1]), "run", str(settings)]
+            if not real_clock:
+                command.append("clock-is-set")
             with first.of(command):
+                if real_clock and first.kernel_clock_is_not_set():
+                    print("the kernel of this machine does not say that its clock was set")
+                    return 1
                 # The lines come first. The questions by hand take two seconds, and by then the first news is over.
                 first.open_lines()
                 first.ask_by_hand(questions_by_hand())
