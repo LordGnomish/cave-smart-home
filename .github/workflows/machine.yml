@@ -1,14 +1,7 @@
 name: machine
 
 on:
-  pull_request:
-    paths:
-      - "deploy/**"
-      - "house/**"
-      - "hue-reader/**"
-      - "examples/hue-answers/**"
-      - security/run_program.py
-      - .github/workflows/machine.yml
+  pull_request: # Always, because main waits for it. The proofs of native-proof.yml take longer.
   push:
     branches: [main]
 
@@ -18,16 +11,6 @@ permissions:
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
-
-# Whoever adds a trial names it here. A trial that is not named, and a name without its trial, stop the job.
-env:
-  TESTS: >-
-    deploy/test_end_seen.py deploy/test_house_release.py deploy/test_house_release_not_well.py
-    deploy/test_put_refuses.py deploy/test_settle.py deploy/test_stopped.py deploy/test_take_forward.py deploy/test_take_list.py
-    deploy/test_take_refuses.py deploy/test_what_is_needed.py
-  TRIALS: >-
-    deploy/check/then_answers.py deploy/check/then_closed.py deploy/check/then_lamps.py
-    deploy/check/then_settled.py
 
 jobs:
   machine:
@@ -43,7 +26,7 @@ jobs:
         run: |
           set -euo pipefail
           export LC_ALL=C
-          tr -s ' ' '\n' <<< "$TESTS $TRIALS" | sed '/^$/d' | sort > "$RUNNER_TEMP/named"
+          grep -v '^#' deploy/check/trials.txt | sort > "$RUNNER_TEMP/named"
           find deploy -name 'test_*.py' -o -path 'deploy/check/then_*.py' | sort > "$RUNNER_TEMP/found"
           diff -u "$RUNNER_TEMP/named" "$RUNNER_TEMP/found"
 
@@ -84,13 +67,14 @@ jobs:
 
       # Check failures must not skip later checks, but setup failures must.
       - name: Run the tests of the release program, and none is skipped
-        if: ${{ !cancelled() && steps.caddy.outcome == 'success' && env.TESTS != '' }}
+        if: ${{ !cancelled() && steps.caddy.outcome == 'success' }}
         run: |
           set -euo pipefail
-          read -ra tests <<< "$TESTS"
+          mapfile -t tests < <(grep '^deploy/test_' deploy/check/trials.txt)
+          test "${#tests[@]}" -gt 0
           if ! sudo python3 -B -m unittest -v "${tests[@]}" 2>&1 | tee "$RUNNER_TEMP/tests.log" \
               || grep -q '\.\.\. skipped' "$RUNNER_TEMP/tests.log"; then
-            echo "the tests: $TESTS" >> "$RUNNER_TEMP/machine-failed-checks"
+            echo "the tests: ${tests[*]}" >> "$RUNNER_TEMP/machine-failed-checks"
             exit 1
           fi
 
@@ -104,11 +88,12 @@ jobs:
             exit 1
           fi
 
-      - name: Run each trial that follows, in the order of its name
-        if: ${{ !cancelled() && steps.machine.outcome == 'success' && env.TRIALS != '' }}
+      - name: Run each trial that follows, in the order of the list
+        if: ${{ !cancelled() && steps.machine.outcome == 'success' }}
         run: |
           set -euo pipefail
-          read -ra trials <<< "$TRIALS"
+          mapfile -t trials < <(grep '^deploy/check/then_' deploy/check/trials.txt)
+          test "${#trials[@]}" -gt 0
           failed=0
           for trial in "${trials[@]}"; do
             echo "::group::$trial"
@@ -135,10 +120,13 @@ jobs:
           cat "$failures"
           exit 1
 
-      - name: Show service states and journals after a failure
-        if: ${{ failure() }}
+      - name: Show service states and journals after a failed check
+        if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
+          if [[ ! -s "$RUNNER_TEMP/machine-failed-checks" ]]; then
+            exit 0
+          fi
           for service in house.service hue-reader.service caddy.service; do
             echo "::group::$service state"
             sudo systemctl status --no-pager --lines=0 "$service" || true

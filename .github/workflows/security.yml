@@ -80,20 +80,20 @@ jobs:
           python3 -m unittest discover -s security -p 'test_check_scan_paths.py' -v
           python3 security/check_scan_paths.py prepare > "$scan_dir/inventory.json"
           scan() {
-            # The name of the list, the number of its files, and its Semgrep rules.
+            # The name of the list, and its Semgrep rules. The last line says whether exactly these files were scanned.
             python3 security/check_scan_paths.py targets "$scan_dir/inventory.json" "$1" > "$scan_dir/targets.z"
             mapfile -d '' -t targets < "$scan_dir/targets.z"
-            test "${#targets[@]}" -eq "$2"
+            test "${#targets[@]}" -gt 0
             sg=0
-            timeout 300 docker run --rm --platform linux/amd64 --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g -e HOME=/tmp -e XDG_CACHE_HOME=/tmp -e SEMGREP_SETTINGS_FILE=/tmp/semgrep.yml -e PYTHONDONTWRITEBYTECODE=1 --tmpfs /tmp:rw,nosuid,nodev,size=256m -v "$GITHUB_WORKSPACE:/src:ro" -w /src --entrypoint semgrep semgrep/semgrep@sha256:0c0fe9fef107f51e1f5b14be4214f6763da376af817efef17e30a859671dbdf9 scan --config "/src/security/$3" --strict --error --metrics=off --disable-version-check --disable-nosem --no-git-ignore --json "${targets[@]}" > "$scan_dir/semgrep.json" 2> "$scan_dir/semgrep.stderr" || sg=$?
+            timeout 300 docker run --rm --platform linux/amd64 --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g -e HOME=/tmp -e XDG_CACHE_HOME=/tmp -e SEMGREP_SETTINGS_FILE=/tmp/semgrep.yml -e PYTHONDONTWRITEBYTECODE=1 --tmpfs /tmp:rw,nosuid,nodev,size=256m -v "$GITHUB_WORKSPACE:/src:ro" -w /src --entrypoint semgrep semgrep/semgrep@sha256:0c0fe9fef107f51e1f5b14be4214f6763da376af817efef17e30a859671dbdf9 scan --config "/src/security/$2" --strict --error --metrics=off --disable-version-check --disable-nosem --no-git-ignore --json "${targets[@]}" > "$scan_dir/semgrep.json" 2> "$scan_dir/semgrep.stderr" || sg=$?
             bd=0
             # Without --quiet, Bandit writes how far it is in front of its answer as soon as there are more than 50 files.
             timeout 300 docker run --rm --platform linux/amd64 --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 128 --memory 1g -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 --tmpfs /tmp:rw,nosuid,nodev,size=128m -v "$GITHUB_WORKSPACE:/src:ro" -w /src ghcr.io/pycqa/bandit/bandit@sha256:4b6ba8848ae70f39f350fbe7210c644b977f54142267a79c62d8b3ce6d472482 -r "${targets[@]}" --severity-level all --confidence-level all --ignore-nosec --quiet -f json > "$scan_dir/bandit.json" 2> "$scan_dir/bandit.stderr" || bd=$?
             printf '%s: Semgrep exit=%d, Bandit exit=%d\n' "$1" "$sg" "$bd"
             python3 security/check_scan_paths.py verify "$scan_dir/inventory.json" "$sg" "$scan_dir/semgrep.json" "$bd" "$scan_dir/bandit.json" "$1"
           }
-          scan references 9 semgrep.yml
-          scan helpers 52 semgrep-helpers.yml
+          scan references semgrep.yml
+          scan helpers semgrep-helpers.yml
   source-provenance:
     needs: [security-gates, python-scan-coverage]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'LordGnomish/cave-smart-home'

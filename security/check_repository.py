@@ -42,37 +42,24 @@ CARGO_PACKAGE = frozenset({'name', 'edition', 'license'})
 CARGO_WORDS = frozenset({'version', 'features', 'default-features'})
 APPLICATION_MODULES = frozenset({'idm_reference', 'hue_reference', 'goe_reference', 'mcp_reference', 'homeassistant_reference', 'zehnder_reference', 'adapter_envelope', 'sma_reference', 'reconcile'})
 HAS_PYTHON_REFERENCE = True
-# Tests and tools are not part of the nine application modules.
-REFERENCE_TESTS = frozenset({
-    'tests/admission_support.py', 'tests/test_config_bounds.py',
-    'tests/test_goe_decoder_contract.py', 'tests/test_homeassistant_observation_contract.py',
-    'tests/test_hue_decoder_contract.py', 'tests/test_hue_reference.py',
-    'tests/test_idm_decoder_contract.py', 'tests/test_idm_mcp_projection.py',
-    'tests/test_json_like_python.py',
-    'tests/test_malformed_startup_rejection.py', 'tests/test_mcp_readonly_smoke.py',
-    'tests/test_mcp_stdio_framing.py', 'tests/test_native_tests.py', 'tests/test_plain_rust.py',
-    'tests/test_planner_safety_guards.py',
-    'tests/test_reference.py', 'tests/test_shared_clock.py', 'tests/test_sma_decoder_contract.py',
-    'tests/test_zehnder_decoder_contract.py', 'tests/test_zehnder_mcp_projection.py',
-    'tests/test_zehnder_room_humidity_projection.py',
-})
-GUARD_TOOLS = frozenset({'security/check_repository.py', 'security/test_repository_guard.py',
-                         'security/check_scan_paths.py', 'security/test_check_scan_paths.py',
-                         'security/run_program.py', 'security/test_run_program.py',
-                         'security/test_two_lists.py', 'scripts/native_tests.py', 'scripts/plain_rust.py'})
-# The check of the whole running house from outside, and the contract that it holds the house to.
-CHECK_OF_THE_HOUSE = frozenset({'contracts/home_2.py', 'house/check/watch.py', 'house/check/test_watch.py',
-                                'house/check/whole_house.py', 'house/check/test_whole_house.py'})
-# What brings a new version onto the machine at home. The owner starts it as root.
-DEPLOYMENT = frozenset({'deploy/house_release.py', 'deploy/release_trial.py', 'deploy/check/on_a_machine.py',
-                        'deploy/check/then_answers.py', 'deploy/check/then_closed.py', 'deploy/check/then_lamps.py',
-                        'deploy/check/then_settled.py', 'deploy/test_end_seen.py',
-                        'deploy/test_house_release.py', 'deploy/test_house_release_not_well.py', 'deploy/test_put_refuses.py',
-                        'deploy/test_settle.py', 'deploy/test_stopped.py', 'deploy/test_take_forward.py', 'deploy/test_take_list.py',
-                        'deploy/test_take_refuses.py', 'deploy/test_what_is_needed.py'})
 # The scanners get two lists with rules of their own. Those for the references are stricter.
 REFERENCES = frozenset(f'{m}.py' for m in APPLICATION_MODULES)
-HELPERS = REFERENCE_TESTS | GUARD_TOOLS | CHECK_OF_THE_HOUSE | DEPLOYMENT
+
+
+class GuardError(ValueError):
+    pass
+
+
+def read_helpers(text: str) -> frozenset[str]:
+    """The tools and the tests, sorted, and each one once. None of them is in the root folder: there are the application
+    modules, and they never get the rules for tools."""
+    names = [line for line in text.splitlines() if not line.startswith("#")]
+    if names != sorted(set(names)) or not all(re.fullmatch(r"([a-z-]+/)+[a-z0-9_]+\.py", name) for name in names):
+        raise GuardError("security/helpers.txt has the tools and the tests in their folders, sorted, and each one once")
+    return frozenset(names)
+
+
+HELPERS = read_helpers(Path(__file__).with_name("helpers.txt").read_text(encoding="utf-8"))
 APPROVED_PYTHON_PATHS = REFERENCES | HELPERS
 
 RULES = (
@@ -84,10 +71,6 @@ RULES = (
         r"""(?ix)\b(?:api[_-]?key|client[_-]?secret|access[_-]?token|password)\s*[:=]\s*['"][A-Za-z0-9_./+\-=]{12,}['"]"""
     )),
 )
-
-
-class GuardError(ValueError):
-    pass
 
 
 def is_rust_manifest(p: PurePosixPath) -> bool:
