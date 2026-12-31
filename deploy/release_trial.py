@@ -65,7 +65,8 @@ finally:
 # from then on.
 # While a unit has no main process, left/UNIT says the rest, if it is there: its state, its control process, and the
 # group of its processes. What the kernel says about that group lies in groups/.
-# A `restart` that nobody has asked for with the second lock is a line of its own in calls.
+# A `restart` that nobody has asked for with the second lock is a line of its own in calls, and looks has the time of
+# each `show`.
 SYSTEMCTL = """#!/bin/sh
 here=${0%/*}
 echo "$*" >> "$here/calls"
@@ -79,6 +80,7 @@ process() {
     ln -s "$(readlink "$here/at/now" | sed "s|^|$here/at/|")/${1%.service}" "$here/proc/$number/exe"
 }
 word=
+[ "$does" = show ] && date +%s.%N >> "$here/looks"
 [ "$does" = restart ] && flock -n "$here/at/.release.start" true && echo "nobody asks for this start" >> "$here/calls"
 if [ "$does" = restart ] || [ "$does" = stop ]; then
     if [ -s "$here/plan" ]; then

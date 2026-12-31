@@ -266,6 +266,13 @@ class Needed(Line):
         self.ends(done, 1, True)
         self.assertEqual(done.says.count(f"({HOUSE} does not run)"), 2)
 
+    def test_three_seconds_lie_between_two_looks(self):
+        """The one test in which the clock of the program does not run faster."""
+        self.speed = 1
+        self.there("one")
+        first, second = map(float, (self.root / "looks").read_text().split())
+        self.assertGreater(second - first, 2.9)
+
     def test_house_does_not_run(self):
         """Somebody answers at its port, but the service has no process."""
         self.there("one", "two")
