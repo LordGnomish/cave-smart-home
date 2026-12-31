@@ -60,9 +60,12 @@ def pack(archive, files):
     with tarfile.open(archive, "w:gz") as tar:
         for path, name in files:
             tar.add(path, arcname=name)
+def is_ours(place, port):
+    """Whether somebody who listens there is in the way of the house or of Caddy. Another loopback address is not."""
+    return port in ("80", "443", "8080") and (place == "127.0.0.1" or not place.startswith("127."))
 def preamble():
     listeners = run(["/usr/bin/ss", "-H", "-l", "-n", "-t", "-p"], timeout=30).stdout.splitlines()
-    taken = [line for line in listeners if line.split()[3].rsplit(":", 1)[-1] in ("80", "443", "8080")]
+    taken = [line for line in listeners if is_ours(*line.split()[3].rsplit(":", 1))]
     if taken:
         raise StepError("somebody else listens there already: " + " | ".join(taken))
     if not Path("/usr/local/bin/caddy").is_file() or not Path("/usr/sbin/nft").is_file():
@@ -139,14 +142,16 @@ def nftables_rules():
     run(["/usr/bin/systemctl", "enable", "nftables"], timeout=60)
     return "house.nft loaded and included, nftables enabled"
 def caddy_files(tmp):
-    put("Caddyfile", "/etc/caddy/Caddyfile")
+    # Some machines of GitHub have a program of their own at 127.0.0.2, port 443. So here Caddy takes only 127.0.0.1.
+    first, rest = (DEPLOY / "Caddyfile").read_text().split("    admin off\n")
+    Path("/etc/caddy/Caddyfile").write_text(first + "    admin off\n    default_bind 127.0.0.1\n" + rest)
     Path("/etc/caddy/house.env").write_text(CADDY_VALUES)
     gid = grp.getgrnam("caddy").gr_gid
     for name, mode in (("home.crt", "644"), ("home.key", "640")):
         run(["/usr/bin/install", "-m", mode, str(tmp / name), f"/etc/caddy/{name}"], timeout=30)
         os.chown(f"/etc/caddy/{name}", 0, gid)
     run(["/usr/bin/systemctl", "start", "caddy.service"], timeout=60)
-    return "Caddyfile, home.crt 0644 and home.key 0640 root:caddy, caddy started"
+    return "Caddyfile with one line more, home.crt 0644 and home.key 0640 root:caddy, caddy started"
 def the_book(tmp, sums):
     run(["/usr/bin/install", "-d", "/opt/house/first"], timeout=30)
     run(["/usr/bin/tar", "-xzf", str(tmp / "programs.tar.gz"), "-C", "/opt/house/first", "house"], timeout=60)
