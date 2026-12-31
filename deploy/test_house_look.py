@@ -157,9 +157,11 @@ class OneOfEach(Looks):
         self.says()
         (self.etc / "caddy/home.crt").unlink()
         (self.etc / "caddy/home.key").write_text("new\n")
+        (self.etc / "caddy").chmod(0o700)
         self.says()
         (self.etc / "caddyfile").write_text("no part of the folder\n")
-        self.says("/etc/caddyfile is new")
+        (self.etc / "house/settings.json.old").write_text("another file\n")
+        self.says("/etc/caddyfile is new", "/etc/house/settings.json.old is new")
 
     def test_the_list_of_the_home_changes(self):
         names = self.etc / "house/owner.list"
@@ -260,8 +262,9 @@ class AtWork(Looks):
             self.assertEqual((done.code, done.says), (1, f"{STUCK}\n"))
 
     def test_a_command_that_comes_meanwhile(self):
-        """Half of what it sees is new then, so it says nothing."""
+        """Half of what it sees is new then, so it says nothing, also not what is really wrong."""
         self.remembers()
+        (self.etc / "hosts").write_text("two\n")
         for path in (self.at / "counter.json", self.last / "left.json"):
             (self.root / "meanwhile").write_text(f"cp {path} {path}.new\nmv {path}.new {path}\n")
             done = self.call("look")

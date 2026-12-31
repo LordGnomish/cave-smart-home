@@ -11,6 +11,7 @@ deploy/test_house_release_not_well.py
 deploy/test_kept.py
 deploy/test_left.py
 deploy/test_loaded.py
+deploy/test_make_version.py
 deploy/test_offered.py
 deploy/test_parcel.py
 deploy/test_put_refuses.py

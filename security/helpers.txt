@@ -11,6 +11,7 @@ deploy/house_release.py
 deploy/kept.py
 deploy/left.py
 deploy/loaded.py
+deploy/make_version.py
 deploy/offered.py
 deploy/offered_trial.py
 deploy/parcel.py
@@ -23,6 +24,7 @@ deploy/test_house_release_not_well.py
 deploy/test_kept.py
 deploy/test_left.py
 deploy/test_loaded.py
+deploy/test_make_version.py
 deploy/test_offered.py
 deploy/test_parcel.py
 deploy/test_put_refuses.py
@@ -36,6 +38,7 @@ deploy/test_version.py
 deploy/test_what_is_needed.py
 deploy/test_yes.py
 deploy/version.py
+deploy/version_trial.py
 deploy/yes_trial.py
 house/check/test_watch.py
 house/check/test_whole_house.py
