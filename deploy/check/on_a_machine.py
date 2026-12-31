@@ -5,6 +5,7 @@ import http.client
 import os
 from pathlib import Path
 import pwd
+import socket
 import sys
 import tarfile
 import tempfile
@@ -60,6 +61,10 @@ def pack(archive, files):
         for path, name in files:
             tar.add(path, arcname=name)
 def preamble():
+    listeners = run(["/usr/bin/ss", "-H", "-l", "-n", "-t", "-p"], timeout=30).stdout.splitlines()
+    taken = [line for line in listeners if line.split()[3].rsplit(":", 1)[-1] in ("80", "443", "8080")]
+    if taken:
+        raise StepError("somebody else listens there already: " + " | ".join(taken))
     if not Path("/usr/local/bin/caddy").is_file() or not Path("/usr/sbin/nft").is_file():
         raise StepError("caddy at /usr/local/bin/caddy or nft is not on the machine")
     run(["/usr/bin/install", "-d", "/var/lib/house", "/var/lib/house-last"], timeout=30)
@@ -166,9 +171,11 @@ def running():
         with contextlib.closing(http.client.HTTPConnection("127.0.0.1", 8080, timeout=5)) as connection:
             with contextlib.suppress(OSError):
                 connection.request("GET", "/api/home/v2/names")
-                return f"both are active, and the house says {connection.getresponse().status}"
+                status = connection.getresponse().status
+                socket.create_connection(("127.0.0.1", 443), timeout=5).close()
+                return f"both are active, the house says {status}, and somebody listens at port 443"
         time.sleep(2)
-    raise StepError("the house does not answer at 127.0.0.1:8080")
+    raise StepError("nobody answers at 127.0.0.1, port 8080 or port 443")
 def main(argv):
     if len(argv) != 3:
         print("usage: sudo python3 -I deploy/check/on_a_machine.py HOUSE HUE_READER")

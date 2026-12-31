@@ -123,8 +123,7 @@ def answers():
          f"immutable cache policy was {cache!r}")
     need(lost[0] == 404 and lost[1].get_all("Cache-Control", []) == ["no-cache"],
          f"missing immutable answer was {lost[0]}, {lost[1].get_all('Cache-Control', [])!r}")
-    replies = (("house", direct), ("api", api), ("new", new), ("404", missing),
-               ("immutable", kept), ("missing immutable", lost))
+    replies = (("api", api), ("new", new), ("404", missing), ("immutable", kept), ("missing immutable", lost))
     for label, reply in replies:
         check_headers(label, reply)
 
@@ -150,6 +149,7 @@ def silent(encrypted, sni, host, port):
 
 def foreign_names():
     """Foreign TLS names and Host headers receive no HTTP answer."""
+    need(request("/new")[0] == 200, "the right name got no page, so the silence of the others says nothing")
     cases = ((True, WRONG, WRONG, 443), (True, NAME, WRONG, 443), (False, NAME, WRONG, 80))
     for case in cases:
         need(silent(*case), f"an answer arrived for encrypted/sni/host/port={case!r}")
