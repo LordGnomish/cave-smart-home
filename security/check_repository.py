@@ -62,7 +62,7 @@ GUARD_TOOLS = frozenset({'security/check_repository.py', 'security/test_reposito
 CHECK_OF_THE_HOUSE = frozenset({'contracts/home_2.py', 'house/check/watch.py', 'house/check/test_watch.py',
                                 'house/check/whole_house.py', 'house/check/test_whole_house.py'})
 # What brings a new version onto the machine at home. The owner starts it as root.
-DEPLOYMENT = frozenset({'deploy/house_release.py', 'deploy/check/on_a_machine.py',
+DEPLOYMENT = frozenset({'deploy/house_release.py', 'deploy/release_trial.py', 'deploy/check/on_a_machine.py',
                         'deploy/check/then_answers.py', 'deploy/check/then_closed.py',
                         'deploy/test_house_release.py', 'deploy/test_house_release_not_well.py'})
 # The scanners get two lists with rules of their own. Those for the references are stricter.
