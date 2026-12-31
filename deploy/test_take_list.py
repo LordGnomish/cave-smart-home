@@ -78,6 +78,12 @@ class TakeList(Trial):
                 self.assertEqual(self.taken(), [number, its_number])
                 newest, number = after, its_number
 
+    def test_the_owner_says_which_one_was_the_last(self):
+        self.comes(self.first)
+        self.comes(self.second, self.first)
+        self.good("last-was", self.h1, given=b"yes\n")
+        self.assertEqual(self.taken(), [self.h1])
+
     def test_the_folder_of_the_list(self):
         def link():
             self.last.rename(self.root / "moved")
@@ -120,6 +126,9 @@ class TakeList(Trial):
                 if its_number not in self.taken():
                     self.comes(after, newest)
                 self.assertEqual(self.taken(), [*before, its_number])
+                self.assertIn(its_number, self.shown())
+                left = {path.name for path in self.at.iterdir() if path.name.startswith(".")}
+                self.assertEqual(left, {".release.lock"})
                 newest, number = after, its_number
 
     def test_the_very_first_one_without_a_sign_of_life(self):
@@ -128,6 +137,7 @@ class TakeList(Trial):
         self.refused("sudo -u house /opt/house/now/house first /etc/house/settings.json", done)
         self.assertIn("systemctl start house.service hue-reader.service", done.says)
         self.assertEqual((self.at / "now").readlink().name, self.h1)
+        self.assertEqual(self.shown(), {self.h1})
         self.assertFalse(self.list.exists())
         self.answer = 401
         for _ in range(2):
