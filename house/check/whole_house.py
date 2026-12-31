@@ -2,6 +2,7 @@
 it, start it again, and say what was wrong. It sees the house only from outside, and watch.py judges what comes.
 
     python3 -B house/check/whole_house.py PROGRAM
+    python3 -B house/check/whole_house.py PROGRAM --real-clock
 """
 import contextlib
 import hashlib
@@ -38,25 +39,35 @@ def mark_of(session):
 
 
 def write_files(folder, port):
-    """The settings and the book. Cy has lost the key. One session of ada is closed, one was not used for a month."""
+    """The settings, and the book with its second file. Cy has lost the key, and one session of ada was closed, so these
+    two do not stand there any more. One session of ada was not used for a month."""
     now = int(time.time() * 1000)
     hour, month = 3_600_000, 31 * 86_400_000
 
-    def session(name, person, began=now - hour, last_used=now, closed=False):
-        return {"mark": mark_of(name), "person": person, "began": began, "last_used": last_used, "closed": closed,
-                "last_yes": None}
+    def person(name, number, rooms, has_key=True):
+        keys = [{"id": f"key{number}", "made": 0, "passkey": "{}"}] if has_key else []
+        return {"id": name, "name": name.title(), "handle": "A" * 20 + str(number) + "A", "owner": name == "ada",
+                "rooms": rooms, "keys": keys}
 
-    settings, book = folder / "settings.json", folder / "book.json"
-    settings.write_text(json.dumps({"address": ADDRESS, "port": port, "book": str(book), "home": "invented"}))
-    book.write_text(json.dumps({"form": "house-book-1", "latest": now, "people": [
-        {"id": "ada", "owner": True, "rooms": None, "key_taken_away": None},
-        {"id": "ben", "owner": False, "rooms": sorted(SEES["ben"]), "key_taken_away": None},
-        {"id": "cy", "owner": False, "rooms": None, "key_taken_away": now - hour // 2},
+    def session(name, person, key, began=now - hour, last_used=now):
+        return {"mark": mark_of(name), "person": person, "key": key, "began": began, "last_used": last_used,
+                "last_yes": began}
+
+    settings, book, last = folder / "settings.json", folder / "book.json", folder / "last.json"
+    settings.write_text(json.dumps({"address": ADDRESS, "port": port, "book": str(book), "last_book": str(last),
+                                    "machine": str(folder / "machine"), "home": "invented"}))
+    text = json.dumps({"form": "house-book-2", "latest": now, "new_owner_key": None, "people": [
+        person("ada", 1, None), person("ben", 2, sorted(SEES["ben"])), person("cy", 3, None, has_key=False),
     ], "sessions": [
-        session("ada", "ada"), session("ben", "ben"), session("cy", "cy"), session("closed", "ada", closed=True),
-        session("expired", "ada", began=now - month - hour, last_used=now - month),
-    ]}))
-    for file in settings, book:
+        session("ada", "ada", "key1"), session("ben", "ben", "key2"),
+        session("expired", "ada", "key1", began=now - month - hour, last_used=now - month),
+    ]})
+    # The first book has the number 1 in front, and the second file says that it is the last one.
+    text = "1\n" + text
+    book.write_text(text)
+    stamp = {"number": 1, "sha256": hashlib.sha256(text.encode()).hexdigest()}
+    last.write_text(json.dumps({"form": "house-last-book-1", "last": stamp, "next": None}))
+    for file in settings, book, last:
         file.chmod(0o600)  # The house refuses a book that others may read.
     return settings, book
 
@@ -184,6 +195,12 @@ class Visit:
         if self.process.poll() is not None:
             raise CheckError("the program has ended by itself")
 
+    def kernel_clock_is_not_set(self):
+        """A real program answers 503 until the kernel says that its clock was set."""
+        self.need_the_program()
+        with answer_to(self.port, target("values"), "ada", 10) as answer:
+            return answer.status == 503
+
     def ask_by_hand(self, questions):
         """Each question has a connection of its own."""
         for wanted, request in questions:
@@ -258,8 +275,9 @@ class Visit:
 
 
 def main():
-    if len(sys.argv) != 2:
-        print("usage: whole_house.py PROGRAM")
+    real_clock = len(sys.argv) == 3 and sys.argv[2] == "--real-clock"
+    if len(sys.argv) != 2 and not real_clock:
+        print("usage: whole_house.py PROGRAM [--real-clock]")
         return 1
     port = free_port()
     first, second = Visit(port), Visit(port)
@@ -267,8 +285,13 @@ def main():
     try:
         with tempfile.TemporaryDirectory(prefix="whole-house-") as folder:
             settings, book = write_files(Path(folder).resolve(), port)
-            command = [os.path.abspath(sys.argv[1]), "run", str(settings), "clock-is-set"]
+            command = [os.path.abspath(sys.argv[1]), "run", str(settings)]
+            if not real_clock:
+                command.append("clock-is-set")
             with first.of(command):
+                if real_clock and first.kernel_clock_is_not_set():
+                    print("the kernel of this machine does not say that its clock was set")
+                    return 1
                 # The lines come first. The questions by hand take two seconds, and by then the first news is over.
                 first.open_lines()
                 first.ask_by_hand(questions_by_hand())
@@ -278,9 +301,10 @@ def main():
                 second.ask_by_hand([(200, question()), (401, question(person="expired")), (401, question(person="cy"))])
                 second.ask("ben", "names")
                 second.ask("ben", "values")
-                sessions = json.loads(book.read_text())["sessions"]
-                if [one["closed"] for one in sessions if one["mark"] == mark_of("expired")] != [True]:
-                    second.note("the expired session is not closed in the book")
+                # In front of the book stands its number, in a line of its own.
+                sessions = json.loads(book.read_text().partition("\n")[2])["sessions"]
+                if mark_of("expired") in [one["mark"] for one in sessions]:
+                    second.note("the expired session still stands in the book")
     except Exception as error:
         visit.note(error)
     wrong = sorted(first.watch.wrong)

@@ -48,8 +48,10 @@ state, only when freshness, weather, daylight, owner and pending-operation
 gates all allow it. It does not execute proposals.
 
 Optional: install the independent Python research product (not a Rattle binary)
-in an isolated Python environment with setuptools and wheel already available:
+in an isolated Python environment. The first line fetches what builds it, and only with the checksum that stands in
+`requirements.txt`. After that nothing comes from outside:
 ```sh
+python3 -m pip install --require-hashes --no-deps -r requirements.txt
 python3 -m pip install --no-index --no-build-isolation .
 cave-smart-home --config examples/synthetic.json
 cave-smart-home-mcp --config examples/synthetic.json

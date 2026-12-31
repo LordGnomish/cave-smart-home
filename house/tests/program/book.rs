@@ -5,16 +5,15 @@ use std::sync::mpsc;
 
 const NOT_KEPT: &str = "The book could not be written. Nobody gets an answer until it can.";
 
-/// A session that nobody has used for 31 days. The first question with it closes it.
-fn unused(number: usize, latest: u64) -> String {
-    session(&format!("unused-{number}"), "ada", latest - 90 * DAY, latest - 31 * DAY)
+/// A session that nobody has used for 31 days. The first question with it closes it. Nobody has more than sixteen.
+fn unused(number: usize, latest: u64) -> Session {
+    let person = format!("person-{}", number / 16);
+    session(&format!("unused-{number}"), &person, latest - 90 * DAY, latest - 31 * DAY)
 }
 
-/// Whether the session is closed in the book as it lies on the disk. Each session has a line of its own there.
-fn is_closed(house: &House, session: &str) -> bool {
-    let (mark, _) = session.split_once(',').unwrap();
-    let book = fs::read_to_string(house.book()).unwrap();
-    book.lines().any(|line| line.starts_with(mark) && line.contains(r#""closed":true"#))
+/// A session that is over does not stand in the book on the disk any more.
+fn is_closed(house: &House, session: &Session) -> bool {
+    house.reads_the_book().sessions.iter().all(|stored| stored.mark != session.mark)
 }
 
 #[test]
@@ -58,8 +57,7 @@ fn a_book_of_an_hour_ago_has_the_time_of_now_before_the_first_answer() {
     assert!(house.asks(&head(BROWSER, NAMES, "owner")).starts_with("HTTP/1.1 200 "));
     let answered = now();
     house.is_killed_after(&[]);
-    let book = fs::read_to_string(house.book()).unwrap();
-    let latest: u64 = book.split([':', ',']).nth(3).unwrap().parse().unwrap();
+    let latest = house.reads_the_book().latest;
     assert!((answered - 120_000..=answered).contains(&latest), "{latest} is in the book, and it was {answered}");
 }
 
@@ -78,4 +76,56 @@ fn while_the_folder_of_the_book_is_away_nobody_hears_that_his_session_is_over() 
     assert_eq!([&good, &over].map(|question| gets(question)), ["200", "401"]);
     assert!(is_closed(&house, &unused(0, latest)));
     house.is_killed_after(&[NOT_KEPT]);
+}
+
+#[test]
+fn a_book_that_is_not_the_last_one_does_not_start() {
+    let from_a_backup = " The command book-from-backup makes a new pair out of a backup. Then the people stay, and \
+        everybody has to sign in again.";
+    let latest = now();
+    let mut house = House::new("last-book", latest, &[unused(0, latest)]);
+    let both = |house: &House| [house.book(), house.last_book()].map(|way| fs::read_to_string(way).unwrap());
+    let [first, first_last] = both(&house);
+    house.starts(&WITH_A_CLOCK);
+    assert!(house.asks(&head(BROWSER, NAMES, "unused-0")).starts_with("HTTP/1.1 401 "));
+    house.dies();
+    let [second, second_last] = both(&house);
+    let puts = |book: &str, last: &str| {
+        fs::write(house.book(), book).unwrap();
+        fs::write(house.last_book(), last).unwrap();
+        let said = sentence(&house, &WITH_A_CLOCK);
+        said.strip_suffix(from_a_backup).unwrap_or(&said).to_owned()
+    };
+    assert_eq!(puts(&first, &second_last), "book: it is older than the last one of this house.");
+    assert_eq!(puts(&second, &first_last), "book: it is not the last one of this house.");
+    assert_eq!(puts(&second.replace("ben", "bob"), &second_last), "book: it is not the last one of this house.");
+    let not_right = "last_book: it is not right, so nobody knows which book is the last one.";
+    assert_eq!(puts(&second, "{}"), not_right);
+    fs::remove_file(house.last_book()).unwrap();
+    let is_missing = format!("last_book: The folder or the file is not there.{from_a_backup}");
+    assert_eq!(sentence(&house, &WITH_A_CLOCK), is_missing);
+    let one_is_missing = format!("book: one of its two files is there, and the other one is not.{from_a_backup}");
+    assert_eq!(sentence(&house, &["first", "settings", "clock-is-set"]), one_is_missing);
+}
+
+#[test]
+fn a_real_home_has_its_two_files_on_two_disks() {
+    let mut house = House::new("two-disks", now(), &[]);
+    house.has_a_port();
+    let file = house.folder.join("home.json");
+    fs::write(&file, house::invented::HOME).unwrap();
+    house.home = format!(
+        r#""home":{file:?},"socket":{:?},"readers":[{{"user":1001,"things":["lamp-1"]}}]"#,
+        house.folder.join("socket")
+    );
+    let (right, settings) = (house.settings(), house.folder.join("settings"));
+    let same = house.folder.join("home/last");
+    fs::copy(house.last_book(), &same).unwrap();
+    fs::write(&settings, right.replace(&format!("{:?}", house.last_book()), &format!("{same:?}"))).unwrap();
+    let said = "last_book: it lies on the same disk as the book, so one backup brings both back.";
+    for words in
+        [&WITH_A_CLOCK[..], &["the-clock-is-right", "settings"], &["book-from-backup", "settings", "home/book"]]
+    {
+        assert_eq!(sentence(&house, words), said, "{words:?}");
+    }
 }

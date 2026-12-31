@@ -1,0 +1,151 @@
+name: machine
+
+on:
+  pull_request:
+    paths:
+      - "deploy/**"
+      - "house/**"
+      - "hue-reader/**"
+      - "examples/hue-answers/**"
+      - security/run_program.py
+      - .github/workflows/machine.yml
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+# Whoever adds a trial names it here. A trial that is not named, and a name without its trial, stop the job.
+env:
+  TESTS: >-
+    deploy/test_end_seen.py deploy/test_house_release.py deploy/test_house_release_not_well.py
+    deploy/test_put_refuses.py deploy/test_settle.py deploy/test_stopped.py deploy/test_take_forward.py deploy/test_take_list.py
+    deploy/test_take_refuses.py deploy/test_what_is_needed.py
+  TRIALS: >-
+    deploy/check/then_answers.py deploy/check/then_closed.py deploy/check/then_lamps.py
+    deploy/check/then_settled.py
+
+jobs:
+  machine:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Check out the commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Look whether every trial is named, and every name has its trial
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          tr -s ' ' '\n' <<< "$TESTS $TRIALS" | sed '/^$/d' | sort > "$RUNNER_TEMP/named"
+          find deploy -name 'test_*.py' -o -path 'deploy/check/then_*.py' | sort > "$RUNNER_TEMP/found"
+          diff -u "$RUNNER_TEMP/named" "$RUNNER_TEMP/found"
+
+      - name: Build house
+        working-directory: house
+        run: |
+          set -euo pipefail
+          rustup toolchain install
+          cargo build --locked --release
+
+      - name: Build hue-reader
+        working-directory: hue-reader
+        run: |
+          set -euo pipefail
+          rustup toolchain install
+          cargo build --locked --release
+
+      - name: Install nftables
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends nftables
+
+      - name: Install Caddy 2.11.9
+        id: caddy
+        env:
+          CADDY_SHA256: "5b8cb7faf8726a2028ad96a66e54e6e81e8f361bc6175e5d22bbd997cc5177fb"
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/caddy_2.11.9_linux_amd64.tar.gz"
+          curl --fail --location --silent --show-error \
+            --connect-timeout 20 --max-time 300 \
+            --output "$archive" \
+            "https://github.com/caddyserver/caddy/releases/download/v2.11.9/caddy_2.11.9_linux_amd64.tar.gz"
+          printf '%s  %s\n' "$CADDY_SHA256" "$archive" | sha256sum --check --strict
+          tar -xzf "$archive" -C "$RUNNER_TEMP" caddy
+          sudo install -m 0755 "$RUNNER_TEMP/caddy" /usr/local/bin/caddy
+          /usr/local/bin/caddy version
+          sha256sum /usr/local/bin/caddy
+
+      # Check failures must not skip later checks, but setup failures must.
+      - name: Run the tests of the release program, and none is skipped
+        if: ${{ !cancelled() && steps.caddy.outcome == 'success' && env.TESTS != '' }}
+        run: |
+          set -euo pipefail
+          read -ra tests <<< "$TESTS"
+          if ! sudo python3 -B -m unittest -v "${tests[@]}" 2>&1 | tee "$RUNNER_TEMP/tests.log" \
+              || grep -q '\.\.\. skipped' "$RUNNER_TEMP/tests.log"; then
+            echo "the tests: $TESTS" >> "$RUNNER_TEMP/machine-failed-checks"
+            exit 1
+          fi
+
+      - name: Try house and hue-reader on the machine
+        id: machine
+        if: ${{ !cancelled() && steps.caddy.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          if ! sudo python3 -I deploy/check/on_a_machine.py house/target/release/house hue-reader/target/release/hue-reader; then
+            echo 'deploy/check/on_a_machine.py' >> "$RUNNER_TEMP/machine-failed-checks"
+            exit 1
+          fi
+
+      - name: Run each trial that follows, in the order of its name
+        if: ${{ !cancelled() && steps.machine.outcome == 'success' && env.TRIALS != '' }}
+        run: |
+          set -euo pipefail
+          read -ra trials <<< "$TRIALS"
+          failed=0
+          for trial in "${trials[@]}"; do
+            echo "::group::$trial"
+            status=0
+            sudo python3 -I "$trial" || status=$?
+            echo '::endgroup::'
+            if ((status)); then
+              echo "$trial" >> "$RUNNER_TEMP/machine-failed-checks"
+              echo "::error title=A trial has failed::$trial ended with a $status."
+              failed=1
+            fi
+          done
+          exit "$failed"
+
+      - name: List the failed checks and fail the job
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          failures="$RUNNER_TEMP/machine-failed-checks"
+          if [[ ! -s "$failures" ]]; then
+            exit 0
+          fi
+          echo 'These checks failed:'
+          cat "$failures"
+          exit 1
+
+      - name: Show service states and journals after a failure
+        if: ${{ failure() }}
+        run: |
+          set -euo pipefail
+          for service in house.service hue-reader.service caddy.service; do
+            echo "::group::$service state"
+            sudo systemctl status --no-pager --lines=0 "$service" || true
+            echo '::endgroup::'
+            echo "::group::$service journal, at most 200 lines"
+            sudo journalctl --unit="$service" --lines=200 --no-pager || true
+            echo '::endgroup::'
+          done

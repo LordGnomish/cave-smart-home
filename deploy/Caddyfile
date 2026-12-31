@@ -1,0 +1,86 @@
+{
+    admin off
+    servers {
+        protocols h1 h2
+    }
+}
+
+(security_headers) {
+    header {
+        defer
+        Content-Security-Policy "default-src 'none'; script-src 'self'; script-src-attr 'none'; style-src 'self'; style-src-attr 'none'; img-src 'self'; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; frame-src 'none'; form-action 'none'"
+        Permissions-Policy "camera=(), microphone=(), geolocation=()"
+        Referrer-Policy "no-referrer"
+        Strict-Transport-Security "max-age=31536000"
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "DENY"
+        -Alt-Svc
+        -Server
+    }
+}
+
+http://{$HOUSE_NAME} {
+    header -Server
+    redir https://{$HOUSE_NAME}{http.request.uri} 308
+}
+http:// {
+    abort
+}
+
+https://{$HOUSE_NAME} {
+    tls {$HOUSE_CERTIFICATE} {$HOUSE_KEY} {
+        protocols tls1.2 tls1.3
+    }
+    import security_headers
+    request_body {
+        max_size 16KB
+    }
+    request_header -Cave-Address
+    log {
+        format filter {
+            wrap json
+            fields {
+                request>headers delete
+                resp_headers delete
+                request>uri regexp \?.*$ ""
+            }
+        }
+    }
+    root * /opt/house/now/panel
+    handle /api/* {
+        reverse_proxy 127.0.0.1:8080 {
+            header_up Cave-Address {http.request.remote.host}
+            flush_interval -1
+        }
+    }
+    handle {
+        @immutable {
+            path /_app/immutable/*
+            file {path}
+        }
+        header @immutable Cache-Control "public, max-age=31536000, immutable"
+        @renewable {
+            not {
+                path /_app/immutable/*
+                file {path}
+            }
+        }
+        header @renewable Cache-Control "no-cache"
+        try_files {path} {path}.html {path}/index.html =404
+        file_server
+    }
+    handle_errors {
+        import security_headers
+        @api_error path /api/*
+        header @api_error Cache-Control "no-store"
+        @panel_error not path /api/*
+        header @panel_error Cache-Control "no-cache"
+        respond "{err.status_code}" {err.status_code}
+    }
+}
+https:// {
+    tls {$HOUSE_CERTIFICATE} {$HOUSE_KEY} {
+        protocols tls1.2 tls1.3
+    }
+    abort
+}

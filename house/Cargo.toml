@@ -7,10 +7,15 @@ license = "Apache-2.0"
 decisions = { path = "../decisions" }
 httparse = "1.10.1"
 libc = "0.2.192"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = { version = "1.0.157", features = ["raw_value"] }
 sha2 = { version = "0.11", default-features = false }
+# It checks the passkeys. Its feature `attestation` is off, because nobody here asks who has built a device. Its feature
+# `conditional-ui` is on, because it alone can ask for a key when nobody knows yet who is there.
+webauthn-rs = { version = "=0.6.3", default-features = false, features = ["conditional-ui"] }
 
 [dev-dependencies]
-serde_json = "1.0.157"
+p256 = { version = "0.14", features = ["ecdsa"] }
 
 [profile.dev]
 overflow-checks = true

@@ -1,5 +1,4 @@
-//! The house that answers. `house run SETTINGS` is the program, and `house the-clock-is-right SETTINGS` is for the owner
-//! at the machine itself, while the program does not run.
+//! The house that answers. `house run SETTINGS` is the program. The other commands are for the owner at the machine itself.
 
 #![deny(unsafe_code)]
 // Nothing outside of the tests may stop the program, and `eprintln!` would do so when nobody takes its words.
@@ -7,22 +6,25 @@
 
 mod program;
 
-use house::book::Book;
+use house::book_2::Book;
+use house::door::Door;
 use house::home::Home;
 use house::inside::Inside;
 use house::invented;
-use house::keep::Keeper;
-use house::settings::{Settings, Which};
-use program::clocks::{self, Clock};
-use program::{House, log, owner};
+use house::settings::{self, Real, Settings, Which};
+use program::kernel::{self, Clock};
+use program::machine::Machine;
+use program::readers::Readers;
+use program::{House, commands, log, reads};
 use std::ffi::{OsStr, OsString};
-use std::io::{self, Read};
 use std::net::{Ipv4Addr, TcpListener};
-use std::os::unix::fs::OpenOptionsExt;
-use std::{env, fs::File, panic};
+use std::{env, panic};
 
 #[cfg(not(any(test, panic = "abort")))]
 compile_error!("a thread that stops in the middle has to end the whole program, see Cargo.toml");
+
+const USAGE: &str = "Say: house run SETTINGS. At the machine itself also: house first SETTINGS, house owner-again SETTINGS, \
+    house the-clock-is-right SETTINGS, or house book-from-backup SETTINGS FILE.";
 
 fn main() {
     // A thread that stops in the middle ends the program in the same way. It says where that was, and never a value.
@@ -37,46 +39,58 @@ fn main() {
 fn does(mut arguments: Vec<OsString>) -> Result<(), String> {
     // Only a program that was built for its tests knows this word.
     let clock = Clock::new(cfg!(debug_assertions) && arguments.pop_if(|word| word == "clock-is-set").is_some());
-    match &arguments[..] {
-        [command, settings] if command == "run" => runs(settings, clock),
-        [command, settings] if command == "the-clock-is-right" => {
-            let (keeper, book) = opens_the_book(&reads_the_settings(settings)?)?;
-            owner::says_that_the_clock_is_right(keeper, book, &clock)
+    let words: Vec<_> = arguments.iter().map(|word| word.to_string_lossy()).collect();
+    match (words.first().map(AsRef::as_ref), &arguments[..]) {
+        (Some("run"), [_, settings]) => runs(settings, clock),
+        (Some("first"), [_, settings]) => commands::first(&reads_the_settings(settings)?, &clock),
+        (Some("owner-again"), [_, settings]) => commands::owner_again(&reads_the_settings(settings)?),
+        (Some("the-clock-is-right"), [_, settings]) => {
+            commands::the_clock_is_right(&reads_the_settings(settings)?, &clock)
         }
-        _ => Err("Say: house run SETTINGS, or house the-clock-is-right SETTINGS.".to_owned()),
+        (Some("book-from-backup"), [_, settings, file]) => {
+            commands::book_from_backup(&reads_the_settings(settings)?, file, &clock)
+        }
+        _ => Err(USAGE.to_owned()),
     }
 }
 
 /// There is no orderly end. Whoever wants this program to end kills it, and may do so at every moment.
 fn runs(settings: &OsStr, clock: Clock) -> Result<(), String> {
     // Without a stopwatch the program ends here, before it has opened anything.
-    clocks::stopwatch();
+    kernel::stopwatch();
     let settings = reads_the_settings(settings)?;
-    let (mut keeper, book) = opens_the_book(&settings)?;
+    let (mut files, written) = commands::opens_the_book(&settings)?;
     let home = match settings.home() {
         Which::Invented => Home::read(invented::HOME)?,
+        Which::Real(real) => reads_the_home(real)?,
     };
-    let keep = Box::new(move |text: &str| keeper.keep(text).is_ok());
-    let inside = Inside::new(settings.address().clone(), home, book, keep);
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, settings.port()))
         .map_err(|error| format!("port: {}.", error.kind()))?;
-    let Err(error) = House::new(inside, clock).and_then(|house| house.opens(&listener));
+    let readers = match settings.home() {
+        Which::Invented => None,
+        Which::Real(real) => Some(Readers::open(real, &home).map_err(|error| format!("socket: {}.", error.kind()))?),
+    };
+    let machine = Machine::open(settings.machine()).map_err(|error| format!("machine: {}.", error.kind()))?;
+    let address = settings.address();
+    let door = Door::new(address, Box::new(kernel::chance)).map_err(|why| format!("address: {why:?}."))?;
+    let keep = Box::new(move |text: &str| files.keeps(text));
+    let inside = Inside::new(address.clone(), home, Book::new(written), door, keep);
+    let house = House::new(inside, address.clone(), clock).map_err(|error| format!("start: {}.", error.kind()))?;
+    let Err(error) = house.listens_at_the_machine(machine).and_then(|()| house.opens(&listener, readers));
     Err(format!("start: {}.", error.kind()))
 }
 
 fn reads_the_settings(file: &OsStr) -> Result<Settings, String> {
-    let refused = |error: io::Error| format!("settings: {}.", error.kind());
-    // Without O_NONBLOCK, a pipe would hold the start until somebody writes into it.
-    let file = File::options().read(true).custom_flags(libc::O_NONBLOCK).open(file).map_err(refused)?;
-    if !file.metadata().map_err(refused)?.is_file() {
-        return Err("settings: it is no ordinary file.".to_owned());
-    }
-    // The settings may have 8192 bytes. One more is enough to see that they are too long.
-    Settings::read(&io::read_to_string(file.take(8_193)).map_err(refused)?)
+    Settings::read(&reads("settings", file, settings::MOST_BYTES)?)
 }
 
-fn opens_the_book(settings: &Settings) -> Result<(Keeper, Book), String> {
-    let (keeper, text) = Keeper::open(settings.book()).map_err(|no| format!("book: {no}"))?;
-    let book = Book::read(&text).map_err(|sentence| format!("book: {sentence}."))?;
-    Ok((keeper, book))
+/// Each thing that a reader speaks about has to be in the home.
+fn reads_the_home(real: &Real) -> Result<Home, String> {
+    // The most that `Home` reads.
+    let text = reads("home", real.file.as_os_str(), 262_144)?;
+    let home = Home::read(&text).map_err(|sentence| format!("home: {sentence}"))?;
+    match real.readers.iter().position(|reader| reader.things.iter().any(|thing| home.thing(thing).is_none())) {
+        Some(place) => Err(format!("readers[{place}]: one of its things is not in the home.")),
+        None => Ok(home),
+    }
 }

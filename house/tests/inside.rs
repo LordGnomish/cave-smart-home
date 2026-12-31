@@ -1,12 +1,14 @@
 //! Tests for `house::inside`, written from the card alone. Every check names its case, so a red test says what is wrong.
 
-use house::book::Book;
+use house::book_2::Book;
+use house::door::Door;
 use house::heard::{Moment, Report, Values, Why};
 use house::home::Home;
 use house::inside::{Clocks, Inside, Said, Trouble};
 use house::line::Next;
 use house::question::{Address, Head};
 use house::wire::Kind;
+use house::written::{Key, Person, Session, Written};
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -27,38 +29,53 @@ fn word(begin: &str) -> String {
     format!("{begin:x<43}")
 }
 
-/// Only ada is the owner. rooms and the moment at which the key was taken away are written as in the book.
-fn person(id: &str, rooms: &str, taken: &str) -> String {
-    format!(r#"{{"id":"{id}","owner":{},"rooms":{rooms},"key_taken_away":{taken}}}"#, id == "ada")
+/// Only ada is the owner. Everybody has one key.
+fn person(id: &str, rooms: Option<&[&str]>) -> Person {
+    let rooms = rooms.map(|rooms| rooms.iter().map(|room| (*room).to_owned()).collect());
+    let keys = vec![Key { id: key_of(id), made: 0, passkey: "{}".to_owned() }];
+    Person { id: id.to_owned(), name: id.to_owned(), handle: [id.as_bytes()[0]; 16], owner: id == "ada", rooms, keys }
 }
 
-fn ada() -> Vec<String> {
-    vec![person("ada", "null", "null")]
+/// The id of the key of this person.
+fn key_of(id: &str) -> String {
+    format!("{id:A<4}")
 }
 
-fn session(word: &str, who: &str, began: u64, used: u64, closed: bool) -> String {
-    let mark = mark_of(word);
-    format!(
-        r#"{{"mark":"{mark}","person":"{who}","began":{began},"last_used":{used},"closed":{closed},"last_yes":null}}"#
-    )
+fn ada() -> Vec<Person> {
+    vec![person("ada", None)]
 }
 
-fn open_session(word: &str, who: &str) -> String {
-    session(word, who, T0 - 1000, T0 - 1000, false)
+/// The owner, and ben, who may see one room.
+fn ada_and_ben() -> Vec<Person> {
+    vec![person("ada", None), person("ben", Some(&["ra"]))]
 }
 
-fn over_session(word: &str) -> String {
-    session(word, "ada", T0 - 40 * DAY, T0 - 31 * DAY, false) // for 30 days nobody has used it
+fn session(word: &str, who: &str, began: u64, used: u64) -> Session {
+    let (mark, person, key) = (mark_of(word), who.to_owned(), key_of(who));
+    Session { mark, person, key, began, last_used: used, last_yes: began }
+}
+
+fn open_session(word: &str, who: &str) -> Session {
+    session(word, who, T0 - 1000, T0 - 1000)
+}
+
+fn over_session(word: &str) -> Session {
+    session(word, "ada", T0 - 40 * DAY, T0 - 31 * DAY) // for 30 days nobody has used it
+}
+
+fn written(people: &[Person], sessions: &[Session]) -> String {
+    Written { latest: T0, new_owner_key: None, people: people.to_vec(), sessions: sessions.to_vec() }.write()
 }
 
 fn begin(keep: &Keep, book: &str) -> Inside {
     let address = Address::new("https://home.example.com").unwrap();
-    Inside::new(address, Home::read(HOME).unwrap(), Book::read(book).unwrap(), keep.boxed())
+    let door = Door::new(&address, Box::new(|| [7; 32])).unwrap();
+    let book = Book::new(Written::read(book).unwrap());
+    Inside::new(address, Home::read(HOME).unwrap(), book, door, keep.boxed())
 }
 
-fn make_inside(keep: &Keep, people: &[String], sessions: &[String]) -> Inside {
-    let (people, sessions) = (people.join(","), sessions.join(","));
-    begin(keep, &format!(r#"{{"form":"house-book-1","latest":{T0},"people":[{people}],"sessions":[{sessions}]}}"#))
+fn make_inside(keep: &Keep, people: &[Person], sessions: &[Session]) -> Inside {
+    begin(keep, &written(people, sessions))
 }
 
 #[derive(Default)]
@@ -218,9 +235,9 @@ fn report(thing: &str, at: Moment) -> Report {
     Report { thing: thing.to_owned(), at, holds: 60, values }
 }
 
+/// A session that is over does not stand in the book any more.
 fn is_closed(text: &str, word: &str) -> bool {
-    let begin = text.split(&format!(r#""mark":"{}""#, mark_of(word))).nth(1).expect("the session is there");
-    begin.split('}').next().unwrap().contains(r#""closed":true"#)
+    !text.contains(&mark_of(word))
 }
 
 #[test]
@@ -237,24 +254,21 @@ fn every_kind_of_question_in_every_state_of_a_session() {
         ("nowhere", Ask::get("/nowhere"), 400),
     ];
     let w = word("w1");
-    let taken = [person("ada", "null", &(T0 - 500).to_string())];
     let open = open_session(&w, "ada");
     let states = [
-        ("none", None, ada(), open.clone(), 401),
-        ("unknown", Some(word("zz")), ada(), open.clone(), 401),
-        ("closed", Some(w.clone()), ada(), session(&w, "ada", T0 - 1000, T0 - 1000, true), 401),
-        ("over after 30 days", Some(w.clone()), ada(), over_session(&w), 401),
-        ("over after 180 days", Some(w.clone()), ada(), session(&w, "ada", T0 - 181 * DAY, T0 - 1000, false), 401),
-        ("key taken away", Some(w.clone()), taken.to_vec(), open.clone(), 401),
-        ("not from us", Some(w.clone()), ada(), open.clone(), 403),
-        ("open", Some(w.clone()), ada(), open, 200),
+        ("none", None, open.clone(), 401),
+        ("unknown", Some(word("zz")), open.clone(), 401),
+        ("over after 30 days", Some(w.clone()), over_session(&w), 401),
+        ("over after 180 days", Some(w.clone()), session(&w, "ada", T0 - 181 * DAY, T0 - 1000), 401),
+        ("not from us", Some(w.clone()), open.clone(), 403),
+        ("open", Some(w.clone()), open, 200),
     ];
-    for (state, cookie, people, stored, status) in &states {
+    for (state, cookie, stored, status) in &states {
         for (kind, ask, when_open) in &asks {
             let name = format!("{kind}, session {state}");
             let ask = cookie.iter().fold(ask.clone(), |ask, word| ask.cookie(word));
             let ask = if *status == 403 { ask.not_ours() } else { ask };
-            let mut inside = make_inside(&Keep::default(), people, std::slice::from_ref(stored));
+            let mut inside = make_inside(&Keep::default(), &ada(), std::slice::from_ref(stored));
             let said = ask.of(&mut inside, at(1000, T0));
             match (if *status == 200 { *when_open } else { *status }, *kind) {
                 (200, "line") => assert_eq!(line(&name, said), 1, "the numbers begin with 1"),
@@ -267,8 +281,7 @@ fn every_kind_of_question_in_every_state_of_a_session() {
 #[test]
 fn one_person_sees_one_room_only() {
     let w = word("w2");
-    let ben = [person("ben", r#"["ra"]"#, "null")];
-    let mut inside = make_inside(&Keep::default(), &ben, &[open_session(&w, "ben")]);
+    let mut inside = make_inside(&Keep::default(), &ada_and_ben(), &[open_session(&w, "ben")]);
     for (name, ask) in [("values", values()), ("names", names()), ("ra", values_of("ra"))] {
         let body = whole(name, ask.cookie(&w).of(&mut inside, at(1000, T0)), 200);
         assert_eq!(check_visible(name, &body, &["ra"]), ["ta"], "{name}");
@@ -368,8 +381,7 @@ fn a_clock_that_goes_back() {
 #[test]
 fn an_open_line_says_here_and_then_what_has_changed() {
     let w = word("w8");
-    let ben = [person("ben", r#"["ra"]"#, "null")];
-    let mut inside = make_inside(&Keep::default(), &ben, &[open_session(&w, "ben")]);
+    let mut inside = make_inside(&Keep::default(), &ada_and_ben(), &[open_session(&w, "ben")]);
     let number = line("open", changes().cookie(&w).of(&mut inside, at(1000, T0)));
     assert_eq!(inside.word(number, at(1000, T0)), says("here", "{}"), "at once");
     assert!(inside.hears(report("ta", 1000), 1000));
@@ -387,7 +399,7 @@ fn an_open_line_says_here_and_then_what_has_changed() {
 #[test]
 fn a_session_over_while_its_line_is_open() {
     let (w, other, keep) = (word("w9"), word("other"), Keep::default());
-    let sessions = [session(&w, "ada", T0 - 170 * DAY, T0 - DAY, false), open_session(&other, "ada")];
+    let sessions = [session(&w, "ada", T0 - 170 * DAY, T0 - DAY), open_session(&other, "ada")];
     let mut inside = make_inside(&keep, &ada(), &sessions);
     let number = line("open", changes().cookie(&w).of(&mut inside, at(1000, T0)));
     let later = T0 + 10 * DAY; // 180 days after it began
@@ -414,16 +426,16 @@ fn the_end_of_a_line_is_a_use_and_closes_what_is_over() {
         inside.ends(number, at(2000, later));
         assert_eq!(keep.calls(), usize::from(closed), "after {days} days");
         assert!(inside.keeps(at(2000, later)));
-        let used = if closed { T0 } else { later };
         assert_eq!(is_closed(&keep.last(), &w), closed, "after {days} days");
-        assert!(keep.last().contains(&format!(r#""last_used":{used},"#)), "after {days} days: {}", keep.last());
+        let is_a_use = keep.last().contains(&format!(r#""last_used":{later},"#));
+        assert_eq!(is_a_use, !closed, "after {days} days: {}", keep.last());
     }
 }
 
 #[test]
 fn sixteen_lines_and_no_place_for_the_seventeenth() {
     let words: Vec<String> = (0..4).map(|index| word(&format!("p{index}"))).collect();
-    let sessions: Vec<String> = words.iter().map(|word| open_session(word, "ada")).collect();
+    let sessions: Vec<Session> = words.iter().map(|word| open_session(word, "ada")).collect();
     let mut inside = make_inside(&Keep::default(), &ada(), &sessions);
     let open = |inside: &mut Inside, session: usize| changes().cookie(&words[session]).of(inside, at(1000, T0));
     for number in 1..=16 {
@@ -489,12 +501,8 @@ fn after_a_crash(keep: &Keep, first: &str) -> Inside {
 fn a_jump_of_the_clock_is_on_the_disk_before_an_answer() {
     // Nobody asks with the second session while the clock is far ahead, and there it would be over.
     let (w, other) = (word("w15"), word("other"));
-    let sessions = [open_session(&w, "ada"), session(&other, "ada", T0 - 10 * DAY, T0 - 2 * DAY, false)];
-    let first = format!(
-        r#"{{"form":"house-book-1","latest":{T0},"people":[{}],"sessions":[{}]}}"#,
-        ada().join(","),
-        sessions.join(",")
-    );
+    let sessions = [open_session(&w, "ada"), session(&other, "ada", T0 - 10 * DAY, T0 - 2 * DAY)];
+    let first = written(&ada(), &sessions);
     let later = T0 + 29 * DAY;
     type Way = fn(&mut Inside, &str, u64);
     let ways: [(&str, Way); 2] = [
@@ -618,8 +626,8 @@ fn a_play_of_five_thousand_steps() {
 /// 250 steps. It gives the number of the answers, of the words on a line, and of the sessions that ended.
 fn play(story: &str, chance: &mut Chance) -> (usize, usize, usize) {
     let words: Vec<String> = (0..7).map(|index| word(&format!("play{index}"))).collect(); // the last one is in no book
-    let people = [ada().remove(0), person("ben", r#"["ra"]"#, "null"), person("cy", r#"["rb","rc"]"#, "null")];
-    let sessions: Vec<String> = (0..6).map(|index| open_session(&words[index], PLAYERS[index / 2].0)).collect();
+    let people = [ada().remove(0), person("ben", Some(&["ra"])), person("cy", Some(&["rb", "rc"]))];
+    let sessions: Vec<Session> = (0..6).map(|index| open_session(&words[index], PLAYERS[index / 2].0)).collect();
     let keep = Keep::default();
     let mut inside = make_inside(&keep, &people, &sessions);
     let (mut machine, mut stopwatch) = (T0, 1000_u64);

@@ -59,6 +59,8 @@ rules:
           - pattern-not: $OBJECT.$CALL("127.0.0.1", ...)
           - pattern-not: $OBJECT.sendto($DATA, ("127.0.0.1", $PORT))
           - pattern-not: sqlite3.connect(...)
+          # A local socket of this machine, whose path is written out. It is no address, and nothing outside reaches it.
+          - pattern-not: $OBJECT.bind("=~/^\/run\/[a-z\/-]+$/")
       # A scanner cannot see where these libraries connect to.
       - pattern: import httpx
       - pattern: import requests

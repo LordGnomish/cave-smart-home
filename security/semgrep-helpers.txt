@@ -78,6 +78,14 @@ connection.sendto(b"hello", ("127.0.0.1", 53))
 http.client.HTTPConnection("127.0.0.1", port, timeout=5)
 # ok: cave-helper-no-other-address
 sqlite3.connect("example.sqlite")
+# ok: cave-helper-no-other-address
+connection.bind("/run/example/socket")
+# ruleid: cave-helper-no-other-address
+connection.bind("/tmp/socket")
+# ruleid: cave-helper-no-other-address
+connection.bind("/run/../tmp/socket")
+# ruleid: cave-helper-no-other-address
+connection.connect("/run/example/socket")
 
 # Code from a text or from unsafe data is red, as in the reference modules.
 # ruleid: cave-helper-no-dynamic-code

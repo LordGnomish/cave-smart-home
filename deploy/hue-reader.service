@@ -1,0 +1,57 @@
+[Unit]
+Description=Read one Hue bridge for the house
+Requires=house-settle.service
+After=house-settle.service
+# Ordering only: restarting or stopping house.service does not stop this reader.
+After=house.service
+StartLimitIntervalSec=600
+StartLimitBurst=10
+OnFailure=house-down@hue-reader.service
+
+[Service]
+Type=exec
+# The settings of the house say whether it has a reader. Without one it never starts, also when somebody has enabled it.
+ExecCondition=+/usr/bin/python3 -I -B /usr/local/lib/house/deploy/house_release.py wanted hue-reader.service
+User=hue-reader
+SupplementaryGroups=house-readers
+ExecStart=/opt/house/now/hue-reader run /etc/hue-reader/bridge /etc/house/lamps.json /run/house/readers --house-user 490
+Restart=always
+# Without this the alarm of OnFailure comes with every restart, and not only when it stays down.
+RestartMode=direct
+RestartSec=30
+UMask=0077
+# The reader writes no files; connecting to the existing Unix socket needs no writable mount.
+ProtectSystem=strict
+PrivateTmp=yes
+# No operation needs privileges, devices, another home, IPC or kernel changes.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateDevices=yes
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RemoveIPC=yes
+# Native, non-JIT code needs no new namespaces or writable executable memory.
+RestrictNamespaces=yes
+SystemCallArchitectures=native
+MemoryDenyWriteExecute=yes
+LockPersonality=yes
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+# The owner's drop-in adds exactly one IPAddressAllow for the bridge.
+RestrictAddressFamilies=AF_UNIX AF_INET
+IPAddressDeny=any
+MemoryMax=64M
+# The reader needs its three documented threads; eight leaves modest library overhead.
+TasksMax=8
+LimitNOFILE=32
+# A core image could contain app.key or bridge material.
+LimitCORE=0
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

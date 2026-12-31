@@ -61,7 +61,7 @@ class SmallHouse:
         raw = b""
         while b"\r\n\r\n" not in raw and b"\n\n" not in raw:
             raw += connection.recv(65536)
-        text, book = raw.decode(), json.loads(self.book.read_text())
+        text, book = raw.decode(), json.loads(self.book.read_text().partition("\n")[2])
         head, _, body = text.replace("\r\n", "\n").partition("\n\n")
         first, *lines = head.split("\n")
         method, path, version = first.split(" ")
@@ -80,8 +80,6 @@ class SmallHouse:
             "path": (400, kind in ("values", "names", "changes")), "once": (400, query.count("ask=") <= 1),
             "escape": (400, "%" not in path), "long": (400, ask is None or len(ask) >= 22),
             "session": (401, "Cookie" in names), "known": (401, session or "Cookie" not in names),
-            "key": (401, not person or not person["key_taken_away"]),
-            "closed": (401, not session or not session["closed"]),
             "used": (401, not session or book["latest"] - session["last_used"] < MONTH),
             "one host": (403, names.count("Host") == 1), "host": (403, f"Host: {house.HOST}" in lines),
             "origin": (403, headers.get("Origin") in (None, house.ADDRESS)),
@@ -103,8 +101,8 @@ class SmallHouse:
             connection.sendall(f"{YES}Content-Length: {len(body)}\r\n\r\n{body}".encode())
 
     def close(self, book, session):
-        session["closed"] = True
-        self.book.write_text(json.dumps(book))
+        book["sessions"].remove(session)
+        self.book.write_text("2\n" + json.dumps(book))
 
     def line(self, person, say):
         """Everybody hears of everything at once, and of air-2 after 1.2 seconds."""
@@ -142,11 +140,11 @@ class WholeHouseTests(unittest.TestCase):
 
     def test_a_right_house_passes_and_each_no_has_one_reason(self):
         self.assertEqual((0, "answers=13 words=5 noes=24\n"), self.run_with(seconds=3))
-        self.assertEqual("session, known, key, closed, used, closed used, origin, site, one host, host, room, right, "
+        self.assertEqual("session, known, known, known, used, known, origin, site, one host, host, room, right, "
                          "no post, no head, path, long, once, escape, version, whole lines, bytes, headers, body, "
-                         "names, closed used, key", ", ".join(filter(None, self.small.broken)))
+                         "names, known, known", ", ".join(filter(None, self.small.broken)))
         # After the new start: the right question of ada, the two noes, and the names and the values for ben.
-        self.assertEqual(["", "closed used", "key", "", ""], self.small.broken[-5:])
+        self.assertEqual(["", "known", "known", "", ""], self.small.broken[-5:])
 
     def test_what_the_house_has_forgotten_after_the_new_start(self):
         def document(self, person, *asked):
@@ -154,7 +152,7 @@ class WholeHouseTests(unittest.TestCase):
 
         self.assert_says([f"after the new start: ben {kind}: ben must not see lamp-1" for kind in ("names", "values")],
                          document=document)
-        self.assert_says(["after the new start: the expired session is not closed in the book"],
+        self.assert_says(["after the new start: the expired session still stands in the book"],
                          close=lambda *_: None)
 
     def test_the_open_line_stays_open_and_the_program_goes_on(self):

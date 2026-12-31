@@ -10,7 +10,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, UNIX_EPOCH};
 
-const LIMIT: usize = 262_144;
+const LIMIT: usize = 1_048_576;
 const LOCK_TEST: &str = "lock_is_held_until_keeper_or_process_ends";
 const CRASH_TEST: &str = "crashes_leave_a_whole_new_enough_text";
 const UMASK_TEST: &str = "rights_are_600_with_umask_zero";
@@ -580,4 +580,48 @@ fn same_text_does_not_rewrite_the_file() {
     let before = identity(&path);
     keeper.keep("different").unwrap();
     assert_eq!(identity(&path), before, "acknowledged text was rewritten");
+}
+
+#[test]
+fn over_holds_the_lock_and_writes_whatever_stands_there_only_where_nobody_else_can_write() {
+    let _alone = alone();
+    let folder = Folder::new("over");
+    let (path, other_name) = (folder.path.join("text"), folder.path.join("other-name"));
+    let write = |way: &Path, text: &str| {
+        let mut keeper = Keeper::over(way)?;
+        keeper.keep(text)
+    };
+    assert_eq!(write(&path, "first"), Ok(()));
+    // Now something is there that nobody could open.
+    fs::write(&path, [0xff]).unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+    fs::hard_link(&path, &other_name).unwrap();
+    assert_eq!(Keeper::open(&path).err(), Some(No::SecondName));
+    assert_eq!(write(&path, "second"), Ok(()));
+    let about = fs::symlink_metadata(&path).unwrap();
+    assert_eq!((about.mode() & 0o777, about.nlink()), (0o600, 1), "ours only");
+    assert_eq!((fs::read(&path).unwrap(), fs::read(&other_name).unwrap()), (b"second".to_vec(), vec![0xff]));
+    let (keeper, text) = Keeper::open(&path).expect("the lock is free again");
+    assert_eq!(text, "second");
+    assert_eq!(Keeper::over(&path).err(), Some(No::Held), "while somebody keeps it");
+    drop(keeper);
+    type Make = fn(&Path);
+    let others: [(&str, Make, No); 3] = [
+        ("a folder", |way| fs::create_dir(way).unwrap(), No::NotAFile),
+        ("a link to nothing", |way| symlink("nothing", way).unwrap(), No::NotPlain),
+        ("a link to a file", |way| symlink("text", way).unwrap(), No::NotPlain),
+    ];
+    for (number, (case, make, wanted)) in others.into_iter().enumerate() {
+        let way = folder.path.join(format!("other-{number}"));
+        make(&way);
+        assert_eq!(Keeper::over(&way).err(), Some(wanted), "{case}");
+    }
+    assert_eq!(fs::read_to_string(&path).unwrap(), "second", "nothing is written through a link");
+    assert_eq!(Keeper::over(&folder.path.join("no-folder/text")).err(), Some(No::NotThere));
+    assert_eq!(Keeper::over(&folder.path.join("text.new")).err(), Some(No::NotPlain));
+    assert_eq!(write(&folder.path.join("large"), &"x".repeat(LIMIT + 1)), Err(No::TooLarge));
+    assert!(!folder.path.join("large").exists());
+    fs::set_permissions(&folder.path, fs::Permissions::from_mode(0o770)).unwrap();
+    assert_eq!(Keeper::over(&folder.path.join("open")).err(), Some(No::OpenToOthers));
+    fs::set_permissions(&folder.path, fs::Permissions::from_mode(0o700)).unwrap();
 }

@@ -5,15 +5,20 @@ use std::{fmt::Debug, path::Path};
 
 const ADDRESS: &str = "https://home.example.com";
 const BOOK: &str = "/srv/house/book.json";
+const LAST_BOOK: &str = "/srv/last/last.json";
+const MACHINE: &str = "/run/house-machine/machine";
 const HOME: &str = "invented";
-const LIMITS: Limits = Limits { bytes: 8_192, deep: 1, values: 16, in_a_list: 16, keys: 8, in_a_text: 4_096 };
+const LIMITS: Limits = Limits { bytes: 32_768, deep: 4, values: 315, in_a_list: 257, keys: 9, in_a_text: 4_096 };
 
 fn quoted(text: &str) -> String {
     serde_json::to_string(text).expect("a string can be written as JSON")
 }
 
 fn document(address: &str, port: &str, book: &str, home: &str) -> String {
-    format!(r#"{{"address":{address},"port":{port},"book":{book},"home":{home}}}"#)
+    let (last_book, machine) = (quoted(LAST_BOOK), quoted(MACHINE));
+    format!(
+        r#"{{"address":{address},"port":{port},"book":{book},"last_book":{last_book},"machine":{machine},"home":{home}}}"#
+    )
 }
 
 fn valid() -> String {
@@ -34,6 +39,11 @@ fn with_book(book: &str) -> String {
 
 fn with_home(home: &str) -> String {
     document(&quoted(ADDRESS), "8080", &quoted(BOOK), &quoted(home))
+}
+
+/// The right text with other ways in the place of these two.
+fn with_ways(last_book: &str, machine: &str) -> String {
+    valid().replace(&quoted(LAST_BOOK), &quoted(last_book)).replace(&quoted(MACHINE), &quoted(machine))
 }
 
 fn accepted(case: &str, text: &str) -> Settings {
@@ -90,7 +100,9 @@ fn example_with_reordered_fields_and_space_is_read() {
 
         {
             "home"    :    "invented",
+            "machine" :    "/run/house-machine/machine",
             "book"    :    "/srv/house/book.json",
+            "last_book":   "/srv/last/last.json",
 
             "port"    :    8080,
             "address" :    "https://home.example.com"
@@ -102,6 +114,8 @@ fn example_with_reordered_fields_and_space_is_read() {
     assert!(settings.address() == &expected_address, "wrong address");
     assert!(settings.port() == 8080, "wrong port");
     assert!(settings.book() == Path::new(BOOK), "wrong book");
+    assert!(settings.last_book() == Path::new(LAST_BOOK), "wrong second file of the book");
+    assert!(settings.machine() == Path::new(MACHINE), "wrong socket of the machine");
     assert!(settings.home() == Which::Invented, "wrong home");
 
     let cloned = settings.clone();
@@ -110,35 +124,26 @@ fn example_with_reordered_fields_and_space_is_read() {
 }
 
 #[test]
-fn fields_must_be_exactly_the_four_described() {
+fn fields_must_be_exactly_the_six_described() {
     let missing = [
-        ("address missing", r#"{"port":8080,"book":"/srv/house/book.json","home":"invented"}"#, "address", BOOK),
-        (
-            "port missing",
-            r#"{"address":"https://home.example.com","book":"/srv/house/book.json","home":"invented"}"#,
-            "port",
-            BOOK,
-        ),
-        ("book missing", r#"{"address":"https://home.example.com","port":8080,"home":"invented"}"#, "book", ADDRESS),
-        (
-            "home missing",
-            r#"{"address":"https://home.example.com","port":8080,"book":"/srv/house/book.json"}"#,
-            "home",
-            BOOK,
-        ),
+        ("address", quoted(ADDRESS), BOOK),
+        ("port", "8080".to_owned(), BOOK),
+        ("book", quoted(BOOK), ADDRESS),
+        ("last_book", quoted(LAST_BOOK), ADDRESS),
+        ("machine", quoted(MACHINE), ADDRESS),
+        ("home", quoted(HOME), BOOK),
     ];
-    for (name, text, place, secret) in missing {
-        let _ = refusal(name, text, place, &[secret]);
+    for (place, value, secret) in missing {
+        let field = format!(r#""{place}":{value}"#);
+        let text = valid().replacen(&format!("{field},"), "", 1).replacen(&format!(",{field}"), "", 1);
+        assert!(!text.contains(&field), "the field {place} still stands there");
+        let _ = refusal(&format!("{place} missing"), &text, place, &[secret]);
     }
 
     let extra = valid().replacen('}', r#","note":"12345678"}"#, 1);
     let _ = refusal("extra field", &extra, "settings", &["12345678", ADDRESS, BOOK]);
 
-    let duplicate = format!(
-        r#"{{"address":{0},"address":{0},"port":8080,"book":{1},"home":"invented"}}"#,
-        quoted(ADDRESS),
-        quoted(BOOK)
-    );
+    let duplicate = valid().replacen('{', &format!(r#"{{"address":{},"#, quoted(ADDRESS)), 1);
     let _ = reader_refusal("address twice", &duplicate, Reason::KeyTwice, &[ADDRESS, BOOK]);
 
     let a = quoted(ADDRESS);
@@ -179,9 +184,9 @@ fn whole_text_refusals_name_the_reader_reason() {
     let _ = reader_refusal("cut off", &cut_off, Reason::NoJson, &[ADDRESS, BOOK]);
 
     let base = valid();
-    let oversized = format!("{base}{}", " ".repeat(9_000 - base.len()));
-    assert!(oversized.len() == 9_000, "the large fixture is not 9000 bytes");
-    let _ = reader_refusal("9000 bytes", &oversized, Reason::TooMuch, &[ADDRESS, BOOK]);
+    let oversized = format!("{base}{}", " ".repeat(33_000 - base.len()));
+    assert!(oversized.len() == 33_000, "the large fixture is not 33000 bytes");
+    let _ = reader_refusal("33000 bytes", &oversized, Reason::TooMuch, &[ADDRESS, BOOK]);
 }
 
 #[test]
@@ -266,21 +271,45 @@ fn book_paths_follow_the_rules() {
 }
 
 #[test]
-fn only_the_invented_home_can_run() {
+fn the_second_file_and_the_socket_follow_the_same_rules_and_no_two_ways_are_the_same() {
+    let longest_socket = format!("/{}", "a".repeat(106));
+    for (name, last_book, machine) in [
+        ("both short", "/a", "/b"),
+        ("a socket of 107 bytes", LAST_BOOK, &longest_socket),
+        ("beside each other", "/srv/house/last.json", "/srv/house/machine"),
+    ] {
+        let settings = accepted(name, &with_ways(last_book, machine));
+        assert!(settings.last_book() == Path::new(last_book), "case {name}: wrong second file");
+        assert!(settings.machine() == Path::new(machine), "case {name}: wrong socket");
+    }
+    for way in
+        ["srv/private/second-file", "/srv/private/", "/srv/../private", "/srv/private.lock", "/srv/private.new", ""]
+    {
+        let _ = refusal("second file", &with_ways(way, MACHINE), "last_book", &[way]);
+        let _ = refusal("socket", &with_ways(LAST_BOOK, way), "machine", &[way]);
+    }
+    let too_long = format!("/{}", "a".repeat(107));
+    let _ = refusal("a socket of 108 bytes", &with_ways(LAST_BOOK, &too_long), "machine", &[&too_long]);
+    let _ = refusal("the book twice", &with_ways(BOOK, MACHINE), "last_book", &[BOOK]);
+    let _ = refusal("the book as socket", &with_ways(LAST_BOOK, BOOK), "machine", &[BOOK]);
+    let _ = refusal("the second file as socket", &with_ways(LAST_BOOK, LAST_BOOK), "machine", &[LAST_BOOK]);
+}
+
+#[test]
+fn only_the_invented_home_and_a_file_can_run() {
     let cases = [
         ("another word", "real"),
         ("large letter", "Invented"),
         ("trailing space", "invented "),
         ("empty", ""),
-        ("two words", "invented home"),
+        ("two words", "another home"),
     ];
     for (name, home) in cases {
-        let message = refusal(name, &with_home(home), "home", &[home, ADDRESS]);
-        let lower = message.to_lowercase();
-        let refusal_is_clear = lower.contains("yet")
-            && (lower.contains("cannot") || lower.contains("not") || lower.contains("can't"))
-            && (lower.contains("run") || lower.contains("support"));
-        assert!(refusal_is_clear, "case {name}: refusal does not say that this home cannot run yet: {message}");
+        // The word itself stands in the sentence, whatever the owner has written. So a space behind it is no secret.
+        let secret = if home.trim() == HOME { "" } else { home };
+        let message = refusal(name, &with_home(home), "home", &[secret, ADDRESS]);
+        let refusal_is_clear = message.contains("invented") && message.contains("a file");
+        assert!(refusal_is_clear, "case {name}: refusal does not say which homes can run: {message}");
     }
 }
 
@@ -288,7 +317,7 @@ fn only_the_invented_home_can_run() {
 fn refusal_sentences_have_place_point_and_no_value_pieces() {
     let address = "https://long-name.example.com/";
     let book = "/srv/house/long-private-name/";
-    let home = "not-invented";
+    let home = "another-home";
     let cases = [
         ("address sentence", with_address(address), "address", address),
         ("port sentence", with_port("12345678901234567890"), "port", "12345678901234567890"),
