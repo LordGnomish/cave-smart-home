@@ -1,5 +1,5 @@
-# What the job machine starts, sorted: the tests of the release program (deploy/test_), and after them the trials on the machine.
-# Whoever adds one names it here. One that is not named, a name without its file, and another order are red.
+# What the job machine starts: first all tests of the release program (deploy/test_), then the trials on the machine, each group
+# from top to bottom. The list is sorted. A file that is not named, a name without its file, and another order are red.
 deploy/check/then_answers.py
 deploy/check/then_closed.py
 deploy/check/then_lamps.py
