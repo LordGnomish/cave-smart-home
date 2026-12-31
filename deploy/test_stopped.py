@@ -110,7 +110,7 @@ class Stopped(Line):
     def test_another_command_after_a_stopped_one(self):
         kept = self.stopped_put()
         says = self.good("shows")
-        self.assertIn("The last command was stopped.", says)
+        self.assertIn("The last command did not come to a good end.", says)
         self.assertIn(f"goes back to {self.chain[1].name}.", says)
         self.good("back")
         found = self.state()
@@ -158,12 +158,9 @@ class Stopped(Line):
 
     def test_the_programs_are_started_anew(self):
         self.stopped_put()
-        log, script = self.root / "systemctl.log", self.root / "systemctl"
-        script.write_text(f"#!/bin/sh\necho \"$@\" >> {log}\n")
-        script.chmod(0o755)
-        self.systemctl = script
+        self.said()
         done = self.call("take")
         self.assertEqual(done.code, 1, done.says)
-        self.assertIn(f"The last command was stopped, so {self.chain[1].name} is selected again.", done.says)
-        self.assertIn("restart house.service hue-reader.service", log.read_text())
+        self.assertIn(f"did not come to a good end, so {self.chain[1].name} is selected again.", done.says)
+        self.assertIn("restart house.service hue-reader.service", self.said())
         self.assertEqual(self.now(), self.chain[1].name)

@@ -54,15 +54,20 @@ Caddy package must create its `caddy` user. Create the two mount points, add the
     `take` reads what the job sends, and `shows` writes the first number down.
     Use `shows` to inspect versions and `back` to reverse a release.
 
-## When a command was stopped
+## When a command did not come to a good end
 
-A command that was stopped on its way, by a power cut or a `kill`, leaves the file `.undo` in `/opt/house`,
-and `shows` says so.
+`put`, `take` and `back` leave the file `.undo` in `/opt/house` until they have seen how they end: the version that
+was wanted runs and answers, or the one of before runs again and answers, or, when there was none, nothing runs any
+more. It stays after a power cut or a `kill`, and also when neither version gives a sign of life or something cannot
+be stopped. `shows` says so.
 
 - **At the start of the machine** `house-settle.service` selects what was there before, and only then do both
-  programs start. When it cannot do that, both stay off, and the alarm says `house-settle stays down.`
-- **Every later command but `shows`** does the same first, and goes on only when the house has given a sign of
-  life. Until then `.undo` stays, and every command refuses. So look first why the version of before is silent.
+  programs start. When another command is at work at that moment, it waits for it, 15 minutes at most. When it
+  cannot do its work, both programs stay off, and the alarm says `house-settle stays down.`
+- **Every later command but `shows`** does the same first. It goes on only when that version runs and has given a
+  sign of life, and until then it refuses. So look first why the version of before is silent.
+- **When you know that it will stay silent,** and the way on is another version, `--although-silent` lets one command
+  go on all the same. `.undo` stays until that command has seen its own end.
 - **When `.undo` does not fit** what lies there, nothing is changed. Then look at `now`, `before` and the
   folders yourself, and take `.undo` away only when `now` leads to the version that you want.
 

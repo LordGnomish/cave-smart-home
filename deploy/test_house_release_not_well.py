@@ -1,5 +1,4 @@
 """What house_release.py does with a version that is not well, and how often it starts and asks for that."""
-import sys
 import time
 
 from deploy.release_trial import ENDPOINT
@@ -7,33 +6,12 @@ from deploy.release_trial import Trial
 from deploy.release_trial import Version
 
 A, B, C = "a" * 40, "b" * 40, "c" * 40
-# It writes down its words. At each `restart` the next word of the plan says what the house answers from then on.
-SYSTEMCTL = f"""#!{sys.executable}
-import pathlib
-import sys
-here = pathlib.Path(__file__).parent
-with (here / "calls").open("a") as calls:
-    calls.write(" ".join(sys.argv[1:]) + "\\n")
-plan = (here / "plan").read_text().split()
-if sys.argv[1] == "restart" and plan:
-    (here / "plan").write_text(" ".join(plan[1:]))
-    if plan[0] == "fail":
-        sys.exit(1)
-    (here / "answer").write_text(plan[0])
-"""
 
 
 class NotWell(Trial):
     def setUp(self):
         super().setUp()
-        self.systemctl = self.root / "systemctl"
-        self.systemctl.write_text(SYSTEMCTL)
-        self.systemctl.chmod(0o755)
-        self.plan("")
         self.says("401")
-
-    def plan(self, words):
-        (self.root / "plan").write_text(words)
 
     def says(self, status):
         (self.root / "answer").write_text(status)
@@ -43,11 +21,8 @@ class NotWell(Trial):
 
     def starts(self, times, done):
         """This often both programs were started anew since the last look, and only then was the house asked."""
-        path = self.root / "calls"
-        said = path.read_text().splitlines() if path.exists() else []
-        path.unlink(missing_ok=True)
         both = [f"{word} house.service hue-reader.service" for word in ("reset-failed", "restart")]
-        self.assertEqual(said, both * times)
+        self.assertEqual(self.said(), both * times)
         self.assertEqual(set(self.house.asked), {ENDPOINT} if times else set())
         self.house.asked.clear()
         return done
@@ -61,7 +36,7 @@ class NotWell(Trial):
         """This version does not live. Everything is as before, and the program says what became of the old one."""
         before = self.state(), self.shown()
         self.starts(0, None)
-        self.plan(plan)
+        self.plan(*plan.split())
         done = self.starts(2, self.put(name, Version(name)))
         self.assertEqual(done.code, 1, done.says)
         self.assertIn(sentence, done.says)
@@ -75,9 +50,18 @@ class NotWell(Trial):
         self.assertEqual([(self.at / link).readlink().name for link in ("now", "before")], [A, B])
 
     def test_the_old_version_is_silent_too(self):
+        """Then the note stays, and the next command starts and asks the old one once more before it does anything."""
         self.says("503")
         self.install(A)
-        self.goes_back(B, "200", f"{A} has no verified sign of life")
+        before = self.versions_only()
+        self.plan("200", "200", "401")
+        done = self.starts(2, self.put(B, Version(B)))
+        self.assertEqual((done.code, self.note()), (1, True), done.says)
+        self.assertIn(f"{A} has no verified sign of life (the house does not answer); {A} is selected now.", done.says)
+        self.assertEqual({path: what for path, what in self.versions_only().items() if B not in path}, before)
+        done = self.starts(2, self.put(B, Version(B)))
+        self.assertEqual((done.code, self.note()), (0, False), done.says)
+        self.assertIn(f"so {A} is selected again.", done.says)
 
     def test_a_start_that_fails(self):
         self.install(A)

@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """Atomically install and switch house releases; run as root.
 
-put verifies both archives before extraction, activates NAME, and checks the API for 15 seconds.
+put verifies both archives before extraction, activates NAME, and looks whether it is well: both services were started,
+the house answers within 15 seconds, and what runs three seconds later is this version. Otherwise it goes back.
 back exchanges now and before; a second back therefore moves forward again. shows prints the state.
-A command that was stopped on its way leaves the note .undo, and the next one first goes back to what was there before.
-It goes on only when that version gives a sign of life, and until then the note stays. settle does the first half of it
-at the start of the machine, before the programs (house-settle.service). shows changes nothing while there is a note.
+A command leaves the note .undo until it has seen how it ends. While the note is there, the next one first goes back to
+what was there before, and goes on only when that is well. settle does the first half of it at the start of the machine,
+before the programs (house-settle.service), and waits for a command at work. shows changes nothing then.
 For a trial --at names another folder than /opt/house, --port another port of the house than 8080, --systemctl
-another program than systemctl, and --no-units leaves it out. The house is asked at 127.0.0.1 and nowhere else.
+another program than systemctl, --proc another folder than /proc, and --no-units leaves the services out. The house is
+asked at 127.0.0.1 and nowhere else.
 
 Examples:
   python3 deploy/house_release.py put NAME programs.tar.gz SHA256 panel.tar.gz SHA256
@@ -86,33 +88,79 @@ def write_undo(base, command, current, previous, target, made):
     sync_dir(base)
     return note
 
-def read_undo(base):
+def lock_file(base, name):
+    fd = os.open(base / name, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    return os.fdopen(fd, "rb+")
+
+def lock_now(lock):
+    """False when somebody else has it."""
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return False
+    return True
+
+def wait_for(base, lock):
+    """Only settle waits for the command at work. False when that command asks for this very start, and waits for it."""
+    end = time.monotonic() + 15 * 60
+    while time.monotonic() < end:
+        if lock_now(lock):
+            return True
+        with lock_file(base, ".release.start") as start:
+            if not lock_now(start):
+                return False
+        time.sleep(0.2)
+    raise Problem("another command of this program has been at work for 15 minutes")
+
+def take_finished(last, note):
+    if note["command"] != "take":
+        return False
+    history = read_taken(last)
+    return bool(history) and history[-1] == note["to"]
+
+def need(is_so):
+    if not is_so:
+        raise ValueError
+
+def check_form(note):
+    need(isinstance(note, dict) and set(note) == {"command", "now", "before", "to", "made"})
+    now, before, to, made = note["now"], note["before"], note["to"], note["made"]
+    need(note["command"] in ("put", "take", "back") and type(made) is bool and to is not None)
+    need(all(isinstance(name, str) and VERSION.fullmatch(name) for name in (now, before, to) if name is not None))
+    need(now != before if now else before is None)
+    need(not made or to not in (now, before))
+    need(note["command"] != "back" or (now is not None and to == before))
+
+def is_folder(path):
+    return path.is_dir() and not path.is_symlink()
+
+def check_place(base, last, note):
+    """Every state that a command or a way back can leave is right, and nothing else."""
+    now, before, to = note["now"], note["before"], note["to"]
+    need(all(is_folder(base / name) for name in (now, before) if name))
+    there = os.path.lexists(base / to)
+    need(is_folder(base / to) if there else note["made"])
+    runs = selected(base, "now")
+    need(runs in (now, to) and selected(base, "before") in (before, now))
+    need(runs != to or there)
+    need(runs == to or not take_finished(last, note))
+
+def read_undo(base, last):
     path = base / ".undo"
     if not os.path.lexists(path):
         return None
     try:
-        note = json.loads(path.read_text(encoding="utf-8"))
-        fields = {"command", "now", "before", "to", "made"}
-        if not isinstance(note, dict) or set(note) != fields:
-            raise ValueError
-        if note["command"] not in ("put", "take", "back") or type(note["made"]) is not bool:
-            raise ValueError
-        if not isinstance(note["to"], str) or not VERSION.fullmatch(note["to"]):
-            raise ValueError
-        for key in ("now", "before"):
-            name = note[key]
-            if name is not None and (not isinstance(name, str) or not VERSION.fullmatch(name)):
-                raise ValueError
-            if name is not None and (not (base / name).is_dir() or (base / name).is_symlink()):
-                raise ValueError
+        need(stat.S_ISREG(path.lstat().st_mode))
+        note = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique)
+        check_form(note)
+        check_place(base, last, note)
         return note
-    except (OSError, UnicodeError, ValueError):
+    except (Problem, OSError, ValueError):
         raise Problem(".undo does not fit what lies here") from None
 
-def end_command(base, result=None):
+def end_command(base):
     (base / ".undo").unlink(missing_ok=True)
     sync_dir(base)
-    return result
 
 def remove_version(base, path):
     if not os.path.lexists(path):
@@ -122,6 +170,13 @@ def remove_version(base, path):
     sync_dir(base)
     shutil.rmtree(staging)
     sync_dir(base)
+
+def chosen(base):
+    """The versions of now and before. Both have to be here, because the way back needs them."""
+    names = [selected(base, link) for link in ("now", "before")]
+    if any(name and not is_folder(base / name) for name in names):
+        raise Problem("now or before leads to a version that is not here; nothing is changed")
+    return names
 
 def switch(base, target, current):
     if current and current != target:
@@ -222,16 +277,67 @@ def prune(base, note):
     for path in versions(base):
         if path.name not in keep:
             remove_version(base, path)
-def restart(systemctl):
-    if systemctl is None:
-        return True
-    units = ["house.service", "hue-reader.service"]
-    try:
-        run_program([systemctl, "reset-failed", *units], timeout=60)
-        run_program([systemctl, "restart", *units], timeout=120, check=True)
-        return True
-    except (OSError, ProgramError):
-        return False
+class Services:
+    """Both services of the house, and which version each of them runs."""
+
+    units = ("house.service", "hue-reader.service")
+
+    def __init__(self, base, systemctl, proc):
+        self.base = base
+        self.systemctl = systemctl
+        self.proc = proc
+
+    def version(self, unit, number):
+        """The version of the program that this process runs. None when the process is gone."""
+        try:
+            program = Path(os.readlink(self.proc / str(number) / "exe"))
+        except (FileNotFoundError, ProcessLookupError):
+            return None
+        ours = program.parent.parent == Path(os.path.realpath(self.base)) and program.name == unit.split(".")[0]
+        return program.parent.name if ours else "another"
+
+    def look(self):
+        """The main process of each service, and the version that it runs. A service without one is not in it."""
+        words = [self.systemctl, "show", "--property=Id,MainPID", *self.units]
+        try:
+            said = run_program(words, timeout=60, text=True, capture_output=True, check=True).stdout
+            blocks = [dict(line.split("=", 1) for line in block.splitlines()) for block in said.strip().split("\n\n")]
+            numbers = {block["Id"]: int(block["MainPID"]) for block in blocks}
+            found = {unit: (numbers[unit], self.version(unit, numbers[unit])) for unit in self.units if numbers[unit]}
+        except (OSError, ProgramError, KeyError, ValueError):
+            raise Problem("systemctl does not say what runs") from None
+        return {unit: what for unit, what in found.items() if what[1]}
+
+    def running(self):
+        """The version of each service that goes on running: three seconds later it is still the same process."""
+        first = self.look()
+        time.sleep(3)
+        return {unit: what[1] for unit, what in self.look().items() if first.get(unit) == what}
+
+    def reader_runs(self):
+        return self.systemctl is not None and "hue-reader.service" in self.running()
+
+    def restart(self):
+        """The second lock says that this command itself asks for the start. So settle lets it through (wait_for)."""
+        if self.systemctl is None:
+            return True
+        with lock_file(self.base, ".release.start") as start:
+            fcntl.flock(start, fcntl.LOCK_EX)
+            try:
+                run_program([self.systemctl, "reset-failed", *self.units], timeout=60)
+                run_program([self.systemctl, "restart", *self.units], timeout=120, check=True)
+                return True
+            except (OSError, ProgramError):
+                return False
+
+    def stop(self):
+        """True when nothing of both runs any more."""
+        if self.systemctl is None:
+            return True
+        for action, timeout in (("stop", 120), ("reset-failed", 60)):
+            with contextlib.suppress(OSError, ProgramError):
+                run_program([self.systemctl, action, *self.units], timeout=timeout)
+        return not self.look()
 def alive(port):
     deadline = time.monotonic() + 15
     while time.monotonic() < deadline:
@@ -242,15 +348,23 @@ def alive(port):
                     return True
         time.sleep(0.2)
     return False
-def stop_first(systemctl):
-    if systemctl is None:
-        return
-    units = ["house.service", "hue-reader.service"]
-    for action, timeout in (("stop", 120), ("reset-failed", 60)):
-        try:
-            run_program([systemctl, action, *units], timeout=timeout)
-        except (OSError, ProgramError):
-            pass
+def unwell(services, port, name, reader=False):
+    """Starts both services anew, and says why this version is not well. With `reader` the reader has to run too."""
+    if not services.restart():
+        return "the programs cannot be started"
+    if not alive(port):
+        return "the house does not answer"
+    if services.systemctl is None:
+        return None
+    runs = services.running()
+    if "house.service" not in runs:
+        return "house.service does not run"
+    for unit, version in runs.items():
+        if version != name:
+            return f"{unit} runs another version"
+    if reader and "hue-reader.service" not in runs:
+        return "hue-reader.service does not run any more"
+    return None
 def git_id(kind, body):
     return hashlib.sha1(kind + b" " + str(len(body)).encode() + b"\0" + body, usedforsecurity=False).hexdigest()
 def tree_entry(data, wanted):
@@ -370,43 +484,48 @@ def check_chain(commits, history):
         if line != b"parent " + parent.encode():
             raise Problem(AFTER)
 def put_back(base, last, note):
-    """Selects what was selected before a command that was stopped. True when that command had come to its end."""
-    history = read_taken(last) if note["command"] == "take" else None
-    finished = bool(history) and history[-1] == note["to"]
+    """Selects what was selected before that command. True when it had come to its end after all."""
+    finished = take_finished(last, note)
     if finished or note["now"] is None:  # This word is only about the very first version.
         (base / ".first-take").unlink(missing_ok=True)
     if not finished:
         set_link(base, "before", note["before"])
         set_link(base, "now", note["now"])
-        if note["made"]:
-            remove_version(base, base / note["to"])
     return finished
 
-def settle(base, last):
+def take_away(base, note):
+    """The version that the command has brought, when it was not there before."""
+    if note["made"]:
+        remove_version(base, base / note["to"])
+
+def settle(base, last, note):
     """At the start of the machine, before the programs. The note stays until a command has heard from the house."""
-    note = read_undo(base)
-    if note is None:
-        return
     if put_back(base, last, note):
         end_command(base)
         return
-    print(f"The last command was stopped, so {note['now'] or 'no version'} is selected again.")
+    take_away(base, note)
+    print(f"The last command did not come to a good end, so {note['now'] or 'no version'} is selected again.")
 
-def recover(base, last, port, systemctl):
-    """Before every command that changes something. It goes on only when the version of before gives a sign of life."""
-    note = read_undo(base)
-    if note is None:
+def recover(base, last, port, services, note, although_silent):
+    """Before every command that changes something. It goes on only when the version of before is well."""
+    old = note["now"]
+    if old is None and not take_finished(last, note) and not services.stop():
+        raise Problem("the last command did not come to a good end, and its programs cannot be stopped")
+    if put_back(base, last, note):
+        end_command(base)
         return
-    if not put_back(base, last, note):
-        if note["now"] is None:
-            stop_first(systemctl)
-        elif not (restart(systemctl) and alive(port)):
-            old = note["now"]
-            raise Problem(f"the last command was stopped, {old} is selected again, and it gives no sign of life")
-        print(f"The last command was stopped, so {note['now'] or 'no version'} is selected again.")
+    why = unwell(services, port, old) if old else None
+    if why and not although_silent:
+        raise Problem(f"the last command did not come to a good end, {old} is selected again, "
+                      f"and it gives no sign of life ({why})")
+    if why:  # The note stays until the one of the new command takes its place.
+        print(f"{old} gives no sign of life ({why}), and the command goes on all the same.")
+        return
+    take_away(base, note)
+    print(f"The last command did not come to a good end, so {old or 'no version'} is selected again.")
     end_command(base)
 
-def take(base, last, port, systemctl):
+def take(base, last, port, services):
     check_last_folder(last)
     folder = base / f".incoming-{os.getpid()}"
     folder.mkdir(mode=0o700)
@@ -430,16 +549,16 @@ def take(base, last, port, systemctl):
                 raise Problem(AFTER)
         else:
             check_chain(commits, history)
-        result = put(base, port, systemctl, [
+        code, seen = put(base, port, services, [
             name, str(folder / "programs.tar.gz"), sums[0], str(folder / "panel.tar.gz"), sums[1],
         ], command="take")
         pending = base / ".first-take"
         if current is None and selected(base, "now") == name:
             pending.write_text(name, encoding="ascii")
-        if result == 0:
+        if code == 0:
             save_taken(last, (history or []) + [name])
             pending.unlink(missing_ok=True)
-        return result
+        return code, seen
     finally:
         shutil.rmtree(folder, ignore_errors=True)
 def last_was(folder, name):
@@ -451,11 +570,13 @@ def last_was(folder, name):
         raise Problem("last-was was not confirmed; taken is unchanged")
     save_taken(folder, [name])
     print("The one last commit that was here is now recorded.")
-def put(base, port, systemctl, words, command="put"):
+def put(base, port, services, words, command="put"):
+    """Gives back how it ends, and whether that was seen. Otherwise the note stays."""
     name, programs, programs_sum, panel, panel_sum = words
     if not VERSION.fullmatch(name):
         raise Problem("NAME must be exactly 40 lowercase hexadecimal characters")
-    current, previous = selected(base, "now"), selected(base, "before")
+    current, previous = chosen(base)
+    reader = services.reader_runs()
     installed, stage, created = base / name, None, False
     try:
         stage = base / f".staging-{os.getpid()}"
@@ -486,49 +607,60 @@ def put(base, port, systemctl, words, command="put"):
     if not created:
         note = write_undo(base, command, current, previous, name, False)
     switch(base, name, current)
-    running = restart(systemctl) and alive(port)
-    if current is None and not running:
-        stop_first(systemctl)
-        print(
-            f"{name} stays selected as the first version; next: sudo -u house "
-            "/opt/house/now/house first /etc/house/settings.json; after that: "
-            "systemctl start house.service hue-reader.service.",
-            file=sys.stderr,
-        )
-        return 1
-    if running:
+    why = unwell(services, port, name, reader)
+    if why is None:
         os.utime(installed, None)
         sync_dir(installed)
         prune(base, note)
         print(f"{name} runs now; {selected(base, 'before') or 'no version'} is before it.")
-        return 0
-    if restore(base, current, previous, port, systemctl):
-        old = f"{current} answers again"
-    else:
-        old = f"{current} has no verified sign of life" if current else "no old version"
-    if created and name not in {current, previous}:
+        return 0, True
+    if current is None:
+        stopped = services.stop()
+        says = (f"{name} stays selected as the first version; next: sudo -u house "
+                "/opt/house/now/house first /etc/house/settings.json; after that: "
+                "systemctl start house.service hue-reader.service.")
+        if not stopped:
+            says += f" Its programs cannot be stopped. The note stays, and the next command takes {name} away again."
+        print(says, file=sys.stderr)
+        return 1, stopped
+    says = f"No sign of life from {name} ({why}); {current}"
+    still = restore(base, current, previous, port, services)
+    if still:
+        print(f"{says} has no verified sign of life ({still}); {current} is selected now. "
+              f"The note stays, and the next command first tries {current} again.", file=sys.stderr)
+        return 1, False
+    if created:
         remove_version(base, installed)
-    print(f"No sign of life from {name}; {old}; {current or 'no version'} is selected now.", file=sys.stderr)
-    return 1
-def restore(base, current, previous, port, systemctl):
+    print(f"{says} answers again; {current} is selected now.", file=sys.stderr)
+    return 1, True
+
+def restore(base, current, previous, port, services):
+    """Goes back to what was there before, and says why that is not well, or None."""
     set_link(base, "before", previous)
     set_link(base, "now", current)
-    restarted = restart(systemctl)
-    answered = bool(current and alive(port))
-    return restarted and answered
-def back(base, port, systemctl):
-    current, previous = selected(base, "now"), selected(base, "before")
-    if not current or not previous or current == previous or not (base / previous).is_dir():
+    return unwell(services, port, current)
+
+def back(base, port, services):
+    """The same as put: how it ends, and whether that was seen."""
+    current, previous = chosen(base)
+    if not current or not previous or current == previous:
         raise Problem("there is no complete earlier version; now is unchanged")
+    reader = services.reader_runs()
     write_undo(base, "back", current, previous, previous, False)
     switch(base, previous, current)
-    if restart(systemctl) and alive(port):
+    why = unwell(services, port, previous, reader)
+    if why is None:
         print(f"Switched from {current} to {previous}; {previous} runs now and {current} is before it.")
-        return 0
-    answers = restore(base, current, previous, port, systemctl)
-    result = "answers again" if answers else "has no verified sign of life"
-    print(f"{previous} showed no sign of life; {current} is selected and {result}.", file=sys.stderr)
-    return 1
+        return 0, True
+    says = f"{previous} showed no sign of life ({why}); {current} is selected and"
+    still = restore(base, current, previous, port, services)
+    if still:
+        print(f"{says} has no verified sign of life ({still}). "
+              f"The note stays, and the next command first tries {current} again.", file=sys.stderr)
+        return 1, False
+    print(f"{says} answers again.", file=sys.stderr)
+    return 1, True
+
 def shows(base, port=8080, last=Path("/var/lib/house-last")):
     running, before = selected(base, "now"), selected(base, "before")
     pending = base / ".first-take"
@@ -543,12 +675,13 @@ def shows(base, port=8080, last=Path("/var/lib/house-last")):
     print(f"Before: {before or 'nothing'}.")
     print(f"Others: {', '.join(others) if others else 'none'}.")
     try:
-        note = read_undo(base)
+        note = read_undo(base, last)
     except Problem:
         print(".undo does not fit what lies here.")
         return
     if note:
-        print(f"The last command was stopped. The next one first goes back to {note['now'] or 'no version'}.")
+        old = note["now"] or "no version"
+        print(f"The last command did not come to a good end. The next one first goes back to {old}.")
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--at", default="/opt/house", help="release folder (default: /opt/house)")
@@ -556,6 +689,9 @@ def main():
     parser.add_argument("--port", type=int, default=8080, help="port of the house at 127.0.0.1 (default: 8080)")
     parser.add_argument("--systemctl", default="/usr/bin/systemctl", help="the full path of systemctl")
     parser.add_argument("--no-units", action="store_true", help="do not call systemctl")
+    parser.add_argument("--proc", default="/proc", help="where the kernel shows what runs (default: /proc)")
+    parser.add_argument("--although-silent", action="store_true",
+                        help="go on although the version of before gives no sign of life; only for a person")
     parser.add_argument("command", choices=("put", "back", "shows", "take", "last-was", "settle"))
     parser.add_argument("words", nargs="*")
     args = parser.parse_args()
@@ -571,33 +707,39 @@ def main():
     os.umask(0o022)  # What is unpacked belongs to root, and everybody else may only read it.
     base = Path(args.at).absolute()
     last = Path(args.last).absolute()
+    services = Services(base, systemctl, Path(args.proc).absolute())
     try:
         base.mkdir(parents=True, exist_ok=True)
         if base.is_symlink() or base.stat().st_uid != 0 or base.stat().st_mode & 0o022:
             raise Problem("the release folder must be owned and writable only by root")
-        lock_fd = os.open(base / ".release.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
-        with os.fdopen(lock_fd, "rb+") as lock:
-            try:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                if args.command == "settle":
+        with lock_file(base, ".release.lock") as lock:
+            if args.command == "settle":
+                if not wait_for(base, lock):
                     return 0
-                raise Problem("another command of this program is at work") from None
+            elif not lock_now(lock):
+                raise Problem("another command of this program is at work")
             if args.command == "shows":
                 shows(base, args.port, last)
                 return 0
+            note = read_undo(base, last)
             cleanup(base)
             if args.command == "settle":
-                settle(base, last)
+                if note:
+                    settle(base, last, note)
                 return 0
-            recover(base, last, args.port, systemctl)
+            if note:
+                recover(base, last, args.port, services, note, args.although_silent)
+            if args.command == "last-was":
+                return last_was(last, args.words[0])
             if args.command == "put":
-                return end_command(base, put(base, args.port, systemctl, args.words))
-            if args.command == "take":
-                return end_command(base, take(base, last, args.port, systemctl))
-            if args.command == "back":
-                return end_command(base, back(base, args.port, systemctl))
-            return last_was(last, args.words[0])
+                code, seen = put(base, args.port, services, args.words)
+            elif args.command == "take":
+                code, seen = take(base, last, args.port, services)
+            else:
+                code, seen = back(base, args.port, services)
+            if seen:
+                end_command(base)
+            return code
     except (Problem, OSError, ValueError, tarfile.TarError) as error:
         print(f"Refused or interrupted: {error}; use shows to see what is selected now.", file=sys.stderr)
         return 1

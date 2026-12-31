@@ -1,24 +1,14 @@
 """What the start of the machine does with a command that was stopped, and what every later command waits for."""
-import fcntl
-import os
-
 from deploy.release_trial import Line
 
-SELECTED = "The last command was stopped, so %s is selected again."
-SILENT = "the last command was stopped, %s is selected again, and it gives no sign of life"
+SELECTED = "The last command did not come to a good end, so %s is selected again."
+SILENT = "the last command did not come to a good end, %s is selected again, and it gives no sign of life"
 
 
 class Settle(Line):
-    def note(self):
-        return (self.at / ".undo").exists()
-
     def settle(self, says=""):
         """`settle` ends with a 0 and says this."""
         self.assertEqual(self.good("settle").strip(), says)
-
-    def versions_only(self):
-        """The state without the notes and the pieces of the program, whose names begin with a point."""
-        return {path: what for path, what in self.state().items() if "/." not in path}
 
     def stopped_take(self, written=False):
         """The very first `take` is stopped as soon as `now` leads to it, or as soon as its number is written down."""
@@ -75,24 +65,13 @@ class Settle(Line):
                     self.assertEqual((done.code, ".undo does not fit" in done.says), (1, True), done.says)
                     self.assertEqual(self.state(), before)
 
-    def test_another_command_is_at_work(self):
-        self.stopped_put()
-        before = self.state()
-        with (self.at / ".release.lock").open("rb+") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
-            self.settle()
-        self.assertEqual(self.state(), before)
-
     def test_it_starts_and_stops_nothing(self):
-        said = self.root / "said"
         self.stopped_put()
-        self.systemctl = self.root / "systemctl"
-        self.systemctl.write_text(f"#!/bin/sh\necho \"$*\" >> {said}\n")
-        os.chmod(self.systemctl, 0o700)
+        self.said()
         self.settle(SELECTED % self.chain[1].name)
-        self.assertFalse(said.exists())
+        self.assertEqual(self.said(), [])
         self.good("back")
-        self.assertIn("restart house.service hue-reader.service", said.read_text())
+        self.assertIn("restart house.service hue-reader.service", self.said())
 
     def test_it_is_stopped_itself_or_the_disk_fails(self):
         self.stopped_put()

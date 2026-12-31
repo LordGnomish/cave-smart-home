@@ -57,6 +57,53 @@ finally:
         out.write(str(steps))
 """
 
+# A played systemctl, in a folder with these: units/NAME holds the number of the main process of that unit,
+# proc/NUMBER/exe leads to its program, and calls has a line for each call. Each `restart` or `stop` takes the first
+# word out of plan, if there is one: `fail` does nothing and ends with 1, `ignored` does nothing and ends with 0,
+# `reader-dies` starts both, but the reader has another process at each look, and a number is what the house answers
+# from then on.
+SYSTEMCTL = """#!/bin/sh
+here=${0%/*}
+echo "$*" >> "$here/calls"
+does=$1
+shift
+process() {
+    read -r number < "$here/number"
+    number=$((number + 1))
+    echo "$number" > "$here/number"
+    mkdir "$here/proc/$number"
+    ln -s "$(readlink "$here/at/now" | sed "s|^|$here/at/|")/${1%.service}" "$here/proc/$number/exe"
+}
+word=
+if [ "$does" = restart ] || [ "$does" = stop ]; then
+    if [ -s "$here/plan" ]; then
+        read -r word rest < "$here/plan"
+        echo "$rest" > "$here/plan"
+    fi
+fi
+case $word in
+    fail) exit 1 ;;
+    ignored) exit 0 ;;
+    [0-9]*) echo "$word" > "$here/answer" ;;
+esac
+for unit in "$@"; do
+    case $unit in *.service) ;; *) continue ;; esac
+    case $does in
+        stop) rm -f "$here/units/$unit" ;;
+        restart)
+            [ -L "$here/at/now" ] || exit 1
+            process "$unit"
+            [ "$word" = reader-dies ] && [ "$unit" = hue-reader.service ] && number=dies
+            echo "$number" > "$here/units/$unit" ;;
+        show)
+            number=0
+            [ -f "$here/units/$unit" ] && read -r number < "$here/units/$unit"
+            [ "$number" = dies ] && process "$unit"
+            printf 'MainPID=%s\nId=%s\n\n' "$number" "$unit" ;;
+    esac
+done
+"""
+
 
 def archive(files):
     """A .tar.gz with these ordinary files, as bytes."""
@@ -140,7 +187,6 @@ class House(http.server.BaseHTTPRequestHandler):
 class Trial(unittest.TestCase):
     """`at` is the folder of the versions, `last` the one of the list, and `answer` what the played house says."""
 
-    systemctl = "/usr/bin/true"
     speed = 100
 
     def setUp(self):
@@ -148,8 +194,12 @@ class Trial(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.root = Path(folder.name)
         self.at, self.last = self.root / "at", self.root / "last"
-        self.at.mkdir()
-        self.last.mkdir()
+        self.systemctl = self.root / "systemctl"
+        self.systemctl.write_text(SYSTEMCTL)
+        self.systemctl.chmod(0o700)
+        for path in (self.at, self.last, self.root / "units", self.root / "proc"):
+            path.mkdir()
+        (self.root / "number").write_text("100\n")
         self.house = http.server.ThreadingHTTPServer(("127.0.0.1", 0), House)
         self.house.trial, self.house.asked = self, []
         self.answer = 401
@@ -164,7 +214,7 @@ class Trial(unittest.TestCase):
 
     def command(self, *words):
         options = ["--at", self.at, "--last", self.last]
-        options += ["--port", self.house.server_port, "--systemctl", self.systemctl]
+        options += ["--port", self.house.server_port, "--systemctl", self.systemctl, "--proc", self.root / "proc"]
         return [sys.executable, "deploy/house_release.py", *map(str, options), *map(str, words)]
 
     def call(self, *words, given=b"", timeout=60, number=0, when="never"):
@@ -182,6 +232,26 @@ class Trial(unittest.TestCase):
         """The same. Gives back the end of the program, and how many steps a whole run has."""
         done = self.call(*words, given=given, number=number, when=when)
         return done.code, done.steps
+
+    def plan(self, *words):
+        """What the played systemctl does at the next calls that start or stop something, one word for each of them."""
+        (self.root / "plan").write_text(" ".join(words) + "\n")
+
+    def said(self):
+        """Every call of the played systemctl since the last look that starts or stops something."""
+        path = self.root / "calls"
+        lines = path.read_text().splitlines() if path.exists() else []
+        path.unlink(missing_ok=True)
+        return [line for line in lines if not line.startswith("show ")]
+
+    def runs(self):
+        """Which version each of the two programs runs from. One that does not run is not in it."""
+        found = {}
+        for path in (self.root / "units").iterdir():
+            number = path.read_text().strip()
+            program = self.root / "proc" / number / "exe"
+            found[path.stem] = "dies" if number == "dies" else program.readlink().parent.name
+        return found
 
     def keep(self):
         """Puts both folders aside. `back_to` brings them back as they were."""
@@ -218,20 +288,28 @@ class Trial(unittest.TestCase):
         path = self.last / "taken"
         return path.read_text().splitlines() if path.is_file() else []
 
+    def note(self):
+        """Whether the note of a command that has not come to a good end is there."""
+        return os.path.lexists(self.at / ".undo")
+
     def shown(self):
         """Every version that `shows` names."""
         return set(re.findall(r"[0-9a-f]{40}", self.good("shows")))
 
     def state(self):
-        """What lies in both folders, but not the file for the lock: where a link leads, and the checksum of a file."""
+        """What lies in both folders, but not the files for the locks: where a link leads, the checksum of a file."""
         found = {}
         for folder in (self.at, self.last):
             for path in sorted(folder.rglob("*")):
                 if path.is_symlink():
                     found[str(path)] = os.readlink(path)
-                elif path.name != ".release.lock":
+                elif path.name not in (".release.lock", ".release.start"):
                     found[str(path)] = hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
         return found
+
+    def versions_only(self):
+        """The state without the notes and the pieces of the program, whose names begin with a point."""
+        return {path: what for path, what in self.state().items() if "/." not in path}
 
 
 class Line(Trial):

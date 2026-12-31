@@ -78,14 +78,15 @@ class TakeForward(Trial):
         self.assertEqual(self.taken(), [h1, h2, h3])
 
     def test_without_sign_of_life(self):
+        """Nobody answers, and the version of before neither. The note stays, and the next `take` goes back first."""
         first, h1 = self.version.commit([], "first")
         second, h2 = self.version.commit([h1], "second")
         self.comes(first)
-        before = self.state()
+        before = self.versions_only()
         self.answer = 500
         done = self.take(self.version.parts(second, first))
-        self.assertEqual(done.code, 1, done.says)
-        self.assertEqual(self.state(), before)
+        self.assertEqual((done.code, self.note()), (1, True), done.says)
+        self.assertEqual({path: what for path, what in self.versions_only().items() if h2 not in path}, before)
         self.answer = 401
         self.comes(second, first)
-        self.assertEqual(self.taken(), [h1, h2])
+        self.assertEqual((self.taken(), self.note()), ([h1, h2], False))
