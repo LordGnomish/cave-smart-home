@@ -123,21 +123,31 @@ class Stopped(Trial):
         self.dead = {made.name}
         self.stop_each(["take"], made.name, 1, self.take_input(made))
 
-    def test_nothing_is_left_of_a_very_first_take_that_was_stopped(self):
-        """A `take` that gets nothing to read only puts back what was there before, and here that was nothing."""
-        given, kept, empty = self.take_input(self.version("one")), self.keep(), self.state()
-        _, steps = self.steps("take", given=given)
+    def goes_back(self, words, given=b""):
+        """Stops this command after each step. A `take` that gets nothing to read then only puts back what was there."""
+        kept, before = self.keep(), self.state()
+        _, steps = self.steps(*words, given=given)
+        end = self.now()
         for step in range(1, steps + 1):
             with self.subTest(step=step):
                 self.back_to(kept)
-                self.assertEqual(self.steps("take", given=given, number=step, when="after"), (-9, None))
-                was_here = bool(self.taken())
+                self.assertEqual(self.steps(*words, given=given, number=step, when="after"), (-9, None))
                 self.assertEqual(self.steps("take")[0], 1)
-                self.assertEqual(self.now() is not None, was_here)
                 self.assertFalse((self.at / ".first-take").exists())
-                if not was_here:  # The next `take` writes over this one file, whatever is in it.
-                    left = {path: what for path, what in self.state().items() if not path.endswith("/.taken-new")}
-                    self.assertEqual(left, empty)
+                self.assertFalse((self.at / ".undo").exists())
+                # The next `take` writes over this one file, whatever is in it.
+                left = {path: what for path, what in self.state().items() if not path.endswith("/.taken-new")}
+                if self.now() != end:
+                    self.assertEqual(left, before)
+        return steps
+
+    def test_a_very_first_take_goes_back_to_nothing(self):
+        made = self.version("one")
+        self.assertGreater(self.goes_back(["take"], self.take_input(made)), 20)
+
+    def test_a_put_of_the_version_before_goes_back_to_both(self):
+        self.there("one", "two")
+        self.assertGreater(self.goes_back(self.put_words(self.chain[0])), 20)
 
     def test_the_note_names_a_version_that_would_go_away(self):
         """`before` leads to the oldest one, and three newer ones will be there."""
