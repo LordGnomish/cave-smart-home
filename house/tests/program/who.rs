@@ -1,9 +1,9 @@
-//! Who may use the socket of the readers, and what survives a connection or a start.
+//! Who may use the socket of the readers and the one of the machine, and what survives a connection or a start.
 
 use super::readers::{KERNEL, LAMPS, READERS, has_ended, lamp, says, shines, stopwatch, with_readers};
 use crate::*;
 use std::os::unix::fs::{MetadataExt, PermissionsExt, chown, symlink};
-use std::os::unix::net::UnixStream;
+use std::os::unix::net::{UnixListener, UnixStream};
 use std::os::unix::process::CommandExt;
 
 fn root_for(case: &str) -> bool {
@@ -26,7 +26,11 @@ impl Drop for Children {
 }
 
 impl House {
+    /// Its folders and both files of the book belong to this user, too.
     fn starts_as(&mut self, uid: u32, gid: u32) {
+        for way in [&self.folder, &self.folder.join("home"), &self.book(), &self.other_disk, &self.last_book()] {
+            chown(way, Some(uid), Some(gid)).unwrap();
+        }
         self.dies();
         self.has_a_port();
         let log = File::create(self.folder.join("log")).unwrap();
@@ -52,11 +56,6 @@ fn real_users_get_to_the_socket_only_through_its_folder_and_the_kernel() {
     let readers = r#"[{"user":1102,"things":["lamp-1"]},{"user":1103,"things":["lamp-2"]}]"#;
     let mut house = with_readers("real-users", readers);
     house.asks_no_kernel("int adjtimex() { return 0; }");
-    for way in
-        [house.folder.clone(), house.folder.join("home"), house.book(), house.other_disk.clone(), house.last_book()]
-    {
-        chown(&way, Some(1_101), Some(2_401)).unwrap();
-    }
     fs::set_permissions(&house.folder, PermissionsExt::from_mode(0o750)).unwrap();
     house.starts_as(1_101, 2_401);
     assert_eq!(fs::metadata(house.folder.join("socket")).unwrap().mode() & 0o777, 0o660);
@@ -94,6 +93,66 @@ fn real_users_get_to_the_socket_only_through_its_folder_and_the_kernel() {
     assert_eq!(opens(1_104, 2_401), "closed\n", "a stranger with the group is no reader");
     assert!(start.elapsed() < Duration::from_secs(3), "{:?}", start.elapsed());
     assert_eq!(opens(1_101, 2_401), "closed\n", "the user of the house is no reader either");
+}
+
+/// Plays a house at this socket, with this answer to one question. Gives back the question, and what comes out of `asks`.
+pub(crate) fn played<T>(way: &std::path::Path, answer: &str, asks: impl FnOnce() -> T) -> (String, T) {
+    let _ = fs::remove_file(way);
+    let listener = UnixListener::bind(way).unwrap();
+    thread::scope(|scope| {
+        let plays = scope.spawn(|| {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut asked = String::new();
+            BufReader::new(&stream).read_line(&mut asked).unwrap();
+            let _ = stream.write_all(answer.as_bytes());
+            asked
+        });
+        let end = asks();
+        drop(UnixStream::connect(way)); // When nobody has asked, this is the end of the waiting.
+        (plays.join().unwrap(), end)
+    })
+}
+
+#[test]
+fn root_may_only_ask_whether_the_house_is_well_and_a_stranger_may_ask_nothing() {
+    if !root_for("root at the socket of the machine") {
+        return;
+    }
+    let mut house = House::new("root-asks", now(), &[]);
+    house.asks_no_kernel("int adjtimex() { return 0; }");
+    fs::set_permissions(&house.folder, PermissionsExt::from_mode(0o755)).unwrap();
+    house.starts_as(1_101, 2_401);
+    let (folder, way) = (house.folder.clone(), house.folder.join("home/machine"));
+    let asks = |user: u32| {
+        let mut command = Command::new(folder.join("program"));
+        let output = command.args(["is-well", "settings"]).current_dir(&folder).uid(user).gid(user).output().unwrap();
+        (output.status.code(), [output.stdout, output.stderr].map(|bytes| String::from_utf8(bytes).unwrap()))
+    };
+    let (code, [line, said]) = asks(0);
+    assert_eq!((code, said.as_str(), line.contains(r#","clock":true,"disk":true,"#)), (Some(0), "", true), "{line}");
+    assert_eq!(asks(1_101), (Some(0), [line.clone(), String::new()]), "the user of the program");
+    let nobody = (Some(1), [String::new(), format!("{NOBODY}\n")]);
+    assert_eq!(asks(1_104), nobody, "a stranger may not enter the folder");
+    assert_eq!(house.log().lines().count(), 1, "a question leaves nothing there");
+
+    let mark = "0".repeat(64);
+    for words in [format!("first {mark}\n"), format!("owner-again {mark}\n"), "is-well now\n".to_owned()] {
+        let mut root = UnixStream::connect(&way).unwrap();
+        root.write_all(words.as_bytes()).unwrap();
+        assert_eq!(root.read(&mut [0]).unwrap_or(0), 0, "root says {words}");
+    }
+    let stranger = "Somebody else has opened the socket of the owner, and his connection was closed.";
+    house.is_killed_after(&[stranger]);
+
+    // Now everybody may enter the folder, and only the kernel says who is there.
+    house.starts_as(1_101, 2_401);
+    fs::set_permissions(folder.join("home"), PermissionsExt::from_mode(0o711)).unwrap();
+    fs::set_permissions(&way, PermissionsExt::from_mode(0o666)).unwrap();
+    assert_eq!(asks(1_104), nobody);
+    house.is_killed_after(&[stranger]);
+
+    // Here root is the house and would say that all is well. But the book belongs to somebody else, so nobody asks it.
+    assert_eq!(played(&way, &format!("yes {line}"), || asks(0)), (String::new(), nobody));
 }
 
 #[derive(Clone, Copy)]
