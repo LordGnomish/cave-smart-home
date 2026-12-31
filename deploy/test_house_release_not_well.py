@@ -14,7 +14,6 @@ from security.run_program import run_program
 
 ROOT = Path(__file__).resolve().parents[1]
 ENDPOINT = "/api/home/v2/names"
-UNITS = {"house", "hue-reader"}
 
 
 class Answer(http.server.BaseHTTPRequestHandler):
@@ -73,31 +72,17 @@ if sys.argv[1:2] == ["restart"]:
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
 
-    def call(self, *args, timeout=45):
-        command = [
-            sys.executable,
-            "deploy/house_release.py",
-            "--at",
-            str(self.at),
-            "--port",
-            str(self.server.server_port),
-            "--systemctl",
-            str(self.systemctl),
-        ]
-        result = run_program(command + list(args), timeout=timeout, text=True, capture_output=True, cwd=ROOT)
-        self.check_calls()
-        if self.server.paths:
-            self.assertEqual(set(self.server.paths), {ENDPOINT})
+    def call(self, *args, starts, timeout=45):
+        """One command. It has to start both units anew exactly this often, and it asks the house only when it does."""
+        (self.tmp / "calls").write_text("")
+        self.server.paths.clear()
+        command = [sys.executable, "deploy/house_release.py", "--at", str(self.at)]
+        command += ["--port", str(self.server.server_port), "--systemctl", str(self.systemctl), *args]
+        result = run_program(command, timeout=timeout, text=True, capture_output=True, cwd=ROOT)
+        wanted = [f"{word} house.service hue-reader.service" for word in ("reset-failed", "restart")] * starts
+        self.assertEqual((self.tmp / "calls").read_text().splitlines(), wanted)
+        self.assertEqual(set(self.server.paths), {ENDPOINT} if starts else set())
         return result
-
-    def check_calls(self):
-        calls = [line.split() for line in (self.tmp / "calls").read_text().splitlines()]
-        for index, call in enumerate(calls):
-            self.assertIn(call[0], ("reset-failed", "restart"))
-            self.assertEqual({unit.removesuffix(".service") for unit in call[1:]}, UNITS)
-            if call[0] == "restart":
-                self.assertGreater(index, 0)
-                self.assertEqual(calls[index - 1][0], "reset-failed")
 
     def archive(self, name, programs):
         path = self.tmp / (name + ".tar.gz")
@@ -109,29 +94,26 @@ if sys.argv[1:2] == ["restart"]:
                 tar.addfile(info, io.BytesIO(data))
         return path
 
-    def put(self, name):
+    def put(self, name, starts):
         programs = self.archive(name + "-programs", True)
         panel = self.archive(name + "-panel", False)
-        before = (self.tmp / "calls").read_text()
-        result = self.call(
+        return self.call(
             "put",
             name,
             str(programs),
             hashlib.sha256(programs.read_bytes()).hexdigest(),
             str(panel),
             hashlib.sha256(panel.read_bytes()).hexdigest(),
+            starts=starts,
         )
-        self.assertIn("restart ", (self.tmp / "calls").read_text()[len(before) :])
-        return result
 
     def good(self, name):
-        result = self.put(name)
+        result = self.put(name, starts=1)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(Path(os.readlink(self.at / "now")).name, name)
-        self.assertTrue(self.server.paths)
 
     def shows(self):
-        result = self.call("shows", timeout=10)
+        result = self.call("shows", starts=0, timeout=10)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         return result.stdout
 
@@ -142,7 +124,7 @@ if sys.argv[1:2] == ["restart"]:
 
     def bad(self, name, plan):
         (self.tmp / "plan").write_text(plan)
-        result = self.put(name)
+        result = self.put(name, starts=2)
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertFalse((self.at / name).exists())
         return result
@@ -159,7 +141,7 @@ if sys.argv[1:2] == ["restart"]:
         result = self.bad(c, "500\nold")
         self.assertEqual((self.links(), self.shows()), before)
         self.old_sentence(result, b, True)
-        result = self.call("back")
+        result = self.call("back", starts=1)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         names = [Path(os.readlink(self.at / link)).name for link in ("now", "before")]
         self.assertEqual(names, [a, b])
