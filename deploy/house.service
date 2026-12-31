@@ -14,6 +14,8 @@ Group=house-readers
 SupplementaryGroups=house
 ExecStart=/opt/house/now/house run /etc/house/settings.json
 Restart=always
+# Without this the alarm of OnFailure comes with every restart, and not only when it stays down.
+RestartMode=direct
 RestartSec=5
 RuntimeDirectory=house
 RuntimeDirectoryMode=0750

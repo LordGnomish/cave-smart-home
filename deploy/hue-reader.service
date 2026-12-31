@@ -12,6 +12,8 @@ User=hue-reader
 SupplementaryGroups=house-readers
 ExecStart=/opt/house/now/hue-reader run /etc/hue-reader/bridge /etc/house/lamps.json /run/house/readers --house-user 490
 Restart=always
+# Without this the alarm of OnFailure comes with every restart, and not only when it stays down.
+RestartMode=direct
 RestartSec=30
 UMask=0077
 # The reader writes no files; connecting to the existing Unix socket needs no writable mount.

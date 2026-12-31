@@ -55,7 +55,7 @@ def ctl(*args, timeout=30):
 
 
 def active(u):
-    return ctl("is-active", u, 15)[1].strip()
+    return ctl("is-active", u, timeout=15)[1].strip()
 
 
 def wait_state(unit, want, timeout):
@@ -66,7 +66,7 @@ def wait_state(unit, want, timeout):
 
 
 def mainpid(u):
-    o = ctl("show", "-p", "MainPID", "--value", u, 15)[1].strip()
+    o = ctl("show", "-p", "MainPID", "--value", u, timeout=15)[1].strip()
     return int(o) if o.isdigit() else 0
 
 
@@ -109,7 +109,7 @@ def in_sandbox(unit, code, timeout=90):
     cmd += [x for prop in unit_props(unit) for x in ("-p", prop)]
     rc, out = run(cmd + ["--", "/usr/bin/python3", "-I", "-B", "-c", code], timeout)
     if rc == -1:
-        ctl("stop", name + ".service", 20)
+        ctl("stop", name + ".service", timeout=20)
     return rc, out.strip()
 
 
@@ -144,13 +144,13 @@ def book_ok(path):
 
 def ensure_down():
     if active("house.service") == "active":
-        ctl("stop", "house.service", 60)
+        ctl("stop", "house.service", timeout=60)
     return wait_state("house.service", "inactive", 90)
 
 
 def ensure_up():
     if active("house.service") != "active":
-        ctl("start", "house.service", 60)
+        ctl("start", "house.service", timeout=60)
     return wait_state("house.service", "active", 90)
 
 
@@ -170,7 +170,7 @@ def snip_write(path):
 
 SNIP_NET = (
     "import socket\ndef go(a, p):\n    try:\n        socket.create_connection((a, p), timeout=5).close()\n"
-    "        return 'reached'\n    except OSError as e:\n        return 'denied %d' % e.errno\n"
+    "        return 'reached'\n    except OSError as e:\n        return 'denied %s' % e.errno\n"
     "srv = socket.socket()\nsrv.bind(('127.0.0.1', 0))\nsrv.listen(1)\n"
     "print('outside', go('192.0.2.1', 80))\nprint('loop', go('127.0.0.1', srv.getsockname()[1]))\n"
 )
@@ -360,13 +360,13 @@ def t_disk_away():
     if backing != DISK:
         return False, "the second disk is %s, not the file %s" % (backing or src, DISK)
     run(["/usr/bin/umount", LAST], 30)
-    run(["/usr/bin/losetup", "-d", src], 30)
+    run(["/usr/sbin/losetup", "-d", src], 30)
     away = DISK + ".away"
     os.rename(DISK, away)
-    rc, out = ctl("start", "house.service", 150)
+    rc, out = ctl("start", "house.service", timeout=150)
     blocked = rc != 0 and active("house.service") != "active"
     empty = not any(Path(LAST).iterdir())
-    ctl("reset-failed", "house.service", 30)
+    ctl("reset-failed", "house.service", timeout=30)
     os.rename(away, DISK)
     up = ensure_up()
     if not up:
@@ -406,6 +406,16 @@ def t_owner_works():
     return ok, "; ".join(seen)
 
 
+def comes_back(old):
+    """Whether the house runs again as another process. Right after a kill systemd still names the old one."""
+    end = time.monotonic() + 60
+    while time.monotonic() < end:
+        if mainpid("house.service") not in (0, old) and active("house.service") == "active":
+            return True
+        time.sleep(0.5)
+    return False
+
+
 def t_kill_nine():
     """Ten kill -9 bring the house back each time and the book stays whole; reset-failed keeps the start count low."""
     ensure_up()
@@ -416,9 +426,9 @@ def t_kill_nine():
         if pid <= 0:
             return False, "no MainPID before kill %d" % (i + 1)
         run(["/usr/bin/kill", "-9", str(pid)], 10)
-        if not wait_state("house.service", "active", 60) or mainpid("house.service") == pid:
+        if not comes_back(pid):
             return False, "no return after kill %d, active=%s" % (i + 1, active("house.service"))
-        ctl("reset-failed", "house.service", 30)
+        ctl("reset-failed", "house.service", timeout=30)
         try:
             whole = book_ok(book_paths()[0]) and hash_state() == before
         except OSError:
@@ -428,22 +438,32 @@ def t_kill_nine():
     return ok, "; ".join(seen)
 
 
+def said_down(since):
+    """How often the alarm unit has said that the house stays down."""
+    argv = ["/usr/bin/journalctl", "-b", "--no-pager", "--since", since, "-p", "crit", "-t", "house-down", "-o", "cat"]
+    return run(argv, 60)[1].splitlines().count("house stays down.")
+
+
 def t_wrong_settings():
-    """A house with wrong settings ends again and again, stays down and leaves a crit line in the journal."""
+    """A house with wrong settings ends again and again, and only when it stays down one crit line says so."""
     original = SETTINGS.read_bytes()
     STATE["settings_original"] = original
     s = json.loads(original)
     s["port"] = 70000
     SETTINGS.write_text(json.dumps(s))
-    mark = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(time.time() - 10))
-    ctl("restart", "house.service", 90)
-    down = wait_state("house.service", "failed", 300)
-    rc, out = run(["/usr/bin/journalctl", "-b", "--no-pager", "--since", mark, "-p", "crit", "-o", "short"], 60)
-    line = next((l for l in out.splitlines() if "stays down" in l), "")
+    mark = time.strftime("%Y-%m-%d %H:%M:%S")
+    ctl("reset-failed", "house.service", timeout=30)
+    ctl("restart", "house.service", timeout=90)
+    time.sleep(12)
+    early = said_down(mark)
+    down = wait_state("house.service", "failed", 150)
+    time.sleep(2)
+    lines = said_down(mark)
     SETTINGS.write_bytes(original)
-    ctl("reset-failed", "house.service", 30)
+    ctl("reset-failed", "house.service", timeout=30)
     up = ensure_up()
-    return down and bool(line) and up, "down=%s crit=%r up=%s" % (down, line[:70], up)
+    ok = down and early == 0 and lines == 1 and up
+    return ok, "down=%s, crit lines while it tries=%d, at the end=%d, up=%s" % (down, early, lines, up)
 
 
 def t_runs_again():
@@ -493,7 +513,7 @@ def main():
     finally:
         if STATE.get("settings_original") and SETTINGS.read_bytes() != STATE["settings_original"]:
             SETTINGS.write_bytes(STATE["settings_original"])
-        ctl("reset-failed", "house.service", 30)
+        ctl("reset-failed", "house.service", timeout=30)
         ensure_up()
     print("done: %d of %d trials failed" % (bad, len(TRIALS)))
     return 1 if bad else 0
