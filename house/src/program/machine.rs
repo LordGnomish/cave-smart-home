@@ -1,12 +1,12 @@
 //! What the owner says to the running house, at the machine itself. A command connects to a socket, says one line, and gets
 //! a yes or a no. The house and the command each hear only their own user.
 
-use super::readers::take_away_an_old_socket;
+use super::readers::{open_socket_folder, take_away_an_old_socket};
 use super::{House, kernel};
 use house::forms::is_mark;
 use std::fs::{self, Permissions};
-use std::io::{self, ErrorKind, Read, Write};
-use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::io::{self, Read, Write};
+use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
 use std::thread;
@@ -19,16 +19,13 @@ const NOBODY: &str = "machine: the house does not run, or not with these setting
 pub struct Machine(UnixListener);
 
 impl Machine {
-    /// Nobody else may enter the folder of the socket.
+    /// Nobody else may enter the folder of the socket. The look, the taking away, the new socket and its rights go
+    /// through the open folder itself, so nobody can put another folder in its place.
     pub fn open(way: &Path) -> io::Result<Machine> {
-        let folder = fs::symlink_metadata(way.parent().ok_or(ErrorKind::InvalidInput)?)?;
-        let belongs_to_us = folder.uid() == 0 || folder.uid() == kernel::our_user()?;
-        if !folder.is_dir() || !belongs_to_us || folder.mode() & 0o077 != 0 {
-            return Err(ErrorKind::PermissionDenied.into());
-        }
-        take_away_an_old_socket(way)?;
-        let listener = UnixListener::bind(way)?;
-        fs::set_permissions(way, Permissions::from_mode(0o600))?;
+        let (_folder, socket) = open_socket_folder(way, 0o077)?;
+        take_away_an_old_socket(&socket)?;
+        let listener = UnixListener::bind(&socket)?;
+        fs::set_permissions(&socket, Permissions::from_mode(0o600))?;
         Ok(Machine(listener))
     }
 }
@@ -96,6 +93,8 @@ fn a_line(stream: &mut UnixStream, patience: Duration) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::ErrorKind;
+    use std::os::unix::fs::MetadataExt;
 
     /// What comes out when somebody writes these pieces with a pause in between, and then closes his end or not.
     fn hears(pieces: &[&str], closes: bool) -> (Option<String>, Duration) {

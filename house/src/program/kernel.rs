@@ -5,7 +5,8 @@ use super::note::Note;
 use super::{log, unbroken};
 use house::heard::Moment;
 use house::inside::Clocks;
-use std::os::{fd::AsRawFd, unix::fs::MetadataExt, unix::net::UnixStream};
+use std::os::{fd::AsRawFd, unix::ffi::OsStrExt, unix::fs::MetadataExt, unix::net::UnixStream};
+use std::path::Path;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -98,15 +99,70 @@ pub fn is_ours(stream: &UnixStream) -> bool {
     user_behind(stream).is_some_and(|user| our_user().is_ok_and(|ours| ours == user))
 }
 
+/// The numbers with which the kernel says that it does not know a user.
+const UNKNOWN: [u32; 2] = [65534, u32::MAX];
+
 /// The number of the user who has opened the other end. Nobody but root can take the number of somebody else.
 pub fn user_behind(stream: &UnixStream) -> Option<u32> {
     let mut who = libc::ucred { pid: 0, uid: 0, gid: 0 };
-    let mut size = size_of_val(&who) as libc::socklen_t;
+    let mut size = size_of::<libc::ucred>() as libc::socklen_t;
     // SAFETY: the kernel writes no more than `size` bytes into `who`, and into `size` how many they were.
     let state = unsafe {
         libc::getsockopt(stream.as_raw_fd(), libc::SOL_SOCKET, libc::SO_PEERCRED, (&raw mut who).cast(), &mut size)
     };
-    (state == 0).then_some(who.uid)
+    counted(state, size, who.uid)
+}
+
+/// An answer of the kernel counts only when it has the size of a whole `ucred`, and a user that it does not know gets in never.
+fn counted(state: i32, size: libc::socklen_t, user: u32) -> Option<u32> {
+    (state == 0 && size == size_of::<libc::ucred>() as libc::socklen_t && !UNKNOWN.contains(&user)).then_some(user)
+}
+
+/// What a connect without waiting found at a socket.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Found {
+    /// The connection was taken at once.
+    Answered,
+    /// The queue of the socket is full, so somebody is there.
+    Full,
+    /// Nobody answers there.
+    Refused,
+}
+
+/// Connects to the socket at `way` without waiting, and says what it found. A queue that is full means that somebody is
+/// there, so the connect says so at once instead of waiting for ever.
+pub fn looks_at(way: &Path) -> io::Result<Found> {
+    let bytes = way.as_os_str().as_bytes();
+    // The kernel takes no longer way to a socket.
+    if bytes.len() > 107 {
+        return Err(io::Error::from(io::ErrorKind::InvalidInput));
+    }
+    // SAFETY: the kernel gives a new file number, or -1, and writes nothing.
+    let fd = unsafe { libc::socket(libc::AF_UNIX, libc::SOCK_STREAM | libc::SOCK_NONBLOCK | libc::SOCK_CLOEXEC, 0) };
+    if fd < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: every bit of a `sockaddr_un` may be zero.
+    let mut address: libc::sockaddr_un = unsafe { std::mem::zeroed() };
+    address.sun_family = libc::AF_UNIX as libc::sa_family_t;
+    for (to, from) in address.sun_path.iter_mut().zip(bytes) {
+        *to = *from as libc::c_char;
+    }
+    let length = (std::mem::offset_of!(libc::sockaddr_un, sun_path) + bytes.len() + 1) as libc::socklen_t;
+    // SAFETY: `address` is a whole `sockaddr_un` with the way in its `sun_path`, and the kernel reads `length` bytes of it.
+    let state = unsafe { libc::connect(fd, (&raw const address).cast(), length) };
+    let error = io::Error::last_os_error();
+    // SAFETY: the file number is ours and open, and it is closed exactly once here.
+    unsafe { libc::close(fd) };
+    if state == 0 {
+        return Ok(Found::Answered);
+    }
+    match error.raw_os_error() {
+        // The queue of the socket is full, and that means that somebody is there.
+        Some(libc::EAGAIN) | Some(libc::EINPROGRESS) => Ok(Found::Full),
+        Some(libc::ECONNREFUSED) => Ok(Found::Refused),
+        _ => Err(error),
+    }
 }
 
 #[cfg(test)]
@@ -142,5 +198,23 @@ mod tests {
         let start = stopwatch();
         std::thread::sleep(std::time::Duration::from_millis(50));
         assert!((50..5_000).contains(&(stopwatch() - start)));
+    }
+
+    #[test]
+    fn a_user_is_known_or_he_is_nobody_and_the_answer_must_be_a_whole_ucred() {
+        let whole = size_of::<libc::ucred>() as libc::socklen_t;
+        let cases = [
+            (0, whole, 1, Some(1)),
+            (0, whole, 0, Some(0)),
+            (0, whole, 65533, Some(65533)),
+            (0, whole, 4_294_967_294, Some(4_294_967_294)),
+            (0, whole, 65534, None),
+            (0, whole, u32::MAX, None),
+            (0, whole - 1, 1, None),
+            (-1, whole, 1, None),
+        ];
+        for (state, size, user, wanted) in cases {
+            assert_eq!(counted(state, size, user), wanted, "{state} {size} {user}");
+        }
     }
 }

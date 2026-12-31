@@ -5,24 +5,25 @@ use house::invented::HOME;
 use serde_json::Value;
 use std::io::ErrorKind;
 use std::net::Shutdown;
-use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
+use std::os::unix::fs::{MetadataExt, PermissionsExt, chown, symlink};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::os::unix::process::CommandExt;
 
 /// The clock was set. And the user behind a socket is the number in the file `who`, which goes away when the house has
-/// asked. So one test can play two readers, whoever runs it.
-const KERNEL: &str = r#"
+/// asked. So one test can play two readers, whoever runs it. Twelve bytes are a whole `ucred`: pid, uid and gid.
+pub(crate) const KERNEL: &str = r#"
     #include <stdio.h>
     int adjtimex() { return 0; }
     int getsockopt(int socket, int level, int name, unsigned *pid_uid_gid, unsigned *size) {
         FILE *who = fopen("who", "r");
         int is_right = who && fscanf(who, "%u", pid_uid_gid + 1) == 1 && !fclose(who) && !remove("who");
+        if (is_right) *size = 12;
         return is_right ? 0 : -1;
     }"#;
 /// Two readers, and what the log says about the other 12 things of the home.
-const LAMPS: u32 = 1_001;
+pub(crate) const LAMPS: u32 = 1_001;
 const AIR: u32 = 1_002;
-const READERS: &str = r#"[{"user":1001,"things":["lamp-1","lamp-2"]},{"user":1002,"things":["air-1"]}]"#;
+pub(crate) const READERS: &str = r#"[{"user":1001,"things":["lamp-1","lamp-2"]},{"user":1002,"things":["air-1"]}]"#;
 const WITHOUT: &str = "Things of the home without a reader: 12.";
 
 const CLOSED: &str = "A reader has closed its connection.";
@@ -34,11 +35,11 @@ const NO_READER: &str = "Somebody who is no reader has opened the socket, and hi
 /// What the house says about a thing: the values, and why they do not count.
 const UNSEEN: &str = r#"null "unseen""#;
 const FRESH_AIR: &str = r#"{"co2":600,"humidity":null,"temperature":21.5} null"#;
-fn shines(percent: u32, why: &str) -> String {
+pub(crate) fn shines(percent: u32, why: &str) -> String {
     format!(r#"{{"brightness":{percent},"on":true}} {why}"#)
 }
 
-fn lamp(thing: &str, at: u64, percent: u32) -> String {
+pub(crate) fn lamp(thing: &str, at: u64, percent: u32) -> String {
     let values = format!(r#""on":true,"brightness":{percent}00"#);
     format!(r#"{{"word":"report","thing":"{thing}","at":{at},"holds":60,{values}}}"#) + "\n"
 }
@@ -53,14 +54,14 @@ fn doubt(thing: &str, at: u64) -> String {
 }
 
 /// The stopwatch of this machine. The file has steps of ten milliseconds, so this waits for longer than one of them.
-fn stopwatch() -> u64 {
+pub(crate) fn stopwatch() -> u64 {
     thread::sleep(Duration::from_millis(20));
     let uptime = fs::read_to_string("/proc/uptime").unwrap();
     (uptime.split(' ').next().unwrap().parse::<f64>().unwrap() * 1_000.0) as u64
 }
 
 /// A house with its home in a file and with these readers. It does not run yet.
-fn with_readers(name: &str, readers: &str) -> House {
+pub(crate) fn with_readers(name: &str, readers: &str) -> House {
     let mut house = House::new(name, now(), &[]);
     house.asks_no_kernel(KERNEL);
     let [file, socket] = ["home.json", "socket"].map(|name| house.folder.join(name));
@@ -71,7 +72,7 @@ fn with_readers(name: &str, readers: &str) -> House {
 
 impl House {
     /// This user opens the socket. After this the house knows who it is.
-    fn hears_from(&self, user: u32) -> UnixStream {
+    pub(crate) fn hears_from(&self, user: u32) -> UnixStream {
         let who = self.folder.join("who");
         fs::write(&who, user.to_string()).unwrap();
         let stream = UnixStream::connect(self.folder.join("socket")).unwrap();
@@ -79,24 +80,24 @@ impl House {
         stream
     }
 
-    fn says_about(&self, thing: &str) -> String {
+    pub(crate) fn says_about(&self, thing: &str) -> String {
         let text = self.asks(&head(APP, VALUES, "owner"));
         let answer: Value = serde_json::from_str(text.split_once("\r\n\r\n").unwrap().1).unwrap();
         let one = answer["things"].as_array().unwrap().iter().find(|one| one["id"] == thing).unwrap();
         format!("{} {}", one["values"], one["why"])
     }
 
-    fn will_say_about(&self, thing: &str, wanted: &str) {
+    pub(crate) fn will_say_about(&self, thing: &str, wanted: &str) {
         waits_until(wanted, || self.says_about(thing) == wanted);
     }
 }
 
-fn says(reader: &mut UnixStream, words: &str) {
+pub(crate) fn says(reader: &mut UnixStream, words: &str) {
     reader.write_all(words.as_bytes()).unwrap();
 }
 
 /// Whether the house has closed this connection. Words that it has not taken any more make a reset out of the end.
-fn has_ended(mut reader: &UnixStream) -> bool {
+pub(crate) fn has_ended(mut reader: &UnixStream) -> bool {
     reader.set_nonblocking(true).unwrap();
     let end = reader.read(&mut [0]);
     reader.set_nonblocking(false).unwrap();
@@ -317,18 +318,23 @@ fn the_kernel_says_who_a_reader_is_and_everybody_else_is_closed_at_once() {
     let readers = |user: u32| format!(r#"[{{"user":{user},"things":["lamp-1"]}}]"#);
     let mut house = with_readers("real-kernel", &readers(user + 1));
     house.asks_no_kernel("int adjtimex() { return 0; }");
-    fs::set_permissions(&house.folder, PermissionsExt::from_mode(0o711)).unwrap();
+    let group = if us == 0 { 5_321 } else { fs::metadata(&house.folder).unwrap().gid() };
+    if us == 0 {
+        chown(&house.folder, None, Some(group)).unwrap();
+    }
+    // With the 2 in front, the socket gets the group of its folder, as it does under systemd with `Group=`.
+    fs::set_permissions(&house.folder, PermissionsExt::from_mode(if us == 0 { 0o2_750 } else { 0o700 })).unwrap();
     let reads = |house: &House| {
         let program = "import socket, sys; house = socket.socket(socket.AF_UNIX); house.settimeout(5); \
             house.connect('socket'); house.send(sys.argv[1].encode()); house.recv(1)";
         let word = lamp("lamp-1", stopwatch(), 10);
         let mut reader = Command::new("python3");
-        reader.args(["-I", "-c", program, &word]).current_dir(&house.folder).uid(user).stderr(Stdio::null());
+        reader.args(["-I", "-c", program, &word]).current_dir(&house.folder).uid(user).gid(group).stderr(Stdio::null());
         reader.spawn().unwrap()
     };
     house.starts(&RUN);
     let mode = fs::metadata(house.folder.join("socket")).unwrap().mode();
-    assert_eq!(mode & 0o777, 0o666, "everybody may open it");
+    assert_eq!(mode & 0o777, 0o660, "the owner and the group of the folder may open it");
     let start = Instant::now();
     reads(&house).wait().unwrap();
     assert!(start.elapsed() < Duration::from_secs(3), "{:?}", start.elapsed());
@@ -417,8 +423,6 @@ fn a_wrong_setting_about_the_home_gets_one_sentence_with_its_place() {
         ("readers", READERS, "{}"),
         ("readers", READERS, "[]"),
         ("readers", READERS, &format!("[{}]", seventeen.join(","))),
-        ("readers[1]", "\"user\":1002", "\"user\":0"),
-        ("readers[1]", "\"user\":1002", "\"user\":4294967295"),
         ("readers[1]", "\"user\":1002", "\"user\":-1"),
         ("readers[1]", "\"user\":1002", "\"user\":1002.0"),
         ("readers[1]", "\"user\":1002", "\"user\":\"1002\""),

@@ -5,6 +5,7 @@ mod device;
 mod program {
     mod readers;
     mod start;
+    mod who;
 
     #[cfg(debug_assertions)]
     mod book;

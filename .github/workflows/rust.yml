@@ -48,3 +48,12 @@ jobs:
       - run: cargo test --locked --no-fail-fast
       - run: cargo test --locked --no-fail-fast --release
       - run: python3 -B check/whole_house.py target/debug/house # The first tests have built it.
+      - name: Real users and the real kernel as root, with the test program that is already built
+        run: |
+          program=$(cargo test --locked --test program --no-run --message-format=json | jq -r 'select(.target.name == "program") | .executable // empty')
+          test -x "$program"
+          tests=$("$program" --list | sed -n 's/: test$//p' | grep -E '^(program::who::|program::readers::the_kernel_says_who_a_reader_is_and_everybody_else_is_closed_at_once$)')
+          test -n "$tests"
+          for test in $tests; do
+            sudo "$program" --exact "$test" --nocapture
+          done
