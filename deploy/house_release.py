@@ -17,6 +17,7 @@ import fcntl
 import filecmp
 import hashlib
 import http.client
+import json
 import os
 from pathlib import Path
 import re
@@ -24,6 +25,7 @@ import shutil
 import sys
 import stat
 import tarfile
+import tempfile
 import time
 
 # Only security/run_program.py may start a program.
@@ -34,6 +36,11 @@ VERSION = re.compile(r"[0-9a-f]{40}")
 DIGEST = re.compile(r"[0-9a-fA-F]{64}")
 PROGRAMS = {"house", "hue-reader"}
 LIMIT = 200 * 1024 * 1024
+SUM = re.compile(r"[0-9a-f]{64}")
+RELEASE_ERROR = "release.json is not the one of this commit"
+MISSING = "the list of the commits that were here is missing, and the owner has to say which one was the last"
+AFTER = "this commit does not come after the last one that was here"
+INPUT_ERROR = "the input is not the expected tar file"
 
 class Problem(Exception):
     pass
@@ -94,14 +101,14 @@ def unpack(archive, target, programs):
         for member in tar:
             parts = [part for part in member.name.split("/") if part not in ("", ".")]
             if member.name.startswith("/") or ".." in parts or member.issym() or member.islnk():
-                raise Problem(f"unsafe archive member: {member.name}")
+                raise Problem("unsafe archive member")
             name = "/".join(parts)
             if not name and member.isdir():
                 continue
             ordinary = member.isfile() or member.isdir()
             valid = name in PROGRAMS and member.isfile() if programs else bool(name) and ordinary
             if not valid or name in seen:
-                raise Problem(f"unexpected or duplicate archive member: {member.name}")
+                raise Problem("unexpected or duplicate archive member")
             seen.add(name)
             path = target.joinpath(*parts)
             if member.isdir():
@@ -113,14 +120,14 @@ def unpack(archive, target, programs):
             path.parent.mkdir(parents=True, exist_ok=True)
             source = tar.extractfile(member)
             if source is None:
-                raise Problem(f"unreadable archive member: {member.name}")
+                raise Problem("unreadable archive member")
             place = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o755 if programs else 0o644)
             with source, os.fdopen(place, "wb") as output:
                 left = member.size
                 while left:
                     block = source.read(min(1024 * 1024, left))
                     if not block:
-                        raise Problem(f"short archive member: {member.name}")
+                        raise Problem("short archive member")
                     output.write(block)
                     left -= len(block)
                 output.flush()
@@ -152,7 +159,7 @@ def versions(base):
 def cleanup(base):
     changed = False
     for path in base.iterdir():
-        if path.name.startswith((".staging-", ".switch-")):
+        if path.name.startswith((".staging-", ".switch-", ".incoming-")):
             shutil.rmtree(path) if path.is_dir() and not path.is_symlink() else path.unlink()
             changed = True
     if changed:
@@ -187,6 +194,155 @@ def alive(port):
                     return True
         time.sleep(0.2)
     return False
+def git_id(kind, body):
+    return hashlib.sha1(kind + b" " + str(len(body)).encode() + b"\0" + body).hexdigest()
+def tree_entry(data, wanted):
+    at, found = 0, None
+    while at < len(data):
+        space, zero = data.find(b" ", at), data.find(b"\0", at)
+        if space < 0 or zero < space or zero + 21 > len(data):
+            raise Problem(RELEASE_ERROR)
+        mode, name = data[at:space], data[space + 1:zero]
+        if not re.fullmatch(b"[0-7]+", mode) or not name or b"/" in name:
+            raise Problem(RELEASE_ERROR)
+        if name == wanted:
+            if found is not None:
+                raise Problem(RELEASE_ERROR)
+            found = mode, data[zero + 1:zero + 21]
+        at = zero + 21
+    return found
+def unique(pairs):
+    if len(pairs) != len(dict(pairs)):
+        raise ValueError("duplicate field")
+    return dict(pairs)
+def read_take(folder):
+    data = (folder / "commits").read_bytes()
+    commits, at = [], 0
+    while at < len(data):
+        zero = data.find(b"\0", at)
+        if zero < 0 or not re.fullmatch(rb"commit [0-9]+", data[at:zero]):
+            raise Problem("commits does not contain git commit objects")
+        start, end = zero + 1, zero + 1 + int(data[at + 7:zero])
+        if end > len(data):
+            raise Problem("commits does not contain git commit objects")
+        body = data[start:end]
+        commits.append((git_id(b"commit", body), body))
+        at = end
+    if not commits:
+        raise Problem("commits does not contain git commit objects")
+    trees = [(folder / f"tree-{n}").read_bytes() for n in (1, 2, 3)]
+    numbers = [git_id(b"tree", tree) for tree in trees]
+    release = (folder / "release.json").read_bytes()
+    expected = (
+        (b"services", b"40000", numbers[1]),
+        (b"house", b"40000", numbers[2]),
+        (b"release.json", b"100644", git_id(b"blob", release)),
+    )
+    if commits[0][1].split(b"\n", 1)[0] != f"tree {numbers[0]}".encode():
+        raise Problem(RELEASE_ERROR)
+    for tree, (name, mode, number) in zip(trees, expected):
+        if tree_entry(tree, name) != (mode, bytes.fromhex(number)):
+            raise Problem(RELEASE_ERROR)
+    try:
+        document = json.loads(release.decode(), object_pairs_hook=unique)
+        if set(document) != {"programs", "panel"}:
+            raise ValueError
+        for key in ("programs", "panel"):
+            item = document[key]
+            if set(item) != {"commit", "sha256"}:
+                raise ValueError
+            if not isinstance(item["commit"], str) or not VERSION.fullmatch(item["commit"]):
+                raise ValueError
+            if not isinstance(item["sha256"], str) or not SUM.fullmatch(item["sha256"]):
+                raise ValueError
+    except (AttributeError, KeyError, TypeError, ValueError, UnicodeError) as error:
+        raise Problem("release.json does not have the expected form") from error
+    return commits, [document[key]["sha256"] for key in ("programs", "panel")]
+def receive(folder):
+    names = "commits tree-1 tree-2 tree-3 release.json programs.tar.gz panel.tar.gz".split()
+    limits = [4 * 1024 * 1024] * 4 + [4096, LIMIT, LIMIT]
+    seen = 0
+    with tarfile.open(fileobj=sys.stdin.buffer, mode="r|") as tar:
+        for member in tar:
+            if seen == len(names) or member.name != names[seen] or not member.isfile():
+                raise Problem(INPUT_ERROR)
+            if member.size < 0 or member.size > limits[seen]:
+                raise Problem(INPUT_ERROR)
+            source = tar.extractfile(member)
+            with source, (folder / names[seen]).open("xb") as output:
+                shutil.copyfileobj(source, output, 1024 * 1024)
+            seen += 1
+    if seen != len(names):
+        raise Problem(INPUT_ERROR)
+def read_taken(folder):
+    try:
+        fd = os.open(folder / "taken", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as source:
+            info = os.fstat(source.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_uid or info.st_nlink != 1 or info.st_mode & 0o022:
+                return None
+            lines = source.read().decode("ascii").splitlines()
+        if not lines or any(not VERSION.fullmatch(line) for line in lines) or len(lines) != len(set(lines)):
+            return None
+        return lines
+    except (OSError, UnicodeError):
+        return None
+def save_taken(folder, lines):
+    folder.mkdir(parents=True, exist_ok=True)
+    fd, name = tempfile.mkstemp(prefix=".taken-", dir=folder)
+    temporary = Path(name)
+    try:
+        with os.fdopen(fd, "w", encoding="ascii") as output:
+            output.write("".join(f"{line}\n" for line in lines))
+            output.flush()
+            os.fsync(output.fileno())
+        os.replace(temporary, folder / "taken")
+        sync_dir(folder)
+    finally:
+        temporary.unlink(missing_ok=True)
+def check_chain(commits, history):
+    ids = [number for number, _ in commits]
+    if ids[0] in history or ids[-1] != history[-1] or ids.count(history[-1]) != 1:
+        raise Problem(AFTER)
+    for (_, body), (parent, _) in zip(commits, commits[1:]):
+        line = next((line for line in body.split(b"\n") if line.startswith(b"parent ")), b"")
+        if line != b"parent " + parent.encode():
+            raise Problem(AFTER)
+def take(base, last, port, systemctl):
+    folder = base / f".incoming-{os.getpid()}"
+    folder.mkdir(mode=0o700)
+    try:
+        receive(folder)
+        commits, sums = read_take(folder)
+        name, current = commits[0][0], selected(base, "now")
+        history = read_taken(last)
+        if history is None:
+            if current is not None or os.path.lexists(last / "taken"):
+                raise Problem(MISSING)
+            if len(commits) != 1:
+                raise Problem(AFTER)
+        else:
+            check_chain(commits, history)
+        result = put(base, port, systemctl, [
+            name, str(folder / "programs.tar.gz"), sums[0], str(folder / "panel.tar.gz"), sums[1],
+        ])
+        pending = base / ".first-take"
+        if current is None and selected(base, "now") == name:
+            pending.write_text(name, encoding="ascii")
+        if result == 0:
+            save_taken(last, (history or []) + [name])
+            pending.unlink(missing_ok=True)
+        return result
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+def last_was(folder, name):
+    if not VERSION.fullmatch(name):
+        raise Problem("COMMIT must be exactly 40 lowercase hexadecimal characters")
+    print(f"This replaces taken with the single line {name}; enter yes to confirm.")
+    if sys.stdin.read().strip() != "yes":
+        raise Problem("last-was was not confirmed; taken is unchanged")
+    save_taken(folder, [name])
+    print("The one last commit that was here is now recorded.")
 def put(base, port, systemctl, words):
     name, programs, programs_sum, panel, panel_sum = words
     if not VERSION.fullmatch(name):
@@ -219,6 +375,14 @@ def put(base, port, systemctl, words):
         if stage is not None:
             shutil.rmtree(stage, ignore_errors=True)
     switch(base, name, current)
+    if current is None:
+        restart(systemctl)
+        print(
+            f"{name} stays selected as the first version; next: sudo -u house "
+            "/opt/house/now/house first /etc/house/settings.json; after that: systemctl restart house.service.",
+            file=sys.stderr,
+        )
+        return 1
     if restart(systemctl) and alive(port):
         os.utime(installed, None)
         sync_dir(installed)
@@ -252,8 +416,13 @@ def back(base, port, systemctl):
     result = "answers again" if answers else "has no verified sign of life"
     print(f"{previous} showed no sign of life; {current} is selected and {result}.", file=sys.stderr)
     return 1
-def shows(base):
+def shows(base, port=8080, last=Path("/var/lib/house-last")):
     running, before = selected(base, "now"), selected(base, "before")
+    pending = base / ".first-take"
+    if running and pending.exists() and not os.path.lexists(last / "taken"):
+        if pending.read_text(encoding="ascii") == running and alive(port):
+            save_taken(last, [running])
+            pending.unlink()
     others = [p.name for p in versions(base) if p.name not in {running, before}]
     print(f"Running now: {running or 'nothing'}.")
     print(f"Before: {before or 'nothing'}.")
@@ -261,19 +430,25 @@ def shows(base):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--at", default="/opt/house", help="release folder (default: /opt/house)")
+    parser.add_argument("--last", default="/var/lib/house-last", help="folder for the taken file")
     parser.add_argument("--port", type=int, default=8080, help="port of the house at 127.0.0.1 (default: 8080)")
     parser.add_argument("--systemctl", default="/usr/bin/systemctl", help="the full path of systemctl")
     parser.add_argument("--no-units", action="store_true", help="do not call systemctl")
-    parser.add_argument("command", choices=("put", "back", "shows"))
+    parser.add_argument("command", choices=("put", "back", "shows", "take", "last-was"))
     parser.add_argument("words", nargs="*")
     args = parser.parse_args()
-    if len(args.words) != (5 if args.command == "put" else 0):
-        parser.error("put needs NAME PROGRAMS SHA256 PANEL SHA256; back and shows need no arguments")
+    expected = 5 if args.command == "put" else 1 if args.command == "last-was" else 0
+    if len(args.words) != expected:
+        parser.error(
+            "put needs NAME PROGRAMS SHA256 PANEL SHA256; last-was needs COMMIT; "
+            "take, back and shows need no arguments"
+        )
     if not Path(args.systemctl).is_absolute():
         parser.error("--systemctl needs a full path")
     systemctl = None if args.no_units else args.systemctl
     os.umask(0o022)  # What is unpacked belongs to root, and everybody else may only read it.
     base = Path(args.at).absolute()
+    last = Path(args.last).absolute()
     try:
         base.mkdir(parents=True, exist_ok=True)
         if base.is_symlink() or base.stat().st_uid != 0 or base.stat().st_mode & 0o022:
@@ -284,9 +459,13 @@ def main():
             cleanup(base)
             if args.command == "put":
                 return put(base, args.port, systemctl, args.words)
+            if args.command == "take":
+                return take(base, last, args.port, systemctl)
             if args.command == "back":
                 return back(base, args.port, systemctl)
-            shows(base)
+            if args.command == "last-was":
+                return last_was(last, args.words[0])
+            shows(base, args.port, last)
             return 0
     except (Problem, OSError, ValueError, tarfile.TarError) as error:
         print(f"Refused or interrupted: {error}; use shows to see what is selected now.", file=sys.stderr)
