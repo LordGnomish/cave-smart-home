@@ -133,15 +133,26 @@ def hash_state():
     return hashlib.sha256(b"".join(Path(p).read_bytes() for p in (*book_paths(), str(SETTINGS)))).hexdigest()
 
 
-def book_ok(path):
-    """The book has a number in a line of its own and the JSON behind it."""
-    head, _, rest = Path(path).read_text().partition("\n")
-    try:
-        int(head)
-        json.loads(rest)
-    except ValueError:
-        return False
-    return True
+def whole_book():
+    """The number of the book, and what stands behind it and in the settings. None while the second file names another
+    book as the last one, or announces the next one."""
+    book, last = (Path(path).read_text() for path in book_paths())
+    number, _, says = book.partition("\n")
+    stamp = {"number": int(number), "sha256": hashlib.sha256(book.encode()).hexdigest()}
+    files = json.loads(last)
+    fits = files["last"] == stamp and files["next"] is None
+    return (stamp["number"], json.loads(says), SETTINGS.read_text()) if fits else None
+
+
+def waits_for_book(wanted=None):
+    """The book as soon as it is whole, or only the wanted one. None when it has not come after ten seconds."""
+    end = time.monotonic() + 10
+    while time.monotonic() < end:
+        book = whole_book()
+        if book and wanted in (None, book):
+            return book
+        time.sleep(0.1)
+    return None
 
 
 def ensure_down():
@@ -444,9 +455,11 @@ def comes_back(old):
 
 
 def t_kill_nine():
-    """Ten kill -9 bring the house back each time and the book stays whole; reset-failed keeps the start count low."""
+    """Ten kill -9 bring the house back each time and the book stays whole; reset-failed keeps the start count low. Each
+    start writes the book once, so its number grows by one, and nothing else in it changes."""
     ensure_up()
-    before = hash_state()
+    probe_as("root")  # A house that answers has written already.
+    number, *rest = waits_for_book()
     seen, ok = [], True
     for i in range(10):
         pid = mainpid("house.service")
@@ -457,8 +470,8 @@ def t_kill_nine():
             return False, "no return after kill %d, active=%s" % (i + 1, active("house.service"))
         ctl("reset-failed", "house.service", timeout=30)
         try:
-            whole = book_ok(book_paths()[0]) and hash_state() == before
-        except OSError:
+            whole = waits_for_book((number + i + 1, *rest)) is not None
+        except (OSError, ValueError):
             whole = False
         ok = ok and whole
         seen.append("kill %d back, book %s" % (i + 1, "whole" if whole else "CHANGED"))

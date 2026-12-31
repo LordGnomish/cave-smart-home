@@ -1,6 +1,7 @@
 use crate::*;
 use house::keep::Keeper;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 
@@ -75,8 +76,8 @@ fn repairs(house: &mut House) {
 #[test]
 fn book_from_backup_asks_nothing_and_changes_nothing_while_the_house_runs() {
     let mut house = a_house("running-house");
-    let before = [fs::read(house.book()).unwrap(), fs::read(house.last_book()).unwrap()];
     house.starts(&WITH_A_CLOCK);
+    let before = [fs::read(house.book()).unwrap(), fs::read(house.last_book()).unwrap()];
     let output = restoration(&house, &house.book()).output().unwrap();
     assert_eq!(output.status.code(), Some(1));
     assert!(output.stdout.is_empty(), "a question was asked: {output:?}");
@@ -187,6 +188,26 @@ fn two_first_commands_at_once_leave_one_good_pair() {
     assert!(house.reads_the_book().people.is_empty());
     house.starts(&WITH_A_CLOCK);
     house.is_killed_after(&[]);
+}
+
+#[test]
+fn no_command_waits_for_more_than_five_seconds_for_a_house_that_hangs() {
+    let mut house = a_house("full-queue");
+    house.starts(&WITH_A_CLOCK);
+    let number = house.child.as_ref().unwrap().id().to_string();
+    assert!(Command::new("kill").args(["-STOP", &number]).status().unwrap().success());
+    // The queue of a socket has one place more than the kernel says. When it is full, a connect waits for ever.
+    let places: usize = fs::read_to_string("/proc/sys/net/core/somaxconn").unwrap().trim().parse().unwrap();
+    for _ in 0..=places {
+        drop(UnixStream::connect(house.folder.join("home/machine")).unwrap());
+    }
+    for what in ["is-well", "owner-again"] {
+        let mut command = Command::new("timeout");
+        command.args(["8", env!("CARGO_BIN_EXE_house"), what, "settings"]).current_dir(&house.folder);
+        let output = command.stdin(File::open(house.folder.join("yes")).unwrap()).output().unwrap();
+        let said = String::from_utf8(output.stderr).unwrap();
+        assert_eq!((output.status.code(), said), (Some(1), format!("{NOBODY}\n")), "{what}");
+    }
 }
 
 #[test]
