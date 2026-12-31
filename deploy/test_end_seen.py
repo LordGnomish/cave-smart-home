@@ -10,7 +10,7 @@ from deploy.release_trial import Line
 
 
 class EndSeen(Line):
-    """The ten ends that the release program has to see before it finishes."""
+    """The ends that the release program has to see before it finishes."""
 
     def before_name(self):
         link = self.at / "before"
@@ -133,22 +133,6 @@ class EndSeen(Line):
         self.assertEqual(self.now(), second.name)
         self.assertFalse(self.note())
         self.assertEqual(self.runs(), {})
-
-    def test_reader_matters_only_if_it_ran(self):
-        self.there("one", "two")
-        made = self.version("three")
-        self.plan("reader-dies", "0", "0")
-        done = self.call(*self.put_words(made))
-        self.assertEqual(done.code, 1, done.says)
-        self.assertIn("hue-reader.service does not run any more", done.says)
-        self.assertEqual(self.now(), self.chain[1].name)
-        self.assertFalse(self.note())
-        (self.root / "units" / "hue-reader.service").unlink()
-        made2 = self.version("four")
-        self.plan("0", "0")
-        self.good(*self.put_words(made2))
-        self.assertEqual(self.now(), made2.name)
-        self.assertFalse(self.note())
 
     def test_start_ignored_runs_another_version(self):
         self.there("one", "two")

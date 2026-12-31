@@ -14,6 +14,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
+from deploy.house_release import Services
 from security.run_program import ProgramError
 from security.run_program import run_program
 
@@ -22,6 +23,7 @@ NOTE = BASE / ".undo"
 PROGRAMS = ("house.service", "hue-reader.service")
 SETTLE = "house-settle.service"
 RELEASE = ["/usr/bin/python3", "-I", "-B", "/usr/local/lib/house/deploy/house_release.py"]
+BRIDGE = Path("/etc/hue-reader/bridge")
 
 
 def run(command):
@@ -205,6 +207,40 @@ def a_command_at_work_gets_the_start_it_asks_for():
     return good, saw
 
 
+def the_program_reads_what_systemd_says():
+    """The tests of the program play systemctl. Here it is the real one, and nobody has set up a reader."""
+    services = Services(BASE, "/usr/bin/systemctl", Path("/proc"))
+    ctl("start", *PROGRAMS)
+    found = services.running() if runs() else None
+    stopped = services.stop()
+    words = [shown("house.service", what) for what in ("ActiveState", "MainPID", "ControlPID", "TasksCurrent")]
+    started = ctl("start", *PROGRAMS)[0] == 0 and runs()
+    good = found == ({"house.service": now()}, False) and stopped and started
+    return good and words == ["inactive", "0", "0", "[not set]"], f"{found} stopped={stopped} {words} started={started}"
+
+
+def a_reader_that_is_set_up_has_to_run():
+    """An empty folder for the bridge: the reader is wanted and cannot run. So no version is well until it is gone."""
+    old, new = now(), "5" * 40
+    shutil.copytree(BASE / old, BASE / new)
+    (BASE / "before").unlink(missing_ok=True)
+    (BASE / "before").symlink_to(new)
+    BRIDGE.mkdir(mode=0o700)
+    try:
+        code, says = run([*RELEASE, "back"])
+        stayed = NOTE.exists() and now() == old
+        refused = run([*RELEASE, "take"])
+        held = NOTE.exists() and f"no sign of life ({PROGRAMS[1]} does not run)" in refused[1]
+    finally:
+        BRIDGE.rmdir()
+    last = run([*RELEASE, "take"])  # Nothing to read: it goes back, hears from the house, and refuses.
+    gone = not NOTE.exists() and f"so {old} is selected again" in last[1] and runs()
+    shutil.rmtree(BASE / new)
+    (BASE / "before").unlink()
+    good = code == 1 and says.count(f"({PROGRAMS[1]} does not run)") == 2 and stayed and held and gone
+    return good, f"code={code} stayed={stayed} held={held} gone={gone} says={says.strip()[:300]}"
+
+
 def main():
     if os.geteuid() != 0 or not Path("/run/house-trial").is_file():
         print("no start: this breaks things, and on_a_machine.py has not set up this machine")
@@ -216,7 +252,9 @@ def main():
                   a_note_that_does_not_fit_keeps_both_programs_off,
                   without_the_note_the_house_starts_again,
                   the_start_of_the_machine_waits_for_a_command_at_work,
-                  a_command_at_work_gets_the_start_it_asks_for):
+                  a_command_at_work_gets_the_start_it_asks_for,
+                  the_program_reads_what_systemd_says,
+                  a_reader_that_is_set_up_has_to_run):
         try:
             good, saw = trial()
         except (OSError, ValueError, ProgramError) as error:

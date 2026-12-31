@@ -69,7 +69,7 @@ DEPLOYMENT = frozenset({'deploy/house_release.py', 'deploy/release_trial.py', 'd
                         'deploy/check/then_settled.py', 'deploy/test_end_seen.py',
                         'deploy/test_house_release.py', 'deploy/test_house_release_not_well.py', 'deploy/test_put_refuses.py',
                         'deploy/test_settle.py', 'deploy/test_stopped.py', 'deploy/test_take_forward.py', 'deploy/test_take_list.py',
-                        'deploy/test_take_refuses.py'})
+                        'deploy/test_take_refuses.py', 'deploy/test_what_is_needed.py'})
 # The scanners get two lists with rules of their own. Those for the references are stricter.
 REFERENCES = frozenset(f'{m}.py' for m in APPLICATION_MODULES)
 HELPERS = REFERENCE_TESTS | GUARD_TOOLS | CHECK_OF_THE_HOUSE | DEPLOYMENT
