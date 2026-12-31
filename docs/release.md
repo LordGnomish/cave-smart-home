@@ -19,6 +19,8 @@ and `ld-linux-x86-64.so.2` are allowed, with no GLIBC symbol above 2.41. The
 
 The release is the tag `build-<the 40 signs of the commit>` at that commit,
 a pre-release with the three files. An existing tag fails the workflow and changes nothing.
+At the end the workflow fetches the release again and compares every byte, the commit of
+the tag, and both signatures. A pull request does everything but signing and publishing.
 
 ## What the signature says
 

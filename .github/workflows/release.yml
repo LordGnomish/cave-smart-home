@@ -2,12 +2,7 @@ name: release
 on:
   push:
     branches: [main]
-  pull_request:
-    paths:
-      - '.github/workflows/release.yml'
-      - 'house/check/whole_house.py'
-      - 'house/Cargo.lock'
-      - 'hue-reader/Cargo.lock'
+  pull_request: # Every change may change what goes out, so each one is built and tried as it would go out.
 permissions:
   contents: read
 concurrency:
@@ -203,3 +198,29 @@ jobs:
             "${RUNNER_TEMP}/programs/programs.tar.gz" \
             "${RUNNER_TEMP}/programs/programs.cdx.json" \
             "${RUNNER_TEMP}/programs/SHA256SUMS"
+      - name: The release is exactly what was signed
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="build-${GITHUB_SHA}"
+          back="${RUNNER_TEMP}/back"
+          at=$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${tag}" --jq .object.sha)
+          if [[ "$at" != "$GITHUB_SHA" ]]; then
+            echo "::error::${tag} stands at $at"
+            exit 1
+          fi
+          # The same three files with the same bytes, and nothing else.
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir "$back"
+          diff -r "${RUNNER_TEMP}/programs" "$back"
+          signed() {
+            gh attestation verify "$back/programs.tar.gz" --repo "$GITHUB_REPOSITORY" --format json --deny-self-hosted-runners \
+              --signer-workflow "${GITHUB_REPOSITORY}/.github/workflows/release.yml" \
+              --source-ref refs/heads/main --source-digest "$GITHUB_SHA" "$@"
+          }
+          signed > /dev/null
+          # The list of packages is signed as a text of its own, so it has to be this very list.
+          signed --predicate-type https://cyclonedx.org/bom |
+            jq -S '.[0].verificationResult.statement.predicate' > "${RUNNER_TEMP}/signed.json"
+          jq -S . "$back/programs.cdx.json" | cmp - "${RUNNER_TEMP}/signed.json"
