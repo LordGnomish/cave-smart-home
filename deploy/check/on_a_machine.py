@@ -1,23 +1,25 @@
 """Do the steps of deploy/README.md on this machine, one trial, and say ok or no for each step."""
+import contextlib
 import grp
+import http.client
 import os
+from pathlib import Path
 import pwd
 import sys
 import tarfile
 import tempfile
 import time
-import urllib.request
-from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 DEPLOY = ROOT / "deploy"
-sys.path.insert(0, str(ROOT / "security"))
-from run_program import run_program
+# Only security/run_program.py may start a program.
+sys.path.insert(0, str(ROOT))
+from security.run_program import run_program
 
 NAME = "1" * 40
-# The page shows "home": "invented"; a real home uses the reader UID 491.
 SETTINGS = ('{"address": "https://home.example.com", "port": 8080, "book": "/var/lib/house/book.json",'
-            ' "last_book": "/var/lib/house-last/last.json", "machine": "/run/house-machine/machine", "home": "491"}')
+            ' "last_book": "/var/lib/house-last/last.json", "machine": "/run/house-machine/machine",'
+            ' "home": "invented"}')
 CADDY_UNIT = """[Unit]
 [Service]
 User=caddy
@@ -62,14 +64,12 @@ def preamble():
     with open(disk, "wb") as handle:
         handle.truncate(64 * 1024 * 1024)
     run(["/usr/sbin/mkfs.ext4", "-q", "-F", str(disk)], timeout=120)
-    for path, line in ((Path("/etc/fstab"), f"{disk} /var/lib/house-last ext4 defaults,loop 0 0\n"),
-                        (Path("/etc/hosts"), "127.0.0.1 home.example.com\n")):
-        text = path.read_text() if path.exists() else ""
-        if line not in text:
-            path.write_text(text + ("" if not text or text.endswith("\n") else "\n") + line)
+    with open("/etc/fstab", "a", encoding="utf-8") as table:
+        table.write(f"\n{disk} /var/lib/house-last ext4 defaults,loop 0 0\n")
+    run(["/usr/bin/systemctl", "daemon-reload"], timeout=60)
     run(["/usr/bin/mount", "/var/lib/house-last"], timeout=120)
     run(["/usr/bin/findmnt", "/var/lib/house-last"], timeout=30)
-    return "disks, hosts entry, caddy and nft ready"
+    return "both disks, caddy and nft are there"
 def make_things(tmp, house, reader, sums):
     run(["/usr/bin/openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj",
          "/CN=home.example.com", "-addext", "subjectAltName=DNS=home.example.com",
@@ -158,14 +158,12 @@ def running():
         raise StepError(f"house and caddy are not both active: {active}")
     end = time.monotonic() + 30
     while time.monotonic() < end:
-        try:
-            urllib.request.urlopen("http://127.0.0.1:8080/", timeout=5).close()
-            return "house and caddy run, the house answers on 127.0.0.1:8080"
-        except OSError as error:
-            if getattr(error, "code", None):
-                return f"house and caddy run, the house answered {error.code} on 127.0.0.1:8080"
-            time.sleep(2)
-    raise StepError("the house on 127.0.0.1:8080 does not answer")
+        with contextlib.closing(http.client.HTTPConnection("127.0.0.1", 8080, timeout=5)) as connection:
+            with contextlib.suppress(OSError):
+                connection.request("GET", "/api/home/v2/names")
+                return f"both are active, and the house says {connection.getresponse().status}"
+        time.sleep(2)
+    raise StepError("the house does not answer at 127.0.0.1:8080")
 def main(argv):
     if len(argv) != 3:
         print("usage: sudo python3 -I deploy/check/on_a_machine.py HOUSE HUE_READER")
