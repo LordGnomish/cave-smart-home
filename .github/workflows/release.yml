@@ -15,8 +15,6 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    outputs:
-      programs: ${{ steps.programs.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -129,7 +127,6 @@ jobs:
           PY
           (cd "$RUNNER_TEMP/programs-dist" && sha256sum programs.tar.gz programs.cdx.json > SHA256SUMS)
       - name: Upload the three files as the artifact of this run
-        id: programs
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: programs-${{ github.sha }}-attempt-${{ github.run_attempt }}
@@ -139,88 +136,3 @@ jobs:
             ${{ runner.temp }}/programs-dist/SHA256SUMS
           if-no-files-found: error
           retention-days: 7
-  publish:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: build
-    runs-on: ubuntu-26.04
-    timeout-minutes: 10
-    permissions:
-      contents: write # the tag and the page of the release
-      id-token: write # GitHub signs what was built with it, so no key lies anywhere
-      attestations: write # the signed origin is kept at GitHub, where everybody can check it
-    steps:
-      - name: The tag must not be there yet
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          tag="build-${GITHUB_SHA}"
-          # This list is empty when there is none, so every other failure of the question ends the job too.
-          if [[ "$(gh api "repos/${GITHUB_REPOSITORY}/git/matching-refs/tags/${tag}" --jq length)" != 0 ]]; then
-            echo "::error::${tag} is there already, nothing is changed"
-            exit 1
-          fi
-      - name: The three files as the artifact of exactly this run
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          artifact-ids: ${{ needs.build.outputs.programs }}
-          digest-mismatch: error
-          path: ${{ runner.temp }}/programs
-      - name: SHA256SUMS once more
-        shell: bash
-        run: |
-          set -euo pipefail
-          cd "${RUNNER_TEMP}/programs"
-          sha256sum --check SHA256SUMS
-      - name: Sign as what was built
-        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
-        with:
-          subject-path: ${{ runner.temp }}/programs/programs.tar.gz
-      - name: Sign with the list of packages
-        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
-        with:
-          subject-path: ${{ runner.temp }}/programs/programs.tar.gz
-          sbom-path: ${{ runner.temp }}/programs/programs.cdx.json
-      - name: Pre-release at exactly this commit with the three files
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          tag="build-${GITHUB_SHA}"
-          gh release create "$tag" \
-            --repo "$GITHUB_REPOSITORY" \
-            --target "${GITHUB_SHA}" \
-            --title "$tag" \
-            --notes "Programs built and signed by the release workflow out of ${GITHUB_SHA}." \
-            --prerelease \
-            "${RUNNER_TEMP}/programs/programs.tar.gz" \
-            "${RUNNER_TEMP}/programs/programs.cdx.json" \
-            "${RUNNER_TEMP}/programs/SHA256SUMS"
-      - name: The release is exactly what was signed
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          tag="build-${GITHUB_SHA}"
-          back="${RUNNER_TEMP}/back"
-          at=$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${tag}" --jq .object.sha)
-          if [[ "$at" != "$GITHUB_SHA" ]]; then
-            echo "::error::${tag} stands at $at"
-            exit 1
-          fi
-          # The same three files with the same bytes, and nothing else.
-          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir "$back"
-          diff -r "${RUNNER_TEMP}/programs" "$back"
-          signed() {
-            gh attestation verify "$back/programs.tar.gz" --repo "$GITHUB_REPOSITORY" --format json --deny-self-hosted-runners \
-              --signer-workflow "${GITHUB_REPOSITORY}/.github/workflows/release.yml" \
-              --source-ref refs/heads/main --source-digest "$GITHUB_SHA" "$@"
-          }
-          signed > /dev/null
-          # The list of packages is signed as a text of its own, so it has to be this very list.
-          signed --predicate-type https://cyclonedx.org/bom |
-            jq -S '.[0].verificationResult.statement.predicate' > "${RUNNER_TEMP}/signed.json"
-          jq -S . "$back/programs.cdx.json" | cmp - "${RUNNER_TEMP}/signed.json"

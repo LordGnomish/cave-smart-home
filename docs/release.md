@@ -1,7 +1,14 @@
 # Release of the programs
 
-Every push to `main` builds `house` and `hue-reader` out of exactly that commit,
-signs them on GitHub and publishes them as a pre-release. Nothing is deployed.
+Every pull request and every push to `main` builds `house` and `hue-reader` out of
+exactly that commit, tries them, and keeps them for seven days with the run.
+
+**Nothing is published yet.** What becomes public has to be looked at before it is
+public, also when the run stops halfway or an answer gets lost. All repositories
+share one step for that, `publish-build` in
+[LordGnomish/.github](https://github.com/LordGnomish/.github), and it is not
+finished. When it is, this workflow uses it, and what stands below about the
+release and the signature becomes true. Nothing is deployed by it either.
 
 ## What is built
 
@@ -17,14 +24,14 @@ and `ld-linux-x86-64.so.2` are allowed, with no GLIBC symbol above 2.41. The
 - `programs.cdx.json`: all packages out of both `Cargo.lock` files.
 - `SHA256SUMS`: SHA-256 over both, by hand: `sha256sum --check SHA256SUMS`.
 
-The release is the tag `build-<the 40 signs of the commit>` at that commit,
-a pre-release with the three files. An existing tag fails the workflow and changes nothing.
-At the end the workflow fetches the release again and compares every byte, the commit of
-the tag, and both signatures. A pull request does everything but signing and publishing.
+The release will be the tag `build-<the 40 signs of the commit>` at that commit,
+a pre-release with the three files. A tag that is there already changes nothing.
+The three files, the commit of the tag and both signatures are compared before the
+release becomes public. A pull request does everything but signing and publishing.
 
-## What the signature says
+## What the signature will say
 
-In the run of `release` on `refs/heads/main`, `actions/attest` signs
+In the run of `release` on `refs/heads/main`, `actions/attest` will sign
 `programs.tar.gz` twice: once as what was built (this repository, this
 workflow, this branch, this commit), once with `programs.cdx.json` as the
 package list. Take the files from the release `build-<commit>` and check:
