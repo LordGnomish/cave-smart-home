@@ -1,0 +1,141 @@
+name: machine
+
+on:
+  pull_request:
+    paths:
+      - "deploy/**"
+      - "house/**"
+      - "hue-reader/**"
+      - security/run_program.py
+      - .github/workflows/machine.yml
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  machine:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Check out the commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Build house
+        working-directory: house
+        run: |
+          set -euo pipefail
+          rustup toolchain install
+          cargo build --locked --release
+
+      - name: Build hue-reader
+        working-directory: hue-reader
+        run: |
+          set -euo pipefail
+          rustup toolchain install
+          cargo build --locked --release
+
+      - name: Install nftables
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends nftables
+
+      - name: Install Caddy 2.10.2
+        id: caddy
+        env:
+          CADDY_SHA256: "0000000000000000000000000000000000000000000000000000000000000000"
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/caddy_2.10.2_linux_amd64.tar.gz"
+          curl --fail --location --silent --show-error \
+            --connect-timeout 20 --max-time 300 \
+            --output "$archive" \
+            "https://github.com/caddyserver/caddy/releases/download/v2.10.2/caddy_2.10.2_linux_amd64.tar.gz"
+          printf '%s  %s\n' "$CADDY_SHA256" "$archive" | sha256sum --check --strict
+          tar -xzf "$archive" -C "$RUNNER_TEMP" caddy
+          sudo install -m 0755 "$RUNNER_TEMP/caddy" /usr/local/bin/caddy
+
+      # Check failures must not skip later checks, but setup failures must.
+      - name: Run deploy unit tests if present
+        if: ${{ !cancelled() && steps.caddy.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          failures="$RUNNER_TEMP/machine-failed-checks"
+          : > "$failures"
+          shopt -s nullglob
+          tests=(deploy/test_*.py)
+          if ((${#tests[@]} == 0)); then
+            echo 'No deploy/test_*.py files found.'
+            exit 0
+          fi
+          if ! sudo python3 -B -m unittest discover -s deploy -p 'test_*.py'; then
+            echo 'deploy unit tests (deploy/test_*.py)' >> "$failures"
+            exit 1
+          fi
+
+      - name: Try house and hue-reader on the machine
+        if: ${{ !cancelled() && steps.caddy.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          if ! sudo python3 -I deploy/check/on_a_machine.py house/target/release/house hue-reader/target/release/hue-reader; then
+            echo 'deploy/check/on_a_machine.py' >> "$RUNNER_TEMP/machine-failed-checks"
+            exit 1
+          fi
+
+      - name: Run each deploy/check/then_*.py in name order
+        if: ${{ !cancelled() && steps.caddy.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          shopt -s nullglob
+          checks=(deploy/check/then_*.py)
+          failed=0
+          for check in "${checks[@]}"; do
+            echo "::group::$check"
+            if sudo python3 -I "$check"; then
+              echo '::endgroup::'
+            else
+              status=$?
+              echo '::endgroup::'
+              printf '%s\n' "$check" >> "$RUNNER_TEMP/machine-failed-checks"
+              echo "::error title=Machine check failed::$check exited with status $status."
+              failed=1
+            fi
+          done
+          if ((${#checks[@]} == 0)); then
+            echo 'No deploy/check/then_*.py files found.'
+          fi
+          exit "$failed"
+
+      - name: List the failed checks and fail the job
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          failures="$RUNNER_TEMP/machine-failed-checks"
+          if [[ ! -s "$failures" ]]; then
+            exit 0
+          fi
+          echo 'These checks failed:'
+          cat "$failures"
+          exit 1
+
+      - name: Show service states and journals after a failure
+        if: ${{ failure() }}
+        run: |
+          set -euo pipefail
+          for service in house.service hue-reader.service caddy.service; do
+            echo "::group::$service state"
+            sudo systemctl status --no-pager --no-full --lines=0 "$service" || true
+            echo '::endgroup::'
+            echo "::group::$service journal, at most 200 lines"
+            sudo journalctl --unit="$service" --lines=200 --no-pager || true
+            echo '::endgroup::'
+          done
