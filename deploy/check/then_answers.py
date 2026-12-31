@@ -93,6 +93,10 @@ def unit_bounds():
         group = Path("/sys/fs/cgroup") / properties["ControlGroup"].lstrip("/")
         memory = int((group / "memory.current").read_text())
         used = (len(list(Path(f"/proc/{pid}/fd").iterdir())), threads, memory)
+        listed = run_program(["/usr/bin/ss", "-H", "-n", "-p", "-t", "state", "established", "sport", "=", ":8080"],
+                             timeout=10, text=True, capture_output=True, check=True).stdout
+        held = sum(f"pid={pid}," in line for line in listed.splitlines())
+        need(held == len(opened), f"the house holds {held} connections, and not {len(opened)}")
         bounds = tuple(int(properties[name]) for name in ("LimitNOFILE", "TasksMax", "MemoryMax"))
         need(all(value < bound for value, bound in zip(used, bounds, strict=True)),
              f"files, threads, memory: used={used}, bounds={bounds}")
@@ -224,6 +228,9 @@ def client_address():
 
 def main():
     global TLS, TLS_ERROR
+    if not Path("/run/house-trial").is_file():
+        print("no start: deploy/check/on_a_machine.py has not set up this machine")
+        return 1
     failures = 0
     tests = (user_and_socket, unit_bounds, answers, foreign_names, log_secrets, client_address)
     with tempfile.TemporaryDirectory() as folder:
