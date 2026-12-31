@@ -1,9 +1,22 @@
 #!/usr/bin/env python3
 """What the closed machine must refuse and what it must survive, run as root after on_a_machine.py."""
-import hashlib, importlib.util, json, os, pwd, socket, sys, threading, time
+
+import hashlib
+import json
+import os
+import pwd
+import socket
+import sys
+import threading
+import time
 from pathlib import Path
 
-DEPLOY = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2]
+DEPLOY = ROOT / "deploy"
+# Only security/run_program.py may start a program.
+sys.path.insert(0, str(ROOT))
+from security.run_program import ProgramError, run_program
+
 SETTINGS = Path("/etc/house/settings.json")
 HOUSE = "/opt/house/now/house"
 MACHINE = Path("/run/house-machine/machine")
@@ -11,16 +24,22 @@ LAST = "/var/lib/house-last"
 DISK = "/var/lib/house-last.disk"
 REFUSAL = "user: only the user of the program can say this, for example with sudo -u."
 CMDS = ["first", "owner-again", "the-clock-is-right", "book-from-backup"]
-SKIP = {"ExecStart", "Type", "StandardError", "StandardOutput", "StandardInput", "Restart", "RestartSec",
-        "OnFailure", "RuntimeDirectory", "RuntimeDirectoryMode", "RuntimeDirectoryPreserve"}
+SKIP = {
+    "ExecStart",
+    "Type",
+    "StandardError",
+    "StandardOutput",
+    "StandardInput",
+    "Restart",
+    "RestartSec",
+    "OnFailure",
+    "RuntimeDirectory",
+    "RuntimeDirectoryMode",
+    "RuntimeDirectoryPreserve",
+}
 STATE = {}
 COUNT = [0]
 
-_spec = importlib.util.spec_from_file_location("run_program", str(DEPLOY / "security" / "run_program.py"))
-_mod = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(_mod)
-run_program = _mod.run_program
-ProgramError = _mod.ProgramError
 
 def run(cmd, timeout=30, stdin=b""):
     argv = [str(part) for part in cmd]
@@ -29,27 +48,48 @@ def run(cmd, timeout=30, stdin=b""):
     except ProgramError:
         return -1, "timeout after %ds" % timeout
     return p.returncode, (p.stdout + p.stderr).decode("utf-8", "replace")
+
+
 def ctl(*args, timeout=30):
     return run(["/usr/bin/systemctl", *args], timeout)
+
+
 def active(u):
     return ctl("is-active", u, 15)[1].strip()
+
+
 def wait_state(unit, want, timeout):
     end = time.monotonic() + timeout
     while time.monotonic() < end and active(unit) != want:
         time.sleep(1)
     return active(unit) == want
+
+
 def mainpid(u):
-    o = ctl("show", "-p", "MainPID", "--value", u, 15)[1].strip(); return int(o) if o.isdigit() else 0
+    o = ctl("show", "-p", "MainPID", "--value", u, 15)[1].strip()
+    return int(o) if o.isdigit() else 0
+
+
 def user_exists(name):
     return name in {p.pw_name for p in pwd.getpwall()}
+
+
 def as_user(user, argv, timeout=30, stdin=b""):
     pw = pwd.getpwnam(user)
-    return run(["/usr/bin/setpriv", "--reuid=%d" % pw.pw_uid, "--regid=%d" % pw.pw_gid, "--init-groups", *argv], timeout, stdin)
+    return run(
+        ["/usr/bin/setpriv", "--reuid=%d" % pw.pw_uid, "--regid=%d" % pw.pw_gid, "--init-groups", *argv], timeout, stdin
+    )
+
+
 def pick(deploy_name, installed):
     path = Path(installed)
     return path if path.is_file() else DEPLOY / deploy_name
+
+
 HOUSE_U = pick("house.service", "/etc/systemd/system/house.service")
 READER_U = pick("hue-reader.service", "/etc/systemd/system/hue-reader.service")
+
+
 def unit_props(path):
     props, inside = [], False
     for line in path.read_text().splitlines():
@@ -60,6 +100,8 @@ def unit_props(path):
             if key.strip() not in SKIP:
                 props.append("%s=%s" % (key.strip(), val.strip()))
     return props
+
+
 def in_sandbox(unit, code, timeout=90):
     COUNT[0] += 1
     name = "then-closed-%d-%d" % (os.getpid(), COUNT[0])
@@ -69,6 +111,8 @@ def in_sandbox(unit, code, timeout=90):
     if rc == -1:
         ctl("stop", name + ".service", 20)
     return rc, out.strip()
+
+
 def sandbox_all(unit, checks):
     ok, seen = True, []
     for code, wants in checks:
@@ -76,10 +120,17 @@ def sandbox_all(unit, checks):
         ok = ok and all(w in out for w in wants)
         seen.append("%s -> %s" % ("+".join(wants), out.replace("\n", " | ") or "rc=%d" % rc))
     return ok, "; ".join(seen)
+
+
 def book_paths():
-    s = json.loads(SETTINGS.read_text()); return s["book"], s["last_book"]
+    s = json.loads(SETTINGS.read_text())
+    return s["book"], s["last_book"]
+
+
 def hash_state():
     return hashlib.sha256(b"".join(Path(p).read_bytes() for p in (*book_paths(), str(SETTINGS)))).hexdigest()
+
+
 def book_ok(path):
     """The book has a number in a line of its own and the JSON behind it."""
     head, _, rest = Path(path).read_text().partition("\n")
@@ -89,36 +140,59 @@ def book_ok(path):
     except ValueError:
         return False
     return True
+
+
 def ensure_down():
     if active("house.service") == "active":
         ctl("stop", "house.service", 60)
     return wait_state("house.service", "inactive", 90)
+
+
 def ensure_up():
     if active("house.service") != "active":
         ctl("start", "house.service", 60)
     return wait_state("house.service", "active", 90)
 
+
 def snip_list(path):
-    return ("import os\ntry:\n    os.listdir(%r)\n    print('entered')\n"
-            "except OSError as e:\n    print('denied', e.errno)\n" % path)
+    return (
+        "import os\ntry:\n    os.listdir(%r)\n    print('entered')\n"
+        "except OSError as e:\n    print('denied', e.errno)\n" % path
+    )
+
+
 def snip_write(path):
-    return ("import os\ntry:\n    open(%r, 'w').write('x')\n    print('wrote')\n"
-            "except OSError as e:\n    print('denied', e.errno)\n" % path)
-SNIP_NET = ("import socket\ndef go(a, p):\n    try:\n        socket.create_connection((a, p), timeout=5).close()\n"
+    return (
+        "import os\ntry:\n    open(%r, 'w').write('x')\n    print('wrote')\n"
+        "except OSError as e:\n    print('denied', e.errno)\n" % path
+    )
+
+
+SNIP_NET = (
+    "import socket\ndef go(a, p):\n    try:\n        socket.create_connection((a, p), timeout=5).close()\n"
     "        return 'reached'\n    except OSError as e:\n        return 'denied %d' % e.errno\n"
     "srv = socket.socket()\nsrv.bind(('127.0.0.1', 0))\nsrv.listen(1)\n"
-    "print('outside', go('192.0.2.1', 80))\nprint('loop', go('127.0.0.1', srv.getsockname()[1]))\n")
-SNIP_CLOCK = ("import ctypes\nlibc = ctypes.CDLL(None, use_errno=True)\n"
+    "print('outside', go('192.0.2.1', 80))\nprint('loop', go('127.0.0.1', srv.getsockname()[1]))\n"
+)
+SNIP_CLOCK = (
+    "import ctypes\nlibc = ctypes.CDLL(None, use_errno=True)\n"
     "libc.adjtimex.argtypes = [ctypes.c_void_p]\nlibc.adjtimex.restype = ctypes.c_int\n"
     "libc.clock_settime.argtypes = [ctypes.c_int, ctypes.c_void_p]\nlibc.clock_settime.restype = ctypes.c_int\n"
     "buf = ctypes.create_string_buffer(256)\nr = libc.adjtimex(buf)\nprint('adjtimex', r, ctypes.get_errno())\n"
-    "ctypes.set_errno(0)\nr = libc.clock_settime(0, buf)\nprint('settime', r, ctypes.get_errno())\n")
-PROBE = ("import socket\ntry:\n    s = socket.create_connection(('127.0.0.1', 8080), timeout=5)\n"
+    "ctypes.set_errno(0)\nr = libc.clock_settime(0, buf)\nprint('settime', r, ctypes.get_errno())\n"
+)
+PROBE = (
+    "import socket\ntry:\n    s = socket.create_connection(('127.0.0.1', 8080), timeout=5)\n"
     "    s.sendall(b'GET / HTTP/1.0\\r\\n\\r\\n')\n    print('connected', s.recv(32)[:16])\n    s.close()\n"
-    "except OSError as e:\n    print('denied', e.errno)\n")
+    "except OSError as e:\n    print('denied', e.errno)\n"
+)
+
+
 def probe_as(user):
     argv = ["/usr/bin/python3", "-I", "-B", "-c", PROBE]
     return run(argv, 20) if user == "root" else as_user(user, argv, 20)
+
+
 def last_ack():
     found = []
     for f in ("/proc/net/tcp", "/proc/net/tcp6"):
@@ -128,11 +202,15 @@ def last_ack():
             continue
         found += [p[1] for p in (r.split() for r in rows) if p[3] == "09" and p[1].split(":")[1].upper() == "1F90"]
     return found
+
+
 def house_cmd(cmd, user="root", stdin=b"no\n", timeout=60, extra=None):
     if extra is None and cmd == "book-from-backup":
         extra = book_paths()[0]
     argv = [HOUSE, cmd, str(SETTINGS)] + ([str(extra)] if extra is not None else [])
     return run(argv, timeout, stdin) if user == "root" else as_user(user, argv, timeout, stdin)
+
+
 def refused_sweep():
     before = hash_state()
     STATE["hash_before"] = before
@@ -145,11 +223,14 @@ def refused_sweep():
     same = before == hash_state()
     return ok and same, "; ".join(seen) + ("; disk unchanged" if same else "; disk CHANGED")
 
+
 def t_unit_disks():
     """The unit names both files of the book with RequiresMountsFor."""
     line = next((l for l in HOUSE_U.read_text().splitlines() if l.startswith("RequiresMountsFor=")), "")
     paths = line.split("=", 1)[1].split() if "=" in line else []
     return "/var/lib/house" in paths and LAST in paths, line.strip() or "no RequiresMountsFor line"
+
+
 def t_ports():
     """On 127.0.0.1:8080 root and the user caddy connect, the reader and an ordinary user do not."""
     if not user_exists("caddy"):
@@ -160,11 +241,16 @@ def t_ports():
         ok = ok and out.startswith(want)
         seen.append("%s:%s" % (user, out.split()[0] if out else "rc=%d" % rc))
     return ok, "; ".join(seen)
+
+
 def t_no_last_ack():
     """When the client closes first, nothing on port 8080 is left in LAST_ACK two seconds later."""
     address = json.loads(SETTINGS.read_text())["address"]
-    body = ("POST /api/door/v1/ask HTTP/1.1\r\nHost: h\r\nOrigin: " + address +
-            "\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}").encode()
+    body = (
+        "POST /api/door/v1/ask HTTP/1.1\r\nHost: h\r\nOrigin: "
+        + address
+        + "\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}"
+    ).encode()
     for mode in ("bare", "answered"):
         s = socket.create_connection(("127.0.0.1", 8080), timeout=10)
         if mode == "answered":
@@ -179,15 +265,24 @@ def t_no_last_ack():
         if last_ack():
             return False, "%s close left %s" % (mode, last_ack())
     return True, "no state 09 on port 8080 after both closes"
+
+
 def t_reader_closed():
     """In the closed system of the reader the book, the machine folder and writes into /run/house are refused."""
-    checks = [(snip_list("/var/lib/house"), ["denied"]), (snip_list("/run/house-machine"), ["denied"]),
-              (snip_write("/run/house/probe"), ["denied"])]
+    checks = [
+        (snip_list("/var/lib/house"), ["denied"]),
+        (snip_list("/run/house-machine"), ["denied"]),
+        (snip_write("/run/house/probe"), ["denied"]),
+    ]
     return sandbox_all(READER_U, checks)
+
+
 def t_house_files():
     """In the closed system of the house the bridge folder cannot be read and /etc/house cannot be written."""
     checks = [(snip_list("/etc/hue-reader/bridge"), ["denied"]), (snip_write("/etc/house/probe"), ["denied"])]
     return sandbox_all(HOUSE_U, checks)
+
+
 def t_house_net_clock():
     """In the closed system of the house only the loopback is reachable and the clock can be asked but not set."""
     ok, saw = sandbox_all(HOUSE_U, [(SNIP_NET, ["outside denied", "loop reached"])])
@@ -195,12 +290,16 @@ def t_house_net_clock():
     vals = dict(l.split()[:2] for l in out.splitlines() if len(l.split()) >= 2)
     clock = vals.get("settime") == "-1" and vals.get("adjtimex", "-1").isdigit() and int(vals["adjtimex"]) >= 0
     return ok and clock, saw + " | " + (out.replace("\n", " | ") or "rc=%d" % rc)
+
+
 def t_owner_refused():
-    """While the house runs and while it stands still, root, the reader and an ordinary user are refused the owner commands."""
+    """Root, the reader and an ordinary user are refused the commands of the owner, while the house runs and when not."""
     first = refused_sweep()
     ensure_down()
     second = refused_sweep()
     return first[0] and second[0], "running: %s | down: %s" % (first[1][:160], second[1][:160])
+
+
 def t_fake_socket():
     """A listener at the machine socket gets no byte while the house is down, and the book stays as it was."""
     ensure_down()
@@ -209,9 +308,10 @@ def t_fake_socket():
     before = hash_state()
     got = []
     srv = socket.socket(socket.AF_UNIX)
-    srv.bind(str(MACHINE))
+    srv.bind("/run/house-machine/machine")
     srv.listen(1)
     srv.settimeout(10)
+
     def take():
         try:
             conn, _ = srv.accept()
@@ -230,6 +330,7 @@ def t_fake_socket():
             data += chunk
         got.append(data)
         conn.close()
+
     th = threading.Thread(target=take, daemon=True)
     th.start()
     try:
@@ -245,6 +346,8 @@ def t_fake_socket():
     if not same:
         saw += " disk CHANGED"
     return rc == 1 and not data and same, saw
+
+
 def t_disk_away():
     """The renamed-away disk file blocks the start and the empty folder stays empty; the old name brings it back."""
     ensure_down()
@@ -271,6 +374,8 @@ def t_disk_away():
         up = ensure_up()
     saw = "start rc=%d active=%s empty=%s; back active=%s" % (rc, active("house.service"), empty, up)
     return blocked and empty and up, saw
+
+
 def t_owner_works():
     """For house the owner commands work: yes is heard while it is down, first shows the link while it runs."""
     pw = pwd.getpwnam("house")
@@ -299,6 +404,8 @@ def t_owner_works():
     finally:
         copy.unlink(missing_ok=True)
     return ok, "; ".join(seen)
+
+
 def t_kill_nine():
     """Ten kill -9 bring the house back each time and the book stays whole; reset-failed keeps the start count low."""
     ensure_up()
@@ -319,6 +426,8 @@ def t_kill_nine():
         ok = ok and whole
         seen.append("kill %d back, book %s" % (i + 1, "whole" if whole else "CHANGED"))
     return ok, "; ".join(seen)
+
+
 def t_wrong_settings():
     """A house with wrong settings ends again and again, stays down and leaves a crit line in the journal."""
     original = SETTINGS.read_bytes()
@@ -335,6 +444,8 @@ def t_wrong_settings():
     ctl("reset-failed", "house.service", 30)
     up = ensure_up()
     return down and bool(line) and up, "down=%s crit=%r up=%s" % (down, line[:70], up)
+
+
 def t_runs_again():
     """After everything the house runs as before, with the disk back and the settings restored."""
     up = active("house.service") == "active"
@@ -344,12 +455,23 @@ def t_runs_again():
     ok = up and out.startswith("connected") and disk and settings
     return ok, "house=%s probe=%s disk=%s settings=%s" % (up, out.split()[0] if out else "rc=%d" % rc, disk, settings)
 
-TRIALS = [("unit-names-two-disks", t_unit_disks), ("port-8080-root-and-caddy-only", t_ports),
-    ("no-last-ack", t_no_last_ack), ("reader-closed", t_reader_closed), ("house-closed-files", t_house_files),
-    ("house-closed-net-clock", t_house_net_clock), ("owner-commands-refused", t_owner_refused),
-    ("fake-machine-socket", t_fake_socket), ("second-disk-blocks-start", t_disk_away),
-    ("owner-commands-work-for-house", t_owner_works), ("kill-nine-ten-times", t_kill_nine),
-    ("wrong-settings-stays-down", t_wrong_settings), ("house-runs-again", t_runs_again)]
+
+TRIALS = [
+    ("unit-names-two-disks", t_unit_disks),
+    ("port-8080-root-and-caddy-only", t_ports),
+    ("no-last-ack", t_no_last_ack),
+    ("reader-closed", t_reader_closed),
+    ("house-closed-files", t_house_files),
+    ("house-closed-net-clock", t_house_net_clock),
+    ("owner-commands-refused", t_owner_refused),
+    ("fake-machine-socket", t_fake_socket),
+    ("second-disk-blocks-start", t_disk_away),
+    ("owner-commands-work-for-house", t_owner_works),
+    ("kill-nine-ten-times", t_kill_nine),
+    ("wrong-settings-stays-down", t_wrong_settings),
+    ("house-runs-again", t_runs_again),
+]
+
 
 def main():
     if os.geteuid() != 0:
@@ -365,7 +487,8 @@ def main():
                 ok, saw = fn()
             except Exception as e:
                 ok, saw = False, "error %r" % e
-            print("%s %s" % ("ok" if ok else "no", name)); print("    saw: %s" % saw)
+            print("%s %s" % ("ok" if ok else "no", name))
+            print("    saw: %s" % saw)
             bad += not ok
     finally:
         if STATE.get("settings_original") and SETTINGS.read_bytes() != STATE["settings_original"]:
@@ -374,5 +497,7 @@ def main():
         ensure_up()
     print("done: %d of %d trials failed" % (bad, len(TRIALS)))
     return 1 if bad else 0
+
+
 if __name__ == "__main__":
     sys.exit(main())
