@@ -51,7 +51,7 @@ jobs:
       - name: Install Caddy 2.10.2
         id: caddy
         env:
-          CADDY_SHA256: "0000000000000000000000000000000000000000000000000000000000000000"
+          CADDY_SHA256: "5c218bc34c9197369263da7e9317a83acdbd80ef45d94dca5eff76e727c67cdd"
         run: |
           set -euo pipefail
           archive="$RUNNER_TEMP/caddy_2.10.2_linux_amd64.tar.gz"
@@ -82,6 +82,7 @@ jobs:
           fi
 
       - name: Try house and hue-reader on the machine
+        id: machine
         if: ${{ !cancelled() && steps.caddy.outcome == 'success' }}
         run: |
           set -euo pipefail
@@ -91,7 +92,7 @@ jobs:
           fi
 
       - name: Run each deploy/check/then_*.py in name order
-        if: ${{ !cancelled() && steps.caddy.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.machine.outcome == 'success' }}
         run: |
           set -euo pipefail
           export LC_ALL=C
