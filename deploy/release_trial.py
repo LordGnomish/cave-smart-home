@@ -24,9 +24,12 @@ ENDPOINT = "/api/home/v2/names"
 WHO = "Test <test@example.com> 1700000000 +0000"
 # Starts the program, and counts each step that the disk keeps. At the step with this number the program gets a
 # `kill -9`, right before it or right after it. So each place where a stop could do harm is tried, and none by chance.
+# Its clock runs a hundred times faster, so the 15 seconds for a sign of life are over at once.
 STOPS = """
-import os, runpy, signal, sys
+import os, runpy, signal, sys, time
 number, when, says, *sys.argv = int(sys.argv[1]), *sys.argv[2:]
+now, sleep = time.monotonic, time.sleep
+time.monotonic, time.sleep = lambda: now() * 100, lambda seconds: sleep(seconds / 100)
 steps = 0
 def counted(does):
     def step(*words, **more):

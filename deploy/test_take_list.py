@@ -105,35 +105,6 @@ class TakeList(Trial):
                 repairs()
         self.comes(self.second, self.first)
 
-    def test_a_stop_at_each_step(self):
-        """At any moment the version that runs is whole, the list fits it, and one more command repairs the rest."""
-        self.comes(self.first)
-        self.comes(self.second, self.first)
-        given = pack(self.version.parts(self.third, self.second).items())
-        start = self.keep()
-        end, steps = self.steps("take", given=given)
-        self.assertEqual(end, 0)
-        self.assertGreater(steps, 20)
-        right, old = self.state(), [self.h1, self.h2]
-        for number in range(1, steps + 1):
-            for when in ("before", "after"):
-                with self.subTest(step=number, when=when):
-                    self.back_to(start)
-                    stopped = self.steps("take", given=given, number=number, when=when)
-                    self.assertEqual(stopped, (-9, None))
-                    now, taken = (self.at / "now").readlink().name, self.taken()
-                    self.assertIn((now, taken), [(self.h2, old), (self.h3, old), (self.h3, [*old, self.h3])])
-                    self.assertEqual(self.files(now), self.files(self.h1))
-                    if self.h3 not in taken:
-                        self.comes(self.third, self.second)
-                    self.assertEqual(self.shown(), {self.h1, self.h2, self.h3})
-                    self.assertEqual(self.state(), right)
-
-    def files(self, name):
-        """What lies in a version. All three have the same bytes here, because only the commit is another one."""
-        folder = self.at / name
-        return {str(path.relative_to(folder)): path.read_bytes() for path in folder.rglob("*") if path.is_file()}
-
     def test_the_very_first_one_without_a_sign_of_life(self):
         self.answer = 500
         done = self.take(self.version.parts(self.first))

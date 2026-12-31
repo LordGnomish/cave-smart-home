@@ -53,6 +53,13 @@ Caddy package must create its `caddy` user. Create the two mount points, add the
     `take` reads what the job sends, and `shows` writes the first number down.
     Use `shows` to inspect versions and `back` to reverse a release.
 
+## When a command was stopped
+
+A command that was stopped on its way, by a power cut or a `kill`, leaves the file `.undo` in `/opt/house`,
+and `shows` says so. The next `put`, `take` or `back` first goes back to the version that ran before it, and
+then it does its own work. When `.undo` does not fit what lies there, every command refuses. Then look at `now`,
+`before` and the folders yourself, and take `.undo` away only when `now` leads to the version that you want.
+
 ## When something stays down
 
 Read `journalctl -p crit -t house-down` and the status and journals of both units. Check both mounts,

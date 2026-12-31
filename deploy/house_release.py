@@ -3,6 +3,7 @@
 
 put verifies both archives before extraction, activates NAME, and checks the API for 15 seconds.
 back exchanges now and before; a second back therefore moves forward again. shows prints the state.
+A command that was stopped on its way leaves the note .undo, and the next one first goes back to what was there before.
 For a trial --at names another folder than /opt/house, --port another port of the house than 8080, --systemctl
 another program than systemctl, and --no-units leaves it out. The house is asked at 127.0.0.1 and nowhere else.
 
@@ -70,6 +71,54 @@ def set_link(base, link, name):
     temporary.unlink(missing_ok=True)
     os.symlink(name, temporary)
     os.replace(temporary, base / link)
+    sync_dir(base)
+
+def write_undo(base, command, current, previous, target, made):
+    note = {"command": command, "now": current, "before": previous, "to": target, "made": made}
+    temporary = base / f".switch-{os.getpid()}"
+    with temporary.open("w", encoding="utf-8") as output:
+        json.dump(note, output)
+        output.flush()
+        os.fsync(output.fileno())
+    os.replace(temporary, base / ".undo")
+    sync_dir(base)
+    return note
+
+def read_undo(base):
+    path = base / ".undo"
+    if not os.path.lexists(path):
+        return None
+    try:
+        note = json.loads(path.read_text(encoding="utf-8"))
+        fields = {"command", "now", "before", "to", "made"}
+        if not isinstance(note, dict) or set(note) != fields:
+            raise ValueError
+        if note["command"] not in ("put", "take", "back") or type(note["made"]) is not bool:
+            raise ValueError
+        if not isinstance(note["to"], str) or not VERSION.fullmatch(note["to"]):
+            raise ValueError
+        for key in ("now", "before"):
+            name = note[key]
+            if name is not None and (not isinstance(name, str) or not VERSION.fullmatch(name)):
+                raise ValueError
+            if name is not None and (not (base / name).is_dir() or (base / name).is_symlink()):
+                raise ValueError
+        return note
+    except (OSError, UnicodeError, ValueError):
+        raise Problem(".undo does not fit what lies here") from None
+
+def end_command(base, result=None):
+    (base / ".undo").unlink(missing_ok=True)
+    sync_dir(base)
+    return result
+
+def remove_version(base, path):
+    if not os.path.lexists(path):
+        return
+    staging = base / f".staging-{os.getpid()}"
+    path.rename(staging)
+    sync_dir(base)
+    shutil.rmtree(staging)
     sync_dir(base)
 
 def switch(base, target, current):
@@ -164,16 +213,13 @@ def cleanup(base):
             changed = True
     if changed:
         sync_dir(base)
-def prune(base):
+def prune(base, note):
     running, before = selected(base, "now"), selected(base, "before")
     keep = {p.name for p in versions(base)[:3]} | {running, before}
-    changed = False
+    keep.update(note[key] for key in ("now", "before", "to") if note[key])
     for path in versions(base):
         if path.name not in keep:
-            shutil.rmtree(path)
-            changed = True
-    if changed:
-        sync_dir(base)
+            remove_version(base, path)
 def restart(systemctl):
     if systemctl is None:
         return True
@@ -321,6 +367,28 @@ def check_chain(commits, history):
         line = next((line for line in head.split(b"\n") if line.startswith(b"parent ")), b"")
         if line != b"parent " + parent.encode():
             raise Problem(AFTER)
+def recover(base, last, systemctl):
+    note = read_undo(base)
+    if note is None:
+        return
+    history = read_taken(last) if note["command"] == "take" else None
+    finished = bool(history) and history[-1] == note["to"]
+    if finished or note["now"] is None:  # This word is only about the very first version.
+        (base / ".first-take").unlink(missing_ok=True)
+    if finished:
+        end_command(base)
+        return
+    set_link(base, "before", note["before"])
+    set_link(base, "now", note["now"])
+    if note["made"]:
+        remove_version(base, base / note["to"])
+    if note["now"] is None:
+        stop_first(systemctl)
+    else:
+        restart(systemctl)
+    end_command(base)
+    print(f"The last command was stopped, so {note['now'] or 'no version'} is selected again.")
+
 def take(base, last, port, systemctl):
     check_last_folder(last)
     folder = base / f".incoming-{os.getpid()}"
@@ -347,7 +415,7 @@ def take(base, last, port, systemctl):
             check_chain(commits, history)
         result = put(base, port, systemctl, [
             name, str(folder / "programs.tar.gz"), sums[0], str(folder / "panel.tar.gz"), sums[1],
-        ])
+        ], command="take")
         pending = base / ".first-take"
         if current is None and selected(base, "now") == name:
             pending.write_text(name, encoding="ascii")
@@ -366,7 +434,7 @@ def last_was(folder, name):
         raise Problem("last-was was not confirmed; taken is unchanged")
     save_taken(folder, [name])
     print("The one last commit that was here is now recorded.")
-def put(base, port, systemctl, words):
+def put(base, port, systemctl, words, command="put"):
     name, programs, programs_sum, panel, panel_sum = words
     if not VERSION.fullmatch(name):
         raise Problem("NAME must be exactly 40 lowercase hexadecimal characters")
@@ -390,6 +458,7 @@ def put(base, port, systemctl, words):
             shutil.rmtree(stage)
             stage = None
         else:
+            note = write_undo(base, command, current, previous, name, True)
             stage.rename(installed)
             stage = None
             created = True
@@ -397,6 +466,8 @@ def put(base, port, systemctl, words):
     finally:
         if stage is not None:
             shutil.rmtree(stage, ignore_errors=True)
+    if not created:
+        note = write_undo(base, command, current, previous, name, False)
     switch(base, name, current)
     running = restart(systemctl) and alive(port)
     if current is None and not running:
@@ -411,7 +482,7 @@ def put(base, port, systemctl, words):
     if running:
         os.utime(installed, None)
         sync_dir(installed)
-        prune(base)
+        prune(base, note)
         print(f"{name} runs now; {selected(base, 'before') or 'no version'} is before it.")
         return 0
     if restore(base, current, previous, port, systemctl):
@@ -419,8 +490,7 @@ def put(base, port, systemctl, words):
     else:
         old = f"{current} has no verified sign of life" if current else "no old version"
     if created and name not in {current, previous}:
-        shutil.rmtree(installed)
-        sync_dir(base)
+        remove_version(base, installed)
     print(f"No sign of life from {name}; {old}; {current or 'no version'} is selected now.", file=sys.stderr)
     return 1
 def restore(base, current, previous, port, systemctl):
@@ -433,6 +503,7 @@ def back(base, port, systemctl):
     current, previous = selected(base, "now"), selected(base, "before")
     if not current or not previous or current == previous or not (base / previous).is_dir():
         raise Problem("there is no complete earlier version; now is unchanged")
+    write_undo(base, "back", current, previous, previous, False)
     switch(base, previous, current)
     if restart(systemctl) and alive(port):
         print(f"Switched from {current} to {previous}; {previous} runs now and {current} is before it.")
@@ -453,6 +524,16 @@ def shows(base, port=8080, last=Path("/var/lib/house-last")):
     print(f"Running now: {running or 'nothing'}.")
     print(f"Before: {before or 'nothing'}.")
     print(f"Others: {', '.join(others) if others else 'none'}.")
+    try:
+        note = read_undo(base)
+    except Problem:
+        print(".undo does not fit what lies here.")
+        return
+    if note:
+        print(
+            "The last command was stopped. The next put, take or back "
+            f"first goes back to {note['now'] or 'no version'}."
+        )
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--at", default="/opt/house", help="release folder (default: /opt/house)")
@@ -486,12 +567,14 @@ def main():
             except BlockingIOError:
                 raise Problem("another command of this program is at work") from None
             cleanup(base)
+            if args.command in ("put", "take", "back"):
+                recover(base, last, systemctl)
             if args.command == "put":
-                return put(base, args.port, systemctl, args.words)
+                return end_command(base, put(base, args.port, systemctl, args.words))
             if args.command == "take":
-                return take(base, last, args.port, systemctl)
+                return end_command(base, take(base, last, args.port, systemctl))
             if args.command == "back":
-                return back(base, args.port, systemctl)
+                return end_command(base, back(base, args.port, systemctl))
             if args.command == "last-was":
                 return last_was(last, args.words[0])
             shows(base, args.port, last)
