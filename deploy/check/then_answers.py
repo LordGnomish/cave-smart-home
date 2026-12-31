@@ -149,6 +149,7 @@ def silent(encrypted, sni, host, port):
 
 def foreign_names():
     """Foreign TLS names and Host headers receive no HTTP answer."""
+    need(request("/new")[0] == 200, "the right name got no page, so the silence of the others says nothing")
     cases = ((True, WRONG, WRONG, 443), (True, NAME, WRONG, 443), (False, NAME, WRONG, 80))
     for case in cases:
         need(silent(*case), f"an answer arrived for encrypted/sni/host/port={case!r}")
