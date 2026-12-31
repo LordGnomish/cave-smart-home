@@ -287,8 +287,9 @@ def as_it_is(path):
 
 
 def what_was_there():
-    """The files that this trial writes over. What it makes anew must not be there yet, because it takes that away."""
-    there = [path for path in (HOME, READER, os.path.dirname(DROPIN)) if os.path.lexists(path)]
+    """The files that this trial writes over. What it makes anew must not be there yet, because it takes that away. The
+    folder of the reader is there on every machine, and it is empty on one without a bridge."""
+    there = [path for path in (HOME, os.path.dirname(DROPIN)) if os.path.lexists(path)] + os.listdir(READER)
     if there:
         raise ValueError(f"these are there already: {there}")
     settings = json.loads(read_text(SETTINGS))
@@ -305,12 +306,14 @@ def takes_away(folder, kept):
         os.chown(path, user, group)
     if os.path.exists(HOME):
         os.unlink(HOME)
-    for path in (folder, READER, os.path.dirname(DROPIN)):
+    for path in (folder, os.path.dirname(DROPIN)):
         shutil.rmtree(path, ignore_errors=True)
+    for name in os.listdir(READER):
+        os.unlink(os.path.join(READER, name))
     run(["/usr/bin/systemctl", "daemon-reload"])
     run(["/usr/sbin/ip", "address", "del", BRIDGE + "/32", "dev", "lo"])
     network = run(["/usr/sbin/ip", "address"]).stdout + run(["/usr/bin/ss", "-Hltn"]).stdout
-    left = [path for path in (folder, HOME, READER, os.path.dirname(DROPIN)) if os.path.lexists(path)]
+    left = [path for path in (folder, HOME, os.path.dirname(DROPIN)) if os.path.lexists(path)] + os.listdir(READER)
     left += [word for word in (BRIDGE, ":8443") if word.encode() in network]
     left += [path for path, was in kept.items() if as_it_is(path) != was]
     return not left, left
@@ -339,7 +342,6 @@ def lamps(folder):
         "Sec-Fetch-Site": "same-origin",
         "Cookie": "__Host-cave=" + session,
     }
-    os.makedirs(READER, mode=0o700, exist_ok=True)
     with open(os.path.join(folder, "ca.pem"), encoding="utf-8") as file:
         ca = file.read()
     files = {
@@ -352,8 +354,6 @@ def lamps(folder):
         path = os.path.join(READER, name)
         write_text(path, text, 0o600)
         shutil.chown(path, user="hue-reader", group="hue-reader")
-    os.chmod(READER, 0o700)
-    shutil.chown(READER, user="hue-reader", group="hue-reader")
     resources = os.path.join(folder, "clip/v2/resource")
     os.makedirs(resources)
     for name in ("light", "device", "room", "zigbee_connectivity"):

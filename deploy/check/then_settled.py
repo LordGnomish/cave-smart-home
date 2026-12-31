@@ -258,7 +258,7 @@ def a_process_that_is_left_behind_is_seen():
 
 
 def a_reader_that_the_settings_name_has_to_run():
-    """Its folder is not there, so it cannot run. No version is well until the settings do not name it any more."""
+    """Its folder is empty, so it cannot run. No version is well until the settings do not name it any more."""
     old, new = now(), "5" * 40
     shutil.copytree(BASE / old, BASE / new)
     (BASE / "before").unlink(missing_ok=True)
