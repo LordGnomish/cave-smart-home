@@ -2,7 +2,8 @@
 """Atomically install and switch house releases; run as root.
 
 put verifies both archives before extraction, activates NAME, and looks whether it is well: both services were started,
-the house answers within 15 seconds, and what runs three seconds later is this version. Otherwise it goes back.
+the house answers within 15 seconds, what runs three seconds later is this version, and the house still answers then.
+The reader has to run too when its folder /etc/hue-reader/bridge is there. Otherwise it goes back.
 back exchanges now and before; a second back therefore moves forward again. shows prints the state.
 A command leaves the note .undo until it has seen how it ends. While the note is there, the next one first goes back to
 what was there before, and goes on only when that is well. settle does the first half of it at the start of the machine,
@@ -297,25 +298,38 @@ class Services:
         return program.parent.name if ours else "another"
 
     def look(self):
-        """The main process of each service, and the version that it runs. A service without one is not in it."""
-        words = [self.systemctl, "show", "--property=Id,MainPID", *self.units]
+        """One look at both services: what systemd says about each, and the version that its main process runs."""
+        words = "Id,ActiveState,MainPID,ControlPID,TasksCurrent,ConditionResult"
+        command = [self.systemctl, "show", f"--property={words}", *self.units]
         try:
-            said = run_program(words, timeout=60, text=True, capture_output=True, check=True).stdout
+            said = run_program(command, timeout=60, text=True, capture_output=True, check=True).stdout
             blocks = [dict(line.split("=", 1) for line in block.splitlines()) for block in said.strip().split("\n\n")]
-            numbers = {block["Id"]: int(block["MainPID"]) for block in blocks}
-            found = {unit: (numbers[unit], self.version(unit, numbers[unit])) for unit in self.units if numbers[unit]}
+            found = {block["Id"]: block for block in blocks}
+            return {unit: self.read(unit, found[unit]) for unit in self.units}
         except (OSError, ProgramError, KeyError, ValueError):
             raise Problem("systemctl does not say what runs") from None
-        return {unit: what for unit, what in found.items() if what[1]}
+
+    def read(self, unit, said):
+        """The process is None when there is none. A service is quiet when it is over and has left nothing behind."""
+        number, control, left = int(said["MainPID"]), int(said["ControlPID"]), said["TasksCurrent"]
+        tasks = 0 if left == "[not set]" else int(left)
+        need(said["ConditionResult"] in ("yes", "no"))
+        version = self.version(unit, number) if number else None
+        return {
+            "process": (number, version) if version else None,
+            "wanted": said["ConditionResult"] == "yes",
+            "quiet": said["ActiveState"] in ("inactive", "failed") and not number and not control and not tasks,
+        }
 
     def running(self):
-        """The version of each service that goes on running: three seconds later it is still the same process."""
+        """The version of each service that goes on running: three seconds later it is still the same process.
+
+        And whether the reader has to run. It has to when its condition was met, whatever ran before."""
         first = self.look()
         time.sleep(3)
-        return {unit: what[1] for unit, what in self.look().items() if first.get(unit) == what}
-
-    def reader_runs(self):
-        return self.systemctl is not None and "hue-reader.service" in self.running()
+        now = self.look()
+        same = [unit for unit in self.units if now[unit]["process"] and now[unit]["process"] == first[unit]["process"]]
+        return {unit: now[unit]["process"][1] for unit in same}, now["hue-reader.service"]["wanted"]
 
     def restart(self):
         """The second lock says that this command itself asks for the start. So settle lets it through (wait_for)."""
@@ -331,39 +345,45 @@ class Services:
                 return False
 
     def stop(self):
-        """True when nothing of both runs any more."""
+        """True when both are over and have left nothing behind."""
         if self.systemctl is None:
             return True
         for action, timeout in (("stop", 120), ("reset-failed", 60)):
             with contextlib.suppress(OSError, ProgramError):
                 run_program([self.systemctl, action, *self.units], timeout=timeout)
-        return not self.look()
+        return all(service["quiet"] for service in self.look().values())
+def answers(port, timeout):
+    """One question to the house."""
+    with contextlib.closing(http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)) as connection:
+        with contextlib.suppress(OSError, http.client.HTTPException):
+            connection.request("GET", "/api/home/v2/names")
+            return connection.getresponse().status in (401, 503)
+    return False
 def alive(port):
     deadline = time.monotonic() + 15
     while time.monotonic() < deadline:
-        with contextlib.closing(http.client.HTTPConnection("127.0.0.1", port, timeout=1)) as connection:
-            with contextlib.suppress(OSError, http.client.HTTPException):
-                connection.request("GET", "/api/home/v2/names")
-                if connection.getresponse().status in (401, 503):
-                    return True
+        if answers(port, 1):
+            return True
         time.sleep(0.2)
     return False
-def unwell(services, port, name, reader=False):
-    """Starts both services anew, and says why this version is not well. With `reader` the reader has to run too."""
+def unwell(services, port, name):
+    """Starts both services anew, and says why this version is not well. The last thing it looks at is the answer."""
     if not services.restart():
         return "the programs cannot be started"
     if not alive(port):
         return "the house does not answer"
     if services.systemctl is None:
         return None
-    runs = services.running()
+    runs, needed = services.running()
     if "house.service" not in runs:
         return "house.service does not run"
     for unit, version in runs.items():
         if version != name:
             return f"{unit} runs another version"
-    if reader and "hue-reader.service" not in runs:
-        return "hue-reader.service does not run any more"
+    if needed and "hue-reader.service" not in runs:
+        return "hue-reader.service does not run"
+    if not answers(port, 5):
+        return "the house does not answer any more"
     return None
 def git_id(kind, body):
     return hashlib.sha1(kind + b" " + str(len(body)).encode() + b"\0" + body, usedforsecurity=False).hexdigest()
@@ -576,7 +596,6 @@ def put(base, port, services, words, command="put"):
     if not VERSION.fullmatch(name):
         raise Problem("NAME must be exactly 40 lowercase hexadecimal characters")
     current, previous = chosen(base)
-    reader = services.reader_runs()
     installed, stage, created = base / name, None, False
     try:
         stage = base / f".staging-{os.getpid()}"
@@ -607,7 +626,7 @@ def put(base, port, services, words, command="put"):
     if not created:
         note = write_undo(base, command, current, previous, name, False)
     switch(base, name, current)
-    why = unwell(services, port, name, reader)
+    why = unwell(services, port, name)
     if why is None:
         os.utime(installed, None)
         sync_dir(installed)
@@ -645,10 +664,9 @@ def back(base, port, services):
     current, previous = chosen(base)
     if not current or not previous or current == previous:
         raise Problem("there is no complete earlier version; now is unchanged")
-    reader = services.reader_runs()
     write_undo(base, "back", current, previous, previous, False)
     switch(base, previous, current)
-    why = unwell(services, port, previous, reader)
+    why = unwell(services, port, previous)
     if why is None:
         print(f"Switched from {current} to {previous}; {previous} runs now and {current} is before it.")
         return 0, True
@@ -695,6 +713,8 @@ def main():
     parser.add_argument("command", choices=("put", "back", "shows", "take", "last-was", "settle"))
     parser.add_argument("words", nargs="*")
     args = parser.parse_args()
+    if args.although_silent and args.command not in ("put", "take", "back"):
+        parser.error("--although-silent goes only with put, take and back")
     expected = 5 if args.command == "put" else 1 if args.command == "last-was" else 0
     if len(args.words) != expected:
         parser.error(
