@@ -21,7 +21,7 @@ concurrency:
 # Whoever adds a trial names it here. A trial that is not named, and a name without its trial, stop the job.
 env:
   TESTS: ""
-  TRIALS: ""
+  TRIALS: deploy/check/then_answers.py
 
 jobs:
   machine:
