@@ -19,7 +19,7 @@ from security.run_program import run_program
 
 NAME = "1" * 40
 SETTINGS = ('{"address": "https://home.example.com", "port": 8080, "book": "/var/lib/house/book.json",'
-            ' "last_book": "/var/lib/house-last/last.json", "machine": "/run/house-machine/machine",'
+            ' "last_book": "/var/lib/house-last/book/last.json", "machine": "/run/house-machine/machine",'
             ' "home": "invented"}')
 CADDY_UNIT = """[Unit]
 [Service]
@@ -155,21 +155,27 @@ def caddy_files(tmp):
         os.chown(f"/etc/caddy/{name}", 0, gid)
     run(["/usr/bin/systemctl", "start", "caddy.service"], timeout=60)
     return "Caddyfile with one line more, home.crt 0644 and home.key 0640 root:caddy, caddy started"
-def the_book(tmp, sums):
-    run(["/usr/bin/install", "-d", "/opt/house/first"], timeout=30)
-    run(["/usr/bin/tar", "-xzf", str(tmp / "programs.tar.gz"), "-C", "/opt/house/first", "house"], timeout=60)
-    run(["/usr/bin/sudo", "-u", "house", "/opt/house/first/house", "first", "/etc/house/settings.json"], timeout=120)
-    run(["/usr/bin/rm", "-r", "/opt/house/first"], timeout=30)
+def the_book():
+    run(["/usr/bin/sudo", "-u", "house", "/opt/house/now/house", "first", "/etc/house/settings.json"], timeout=120)
     if not Path("/var/lib/house/book.json").is_file():
         raise StepError("no book at /var/lib/house/book.json")
-    return f"the book is made, programs.tar.gz {sums['programs.tar.gz'][:16]} checked"
-def release(tmp, sums):
-    args = [str(tmp / "programs.tar.gz"), sums["programs.tar.gz"], str(tmp / "panel.tar.gz"), sums["panel.tar.gz"]]
-    run(["/usr/bin/python3", "deploy/house_release.py", "put", NAME] + args, timeout=300, cwd=str(ROOT))
+    run(["/usr/bin/systemctl", "start", "house.service", "hue-reader.service"], timeout=120)
     run(["/usr/local/bin/caddy", "validate", "--envfile", "/etc/caddy/house.env",
          "--config", "/etc/caddy/Caddyfile"], timeout=60)
     run(["/usr/bin/systemctl", "restart", "caddy.service"], timeout=60)
-    return f"release {NAME} put, caddy validated and restarted"
+    return "the book is made, both units started, caddy validated and restarted"
+def release(tmp, sums):
+    args = [str(tmp / "programs.tar.gz"), sums["programs.tar.gz"], str(tmp / "panel.tar.gz"), sums["panel.tar.gz"]]
+    result = run_program(["/usr/bin/python3", "deploy/house_release.py", "put", NAME] + args,
+                         timeout=300, text=True, capture_output=True, cwd=str(ROOT))
+    output = result.stdout + result.stderr
+    commands = (
+        "sudo -u house /opt/house/now/house first /etc/house/settings.json",
+        "systemctl start house.service hue-reader.service",
+    )
+    if result.returncode != 1 or any(command not in output for command in commands):
+        raise StepError("the first put did not end with 1 and name both commands")
+    return f"release {NAME} put ended with 1 and named both commands"
 def running():
     active = run(["/usr/bin/systemctl", "is-active", "house.service", "caddy.service"], timeout=30).stdout.split()
     if active != ["active", "active"]:
@@ -205,8 +211,8 @@ def main(argv):
             ("5 tmpfiles", tmpfiles), ("6 services", services), ("caddy user and unit", caddy_unit),
             ("7 nftables", nftables_rules), ("8 Caddyfile", lambda: caddy_files(Path(name))),
             ("9 bridge address", lambda: "nothing, no bridge address in this trial"),
-            ("10 the book", lambda: the_book(Path(name), sums)),
-            ("11 the release", lambda: release(Path(name), sums)),
+            ("10 the release", lambda: release(Path(name), sums)),
+            ("11 the book", the_book),
             ("house and caddy run", running),
         ]:
             step(step_name, work)

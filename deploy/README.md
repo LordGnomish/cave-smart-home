@@ -11,7 +11,7 @@ Caddy package must create its `caddy` user. Create the two mount points, add the
    `readers` and replacing `home` as `house/README.md` describes for a real home (reader UID 491):
    ```json
    {"address": "https://home.example.com", "port": 8080, "book": "/var/lib/house/book.json",
-    "last_book": "/var/lib/house-last/last.json", "machine": "/run/house-machine/machine",
+    "last_book": "/var/lib/house-last/book/last.json", "machine": "/run/house-machine/machine",
     "home": "invented"}
    ```
 3. Save that as `/etc/house/settings.json`, and save the owner's thing list as `lamps.json`.
@@ -37,20 +37,20 @@ Caddy package must create its `caddy` user. Create the two mount points, add the
    [Service]
    IPAddressAllow=192.0.2.7
    ```
-10. Make the book, once. The house does not start without one, and the next step waits for its sign of life.
-    Verify the SHA-256 value of `programs.tar.gz` yourself before:
-    ```sh
-    install -d /opt/house/first && tar -xzf programs.tar.gz -C /opt/house/first house
-    sudo -u house /opt/house/first/house first /etc/house/settings.json
-    rm -r /opt/house/first
-    ```
-11. Choose a new 40-character lowercase hexadecimal NAME and verify both SHA-256 values yourself:
+10. Choose a new 40-character lowercase hexadecimal NAME and verify both SHA-256 values yourself:
     ```sh
     python3 deploy/house_release.py put NAME programs.tar.gz PROGRAMS_SHA256 panel.tar.gz PANEL_SHA256
     ```
-    A successful command has restarted both units and received 401 or 503 from the house (liveness only). Then
-    run `caddy validate --envfile /etc/caddy/house.env --config /etc/caddy/Caddyfile` and
+    The first `put` ends with 1 and names both commands for the next step. A successful later
+    command has restarted both units and received 401 or 503 from the house (liveness only).
+11. Make the book, once, with the selected program, and then start both units:
+    ```sh
+    sudo -u house /opt/house/now/house first /etc/house/settings.json
+    systemctl start house.service hue-reader.service
+    ```
+    Then run `caddy validate --envfile /etc/caddy/house.env --config /etc/caddy/Caddyfile` and
     `systemctl restart caddy`; restart it for each new certificate or configuration.
+    `take` reads what the job sends, and `shows` writes the first number down.
     Use `shows` to inspect versions and `back` to reverse a release.
 
 ## When something stays down

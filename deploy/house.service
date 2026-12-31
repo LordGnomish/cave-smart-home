@@ -25,7 +25,7 @@ RuntimeDirectoryPreserve=yes
 UMask=0007
 # Only state and socket directories remain writable.
 ProtectSystem=strict
-ReadWritePaths=/var/lib/house /var/lib/house-last /run/house /run/house-machine
+ReadWritePaths=/var/lib/house /var/lib/house-last/book /run/house /run/house-machine
 PrivateTmp=yes
 # No operation needs privileges, devices, another home, IPC or kernel changes.
 NoNewPrivileges=yes

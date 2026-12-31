@@ -22,6 +22,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import signal
 import sys
 import stat
 import tarfile
@@ -194,8 +195,17 @@ def alive(port):
                     return True
         time.sleep(0.2)
     return False
+def stop_first(systemctl):
+    if systemctl is None:
+        return
+    units = ["house.service", "hue-reader.service"]
+    for action, timeout in (("stop", 120), ("reset-failed", 60)):
+        try:
+            run_program([systemctl, action, *units], timeout=timeout)
+        except (OSError, ProgramError):
+            pass
 def git_id(kind, body):
-    return hashlib.sha1(kind + b" " + str(len(body)).encode() + b"\0" + body).hexdigest()
+    return hashlib.sha1(kind + b" " + str(len(body)).encode() + b"\0" + body, usedforsecurity=False).hexdigest()
 def tree_entry(data, wanted):
     at, found = 0, None
     while at < len(data):
@@ -240,7 +250,7 @@ def read_take(folder):
     )
     if commits[0][1].split(b"\n", 1)[0] != f"tree {numbers[0]}".encode():
         raise Problem(RELEASE_ERROR)
-    for tree, (name, mode, number) in zip(trees, expected):
+    for tree, (name, mode, number) in zip(trees, expected, strict=True):
         if tree_entry(tree, name) != (mode, bytes.fromhex(number)):
             raise Problem(RELEASE_ERROR)
     try:
@@ -274,6 +284,13 @@ def receive(folder):
             seen += 1
     if seen != len(names):
         raise Problem(INPUT_ERROR)
+def check_last_folder(folder):
+    try:
+        info = os.lstat(folder)
+    except OSError:
+        raise Problem("the folder of the list has to belong to root, and nobody else may write into it") from None
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022:
+        raise Problem("the folder of the list has to belong to root, and nobody else may write into it")
 def read_taken(folder):
     try:
         fd = os.open(folder / "taken", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
@@ -288,7 +305,6 @@ def read_taken(folder):
     except (OSError, UnicodeError):
         return None
 def save_taken(folder, lines):
-    folder.mkdir(parents=True, exist_ok=True)
     fd, name = tempfile.mkstemp(prefix=".taken-", dir=folder)
     temporary = Path(name)
     try:
@@ -304,15 +320,25 @@ def check_chain(commits, history):
     ids = [number for number, _ in commits]
     if ids[0] in history or ids[-1] != history[-1] or ids.count(history[-1]) != 1:
         raise Problem(AFTER)
-    for (_, body), (parent, _) in zip(commits, commits[1:]):
-        line = next((line for line in body.split(b"\n") if line.startswith(b"parent ")), b"")
+    for (_, body), (parent, _) in zip(commits, commits[1:], strict=False):
+        head = body.split(b"\n\n", 1)[0]
+        line = next((line for line in head.split(b"\n") if line.startswith(b"parent ")), b"")
         if line != b"parent " + parent.encode():
             raise Problem(AFTER)
 def take(base, last, port, systemctl):
+    check_last_folder(last)
     folder = base / f".incoming-{os.getpid()}"
     folder.mkdir(mode=0o700)
     try:
-        receive(folder)
+        def too_late(signum, frame):
+            raise Problem("what arrives has taken longer than ten minutes")
+        previous_handler = signal.signal(signal.SIGALRM, too_late)
+        signal.alarm(600)
+        try:
+            receive(folder)
+        finally:
+            signal.alarm(0)
+            signal.signal(signal.SIGALRM, previous_handler)
         commits, sums = read_take(folder)
         name, current = commits[0][0], selected(base, "now")
         history = read_taken(last)
@@ -336,10 +362,11 @@ def take(base, last, port, systemctl):
     finally:
         shutil.rmtree(folder, ignore_errors=True)
 def last_was(folder, name):
+    check_last_folder(folder)
     if not VERSION.fullmatch(name):
         raise Problem("COMMIT must be exactly 40 lowercase hexadecimal characters")
     print(f"This replaces taken with the single line {name}; enter yes to confirm.")
-    if sys.stdin.read().strip() != "yes":
+    if sys.stdin.readline().strip() != "yes":
         raise Problem("last-was was not confirmed; taken is unchanged")
     save_taken(folder, [name])
     print("The one last commit that was here is now recorded.")
@@ -375,15 +402,17 @@ def put(base, port, systemctl, words):
         if stage is not None:
             shutil.rmtree(stage, ignore_errors=True)
     switch(base, name, current)
-    if current is None:
-        restart(systemctl)
+    running = restart(systemctl) and alive(port)
+    if current is None and not running:
+        stop_first(systemctl)
         print(
             f"{name} stays selected as the first version; next: sudo -u house "
-            "/opt/house/now/house first /etc/house/settings.json; after that: systemctl restart house.service.",
+            "/opt/house/now/house first /etc/house/settings.json; after that: "
+            "systemctl start house.service hue-reader.service.",
             file=sys.stderr,
         )
         return 1
-    if restart(systemctl) and alive(port):
+    if running:
         os.utime(installed, None)
         sync_dir(installed)
         prune(base)
@@ -421,6 +450,7 @@ def shows(base, port=8080, last=Path("/var/lib/house-last")):
     pending = base / ".first-take"
     if running and pending.exists() and not os.path.lexists(last / "taken"):
         if pending.read_text(encoding="ascii") == running and alive(port):
+            check_last_folder(last)
             save_taken(last, [running])
             pending.unlink()
     others = [p.name for p in versions(base) if p.name not in {running, before}]
@@ -455,7 +485,10 @@ def main():
             raise Problem("the release folder must be owned and writable only by root")
         lock_fd = os.open(base / ".release.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
         with os.fdopen(lock_fd, "rb+") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise Problem("another command of this program is at work") from None
             cleanup(base)
             if args.command == "put":
                 return put(base, args.port, systemctl, args.words)

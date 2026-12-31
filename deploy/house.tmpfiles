@@ -5,5 +5,6 @@ z /etc/house/lamps.json 0644 root root - -
 d /etc/hue-reader 0755 root root - -
 d /etc/hue-reader/bridge 0700 hue-reader hue-reader - -
 d /var/lib/house 0700 house house - -
-d /var/lib/house-last 0700 house house - -
+d /var/lib/house-last 0755 root root - -
+d /var/lib/house-last/book 0700 house house - -
 d /run/house-machine 0700 house house - -
