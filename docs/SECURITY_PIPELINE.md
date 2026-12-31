@@ -25,6 +25,7 @@ After a merge `source-provenance` packs the source of `main` with a list of its 
 - No scanner reads the Rattle code or the Rust code. There the compiler, the proofs, Clippy and the tests have to find a mistake.
 - No scanner looks at the running program for weak points that nobody knows (DAST).
 - No real device answers. All examples are invented or taken from the description of the maker.
+- Nobody but the reader of a change notices yet that a test goes away together with its name in a list. A shared check for that is being built.
 
 ## The two lists of the scanners
 

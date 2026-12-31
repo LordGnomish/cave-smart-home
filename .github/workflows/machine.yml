@@ -26,7 +26,7 @@ jobs:
         run: |
           set -euo pipefail
           export LC_ALL=C
-          grep -v '^#' deploy/check/trials.txt | sort > "$RUNNER_TEMP/named"
+          grep -v '^#' deploy/check/trials.txt > "$RUNNER_TEMP/named"
           find deploy -name 'test_*.py' -o -path 'deploy/check/then_*.py' | sort > "$RUNNER_TEMP/found"
           diff -u "$RUNNER_TEMP/named" "$RUNNER_TEMP/found"
 
