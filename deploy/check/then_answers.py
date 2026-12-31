@@ -94,7 +94,7 @@ def unit_bounds():
         memory = int((group / "memory.current").read_text())
         used = (len(list(Path(f"/proc/{pid}/fd").iterdir())), threads, memory)
         bounds = tuple(int(properties[name]) for name in ("LimitNOFILE", "TasksMax", "MemoryMax"))
-        need(all(value < bound for value, bound in zip(used, bounds)),
+        need(all(value < bound for value, bound in zip(used, bounds, strict=True)),
              f"files, threads, memory: used={used}, bounds={bounds}")
     finally:
         for sock in opened:
