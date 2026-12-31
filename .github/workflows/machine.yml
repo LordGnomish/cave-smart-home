@@ -6,6 +6,7 @@ on:
       - "deploy/**"
       - "house/**"
       - "hue-reader/**"
+      - "examples/hue-answers/**"
       - security/run_program.py
       - .github/workflows/machine.yml
   push:
@@ -23,7 +24,7 @@ env:
   TESTS: >-
     deploy/test_house_release.py deploy/test_house_release_not_well.py
     deploy/test_take_forward.py deploy/test_take_refuses.py
-  TRIALS: deploy/check/then_answers.py deploy/check/then_closed.py
+  TRIALS: deploy/check/then_answers.py deploy/check/then_closed.py deploy/check/then_lamps.py
 
 jobs:
   machine:
