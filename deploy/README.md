@@ -17,7 +17,7 @@ ones have known holes. The Caddy package must create its `caddy` user. Create th
 3. Save that as `/etc/house/settings.json`, and save the owner's thing list as `lamps.json`.
 4. Put `ca.pem`, `ca.sha256`, `binding.json` and `app.key` in `/etc/hue-reader/bridge`, following
    `docs/hue-reader.md`. The folder is 0700 and `app.key` is 0600, both owned by `hue-reader`.
-   A house without a bridge gets neither this folder nor `readers` in its settings, and its reader is never started.
+   In a house without a bridge this folder stays empty and the settings have no `readers`. Then the reader never starts.
 5. Install `house.tmpfiles` as `/etc/tmpfiles.d/house.conf` and run `systemd-tmpfiles --create`.
    It fixes the configuration modes: settings root:house 0640, lamps root:root 0644.
 6. Install `deploy/house_release.py` and `security/run_program.py` below `/usr/local/lib/house`, in folders
@@ -60,7 +60,7 @@ ones have known holes. The Caddy package must create its `caddy` user. Create th
 `put`, `take` and `back` leave the file `.undo` in `/opt/house` until they have seen how they end: the version that
 was wanted runs and answers, or the one of before runs again and answers, or, when there was none, nothing runs any
 more. When the settings name the reader (`readers` with its user, 491), it has to run too, under every version, also
-when it had broken down before or its folder is gone. Only the settings can say that a house has no reader. Then the
+when it had broken down before or its folder is empty. Only the settings can say that a house has no reader. Then the
 reader never starts, neither by a release nor by a start of the machine, because its unit asks for the same settings.
 Do not change the settings while a command is at work: it would not know what the units have read, and leaves `.undo`.
 The file stays after a power cut or a `kill`, and also when neither version gives a sign of life or something cannot be
