@@ -5,6 +5,7 @@ deploy/check/then_closed.py
 deploy/check/then_lamps.py
 deploy/check/then_settled.py
 deploy/test_end_seen.py
+deploy/test_house_look.py
 deploy/test_house_release.py
 deploy/test_house_release_not_well.py
 deploy/test_kept.py

@@ -83,10 +83,12 @@ class Yes(Begun):
 
     def test_everything_is_asked_once_more(self):
         made = self.waits(58, "two")
-        path = self.at / ".waiting" / "programs.tar.gz"
-        path.write_bytes(b"changed")
-        self.refused(made.yes, "programs.tar.gz is not the one of this version")
-        path.write_bytes(made.files["programs.tar.gz"])
+        for name, sentence in (("programs.tar.gz", "programs.tar.gz is not the one of this version"),
+                               ("version.jsonl", "version.json is not signed by owner/programs")):
+            path = self.at / ".waiting" / name
+            path.write_bytes(b"changed")
+            self.refused(made.yes, sentence)
+            path.write_bytes(made.files[name])
         self.set_generation(3)
         self.refused(made.yes, "this machine was put back, and the owner has not said from where it goes on")
         self.set_generation(2)
