@@ -4,10 +4,12 @@ import hashlib
 import http.client
 import json
 import os
+import pwd
 import secrets
 import shutil
 import socket
 import ssl
+import stat
 import string
 import sys
 import tempfile
@@ -286,10 +288,18 @@ def as_it_is(path):
     return read_text(path), found.st_uid, found.st_gid, found.st_mode & 0o777
 
 
+def empty_folder_of_the_reader():
+    """house.tmpfiles makes it on every machine: an ordinary folder that belongs to the reader alone. Without a bridge
+    it is empty. Gives back what lies in it, or that it is another one."""
+    found, reader = os.lstat(READER), pwd.getpwnam("hue-reader")
+    is_right = stat.S_ISDIR(found.st_mode) and stat.S_IMODE(found.st_mode) == 0o700
+    is_right = is_right and (found.st_uid, found.st_gid) == (reader.pw_uid, reader.pw_gid)
+    return os.listdir(READER) if is_right else [f"{READER} is another one"]
+
+
 def what_was_there():
-    """The files that this trial writes over. What it makes anew must not be there yet, because it takes that away. The
-    folder of the reader is there on every machine, and it is empty on one without a bridge."""
-    there = [path for path in (HOME, os.path.dirname(DROPIN)) if os.path.lexists(path)] + os.listdir(READER)
+    """The files that this trial writes over. What it makes anew must not be there yet, because it takes that away."""
+    there = [path for path in (HOME, os.path.dirname(DROPIN)) if os.path.lexists(path)] + empty_folder_of_the_reader()
     if there:
         raise ValueError(f"these are there already: {there}")
     settings = json.loads(read_text(SETTINGS))
@@ -313,7 +323,8 @@ def takes_away(folder, kept):
     run(["/usr/bin/systemctl", "daemon-reload"])
     run(["/usr/sbin/ip", "address", "del", BRIDGE + "/32", "dev", "lo"])
     network = run(["/usr/sbin/ip", "address"]).stdout + run(["/usr/bin/ss", "-Hltn"]).stdout
-    left = [path for path in (folder, HOME, os.path.dirname(DROPIN)) if os.path.lexists(path)] + os.listdir(READER)
+    left = [path for path in (folder, HOME, os.path.dirname(DROPIN)) if os.path.lexists(path)]
+    left += empty_folder_of_the_reader()
     left += [word for word in (BRIDGE, ":8443") if word.encode() in network]
     left += [path for path, was in kept.items() if as_it_is(path) != was]
     return not left, left
