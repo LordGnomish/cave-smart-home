@@ -15,13 +15,14 @@ ROOT = Path(__file__).resolve().parents[2]
 DEPLOY = ROOT / "deploy"
 # Only security/run_program.py may start a program.
 sys.path.insert(0, str(ROOT))
-from security.run_program import ProgramError, run_program
+from security.run_program import ProgramError, run_program, running_program
 
 SETTINGS = Path("/etc/house/settings.json")
 HOUSE = "/opt/house/now/house"
 MACHINE = Path("/run/house-machine/machine")
 LAST = "/var/lib/house-last"
 DISK = "/var/lib/house-last.disk"
+OTHER = "10.99.0.9"  # An address of this machine that is not the loopback one, so somebody can really answer there.
 REFUSAL = "user: only the user of the program can say this, for example with sudo -u."
 CMDS = ["first", "owner-again", "the-clock-is-right", "book-from-backup"]
 SKIP = {
@@ -172,7 +173,7 @@ SNIP_NET = (
     "import socket\ndef go(a, p):\n    try:\n        socket.create_connection((a, p), timeout=5).close()\n"
     "        return 'reached'\n    except OSError as e:\n        return 'denied %s' % e.errno\n"
     "srv = socket.socket()\nsrv.bind(('127.0.0.1', 0))\nsrv.listen(1)\n"
-    "print('outside', go('192.0.2.1', 80))\nprint('loop', go('127.0.0.1', srv.getsockname()[1]))\n"
+    "print('other', go('10.99.0.9', 8444))\nprint('loop', go('127.0.0.1', srv.getsockname()[1]))\n"
 )
 SNIP_CLOCK = (
     "import ctypes\nlibc = ctypes.CDLL(None, use_errno=True)\n"
@@ -283,13 +284,34 @@ def t_house_files():
     return sandbox_all(HOUSE_U, checks)
 
 
-def t_house_net_clock():
-    """In the closed system of the house only the loopback is reachable and the clock can be asked but not set."""
-    ok, saw = sandbox_all(HOUSE_U, [(SNIP_NET, ["outside denied", "loop reached"])])
+def t_closed_net():
+    """Root reaches another address where somebody answers. The house and the reader without its bridge do not."""
+    run(["/usr/sbin/ip", "address", "add", OTHER + "/32", "dev", "lo"], 15)
+    with running_program(["/usr/bin/python3", "-I", "-B", "-m", "http.server", "--bind", OTHER, "8444"]):
+        root = ""
+        for _ in range(20):
+            root = run(["/usr/bin/python3", "-I", "-B", "-c", SNIP_NET], 20)[1]
+            if "other reached" in root:
+                break
+            time.sleep(0.5)
+        house, seen = sandbox_all(HOUSE_U, [(SNIP_NET, ["other denied", "loop reached"])])
+        reader, more = sandbox_all(READER_U, [(SNIP_NET, ["other denied"])])
+        after = run(["/usr/bin/python3", "-I", "-B", "-c", SNIP_NET], 20)[1]
+    ok = "other reached" in root and house and reader and "other reached" in after
+    return ok, "root %s | house %s | reader %s | root again %s" % (
+        root.split("\n")[0],
+        seen,
+        more,
+        after.split("\n")[0],
+    )
+
+
+def t_house_clock():
+    """In the closed system of the house the clock can be asked but not set."""
     rc, out = in_sandbox(HOUSE_U, SNIP_CLOCK)
     vals = dict(l.split()[:2] for l in out.splitlines() if len(l.split()) >= 2)
     clock = vals.get("settime") == "-1" and vals.get("adjtimex", "-1").isdigit() and int(vals["adjtimex"]) >= 0
-    return ok and clock, saw + " | " + (out.replace("\n", " | ") or "rc=%d" % rc)
+    return clock, out.replace("\n", " | ") or "rc=%d" % rc
 
 
 def t_owner_refused():
@@ -482,7 +504,8 @@ TRIALS = [
     ("no-last-ack", t_no_last_ack),
     ("reader-closed", t_reader_closed),
     ("house-closed-files", t_house_files),
-    ("house-closed-net-clock", t_house_net_clock),
+    ("closed-net", t_closed_net),
+    ("house-closed-clock", t_house_clock),
     ("owner-commands-refused", t_owner_refused),
     ("fake-machine-socket", t_fake_socket),
     ("second-disk-blocks-start", t_disk_away),
