@@ -1,21 +1,35 @@
-# Public security pipeline scope
+# The checks, and what they do not see
 
-Exact reviewed baseline: `3788bede5d74765203d0d1a2d49be153e6486a8a`. Existing CI is unchanged.
+Every check runs for every pull request into `main` and again on `main`, only on machines of GitHub. None of them gets a secret, and none runs at home.
 
-- GitHub-hosted Ubuntu 26.04, no home runner, secrets, production endpoints, or model weights.
-- Gitleaks full history and worktree: immutable GHCR digest; redacted output; failures block.
-- Local tracked regular UTF-8 source size, sensitive paths, and dependency admission guard. This narrow guard supplements, not replaces, Gitleaks.
-- Python SAST: Semgrep and Bandit scan two exact lists of files, see below. Ruff scans the nine application modules. The tracked source guard admits only the files of the two lists; new Python paths require reviewed scope updates. Only the exact root `pyproject.toml` is admitted; nested or alternate Python project manifests require reviewed dependency policy. Runtime Python dependencies are empty; setuptools>=61 is a build requirement, not a locked/audited toolchain. This lane does not install or package the project. Native Rattle syntax is not covered by those analyzers.
-- Rust with Cargo: only in the folders that `RUST_FOLDERS` in `security/check_repository.py` names. Each has a `Cargo.toml` and its `Cargo.lock`, every package in the lock comes from crates.io and has a checksum, and there are no settings for Cargo. The tests of a Rattle library, such as `answer/src/tests.rs`, end with `.rs` too. The compiler of Rattle builds them, and no package can come in there.
-- SCA: no application dependency scan claim. New supported dependency manifests or changed declared Python/build requirements must update the lock and vulnerability audit policy. Native compiler/container/system dependencies are not assessed by the source gate.
-- The program in `house/` is an HTTP server that listens only on 127.0.0.1. The job `house` starts it, and `house/check/whole_house.py` asks it over real connections for 50 seconds, with right questions and with wrong ones, and holds every answer to the contract. That is no scanner that looks for weak points nobody knows (DAST), and there is none here yet. The server with TLS that will stand in front of it is not here either. No live device tests.
-- On canonical main push only after source gates pass: exact source archive + CycloneDX Syft source inventory + checksums + GitHub provenance attestation. This is not a runtime SBOM, release signing or production deployment.
-- Native static analysis, dependency audit and artifact provenance must be added to actual pinned compiler/build lanes before production eligibility.
-- First hosted run must verify scanner execution, rule compatibility, source inventory and signed attestations. No claim of execution until observed.
+| Check | Red when |
+| --- | --- |
+| `security-gates` | something is in the source that does not belong here: a secret, a model, a new library, or a Python file that stands in no list. Also when Gitleaks finds a secret in any commit, or when Semgrep, Bandit or Ruff find something in the nine modules of the Python reference |
+| `python-scan-coverage` | Semgrep and Bandit have not scanned exactly the files of the two lists below, or find something in them |
+| `reference (3.10)`, `(3.12)`, `(3.14)` | a test of the Python reference fails, or its package is not the same when it is built twice |
+| `native-proof` | a proof of the Rattle code does not hold, or one of its tests fails or is missing |
+| `decisions` | the Rust code there is not what `scripts/plain_rust.py` makes out of the Rattle code, or a test fails |
+| `house`, `hue-reader` | the format, Clippy or a test finds something. For `house` the whole program is asked from outside too, for 50 seconds, with right questions and with wrong ones, and every answer is held to the contract |
+| `machine` | the two programs do not run on a machine with systemd, Caddy and nftables as they will at home, or a test of the program that brings a new version fails. What it starts stands in `deploy/check/trials.txt` |
+| `build` | a program that would go out cannot be built, needs a library that nobody has allowed, does not start, or has no list of its parts |
+| `size`, `secrets`, `workflows`, `known-holes`, `gates` | [LordGnomish/.github](https://github.com/LordGnomish/.github) says it. All repositories share these five, and `known-holes` looks every day |
+
+`gates` also says which of these checks `main` waits for. The files in `.github/protected.toml` decide whether a check is green, so they change only in two steps.
+
+After a merge `source-provenance` packs the source of `main` with a list of its parts, and GitHub signs where it comes from.
+
+**What comes in from outside:** the Python reference needs no library. What builds its package stands in `requirements.txt` with its checksum. Rust with Cargo is only in the folders that `RUST_FOLDERS` in `security/check_repository.py` names. Each one has a `Cargo.toml` and its `Cargo.lock`, every package in the lock comes from crates.io and has a checksum, and there are no settings for Cargo. The tests of a Rattle library, such as `answer/src/tests.rs`, end with `.rs` too. The compiler of Rattle builds them, and no package can come in there.
+
+**What no check sees:**
+
+- No scanner reads the Rattle code or the Rust code. There the compiler, the proofs, Clippy and the tests have to find a mistake.
+- No scanner looks at the running program for weak points that nobody knows (DAST).
+- No real device answers. All examples are invented or taken from the description of the maker.
+- Nobody but the reader of a change notices yet that a test goes away together with its name in a list. A shared check for that is being built.
 
 ## The two lists of the scanners
 
-The job `python-scan-coverage` scans two lists. They are in `security/check_repository.py`. A Python file that stands in no list is red. To add one, enter it there and raise the number of files in `.github/workflows/security.yml`.
+The job `python-scan-coverage` scans two lists: the application modules in `security/check_repository.py`, and every tool and test in `security/helpers.txt`. A Python file that stands in no list is red. To add a tool or a test, enter it in `security/helpers.txt`; one for the machine also stands in `deploy/check/trials.txt`. Both lists are looked at against the files that are really there, so they do not stand in `.github/protected.toml`.
 
 | List | Files | Semgrep rules | What Bandit may find |
 | --- | --- | --- | --- |
