@@ -22,8 +22,8 @@ from security.run_program import run_program
 REPO = Path(__file__).resolve().parents[1]
 ENDPOINT = "/api/home/v2/names"
 WHO = "Test <test@example.com> 1700000000 +0000"
-# Starts the program, and counts each step that the disk keeps. At the step with this number the program gets a `kill -9`,
-# right before it or right after it. So each place where a stop could do harm is tried, and none is left to chance.
+# Starts the program, and counts each step that the disk keeps. At the step with this number the program gets a
+# `kill -9`, right before it or right after it. So each place where a stop could do harm is tried, and none by chance.
 STOPS = """
 import os, runpy, signal, sys
 number, when, says, *sys.argv = int(sys.argv[1]), *sys.argv[2:]
@@ -35,10 +35,11 @@ def counted(does):
         ends = steps == number
         if ends and when == "before":
             os.kill(os.getpid(), signal.SIGKILL)
-        result = does(*words, **more)
-        if ends:
-            os.kill(os.getpid(), signal.SIGKILL)
-        return result
+        try:
+            return does(*words, **more)
+        finally:
+            if ends:
+                os.kill(os.getpid(), signal.SIGKILL)
     return step
 for name in ("fsync", "link", "mkdir", "rename", "replace", "rmdir", "symlink", "unlink"):
     setattr(os, name, counted(getattr(os, name)))
