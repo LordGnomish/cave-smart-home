@@ -515,6 +515,23 @@ fn the_same_book_twice_and_only_the_missing_steps_after_a_false() {
 }
 
 #[test]
+fn the_first_book_of_a_start_is_written_also_when_it_is_the_same_one() {
+    let (book, second) = TwoFiles::first("a");
+    let disk = Arc::new(Mutex::new(Disk::new(book, second)));
+    let (mut tf, _) = start(&disk);
+    lock(&disk).script = [Step::FailOld].into();
+    assert!(!tf.keeps("a"), "nobody says yes for a disk that takes nothing");
+    lock(&disk).calls.clear();
+    assert!(tf.keeps("a") && tf.keeps("a"));
+    let want = [
+        (File::Second, second_file((1, "a"), Some((2, "a")))),
+        (File::Book, book_file(2, "a")),
+        (File::Second, second_file((2, "a"), None)),
+    ];
+    calls_are(&lock(&disk).calls, &want, "once, and not a second time");
+}
+
+#[test]
 fn no_number_after_the_biggest() {
     let file = book_file(MAX, "last");
     let second = second_file((MAX, "last"), None);

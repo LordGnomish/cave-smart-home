@@ -9,6 +9,10 @@ use serde_json::Value;
 use std::os::unix::net::UnixStream;
 
 const IS_WELL: [&str; 2] = ["is-well", "settings"];
+/// The clock counts. As long as there is a file `full`, the disk takes nothing.
+const FULL: &str = "#define _GNU_SOURCE\n#include <dlfcn.h>\n#include <sys/syscall.h>\n#include <unistd.h>
+    int adjtimex() { return 0; }
+    int rename(const char *old, const char *new) { return access(\"full\", F_OK) ? syscall(SYS_rename, old, new) : -1; }";
 
 /// The line of the program that was built with these tests. `settings` and `readers` stand in it as they are.
 fn line(settings: &str, clock: bool, disk: bool, readers: &str) -> String {
@@ -45,6 +49,7 @@ fn a_house_is_well_when_its_clock_counts_and_not_when_it_only_lives() {
     house.starts(&RUN);
     let files = || [house.book(), house.last_book()].map(|way| fs::read(way).unwrap());
     let (before, good) = (files(), (line(&mark(&house), true, true, ""), true));
+    assert!(before[0].starts_with(b"2\n"), "the start has written once, also without a clock");
     assert_eq!(asks(&house), (line(&mark(&house), false, true, ""), false));
     fs::write(house.folder.join("is-set"), "").unwrap();
     assert_eq!(asks(&house), good);
@@ -82,6 +87,21 @@ fn a_book_that_is_not_on_its_disk_makes_a_no_until_a_later_question_gets_it_ther
         assert!(is_closed(&house, &over[number]), "what it says is true");
     }
     house.is_killed_after(&[NOT_KEPT]);
+}
+
+#[test]
+fn a_house_that_cannot_write_when_it_starts_stays_and_is_not_well_until_it_can() {
+    let mut house = House::new("well-full", now(), &[]);
+    house.asks_no_kernel(FULL);
+    let full = house.folder.join("full");
+    fs::write(&full, "").unwrap();
+    house.starts(&RUN);
+    assert_eq!(asks(&house), (line(&mark(&house), true, false, ""), false));
+    assert!(house.asks(&head(APP, NAMES, "owner")).starts_with("HTTP/1.1 503 "), "as after every later no");
+    fs::remove_file(full).unwrap();
+    assert_eq!(asks(&house), (line(&mark(&house), true, true, ""), true));
+    house.dies();
+    assert_eq!(house.log().matches(NOT_KEPT).count(), 1);
 }
 
 #[test]
@@ -128,19 +148,20 @@ fn it_says_which_reader_is_here_and_when_it_was_heard_and_with_which_settings_it
 }
 
 #[test]
-fn whoever_asks_at_the_start_hears_of_every_reader() {
+fn whoever_asks_at_the_first_moment_hears_of_every_reader_and_of_a_disk_that_takes_nothing() {
     let mut house = with_readers("well-start", READERS);
     // After each new thread the start waits for a while, and the thread goes on.
-    house.asks_no_kernel(
-        "#define _GNU_SOURCE\n#include <dlfcn.h>\n#include <unistd.h>\nint adjtimex() { return 0; }
-        int pthread_create(void *thread, void *about, void *work, void *with) {
+    house.asks_no_kernel(&format!(
+        "{FULL}\nint pthread_create(void *thread, void *about, void *work, void *with) {{
             int (*creates)(void *, void *, void *, void *) = dlsym(RTLD_NEXT, \"pthread_create\");
-            return creates(thread, about, work, with) || usleep(300000); }",
-    );
+            return creates(thread, about, work, with) || usleep(300000); }}"
+    ));
+    fs::write(house.folder.join("full"), "").unwrap();
     house.runs(&RUN, Stdio::null());
     waits_until("a socket", || UnixStream::connect(house.folder.join("home/machine")).is_ok());
-    let (line, is_well) = asks(&house);
-    assert!(line.contains("\"user\":1001,") && line.contains("\"user\":1002,") && !is_well, "{line}");
+    let (line, _) = asks(&house);
+    let all = [r#""clock":true,"disk":false,"#, r#""user":1001,"#, r#""user":1002,"#];
+    assert!(all.iter().all(|part| line.contains(part)), "{line}");
 }
 
 #[test]
