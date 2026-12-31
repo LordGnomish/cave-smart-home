@@ -1,0 +1,198 @@
+"""Do the steps of deploy/README.md on this machine, one trial, and say ok or no for each step."""
+import grp
+import os
+import pwd
+import sys
+import tarfile
+import tempfile
+import time
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+DEPLOY = ROOT / "deploy"
+sys.path.insert(0, str(ROOT / "security"))
+from run_program import run_program
+
+NAME = "1" * 40
+# The page shows "home": "invented"; a real home uses the reader UID 491.
+SETTINGS = ('{"address": "https://home.example.com", "port": 8080, "book": "/var/lib/house/book.json",'
+            ' "last_book": "/var/lib/house-last/last.json", "machine": "/run/house-machine/machine", "home": "491"}')
+CADDY_UNIT = """[Unit]
+[Service]
+User=caddy
+Group=caddy
+ExecStart=/usr/local/bin/caddy run --config /etc/caddy/Caddyfile
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+StateDirectory=caddy
+Environment=HOUSE_NAME=home.example.com
+Environment=HOUSE_CERTIFICATE=/etc/caddy/home.crt
+Environment=HOUSE_KEY=/etc/caddy/home.key
+[Install]
+WantedBy=multi-user.target
+"""
+
+class StepError(Exception):
+    """One step cannot be done like this."""
+def run(command, timeout=60, cwd=None):
+    return run_program(command, timeout=timeout, capture_output=True, text=True, check=True, cwd=cwd)
+def put(name, target):
+    run(["/usr/bin/install", "-D", "-m", "0644", str(DEPLOY / name), target], timeout=30)
+def step(name, work):
+    try:
+        done = work()
+    except Exception as error:
+        print(f"no {name}", flush=True)
+        said = [v for v in (getattr(error, "stdout", None), getattr(error, "stderr", None)) if v]
+        text = "\n".join(v.decode("utf-8", "replace") if isinstance(v, bytes) else v for v in said) or str(error)
+        for line in text.strip().splitlines()[-12:]:
+            print(f"    {line}", flush=True)
+        sys.exit(1)
+    print(f"ok {name} {done}".rstrip(), flush=True)
+def pack(archive, files):
+    with tarfile.open(archive, "w:gz") as tar:
+        for path, name in files:
+            tar.add(path, arcname=name)
+def preamble():
+    if not Path("/usr/local/bin/caddy").is_file() or not Path("/usr/sbin/nft").is_file():
+        raise StepError("caddy at /usr/local/bin/caddy or nft is not on the machine")
+    run(["/usr/bin/install", "-d", "/var/lib/house", "/var/lib/house-last"], timeout=30)
+    disk = Path("/var/lib/house-last.disk")
+    with open(disk, "wb") as handle:
+        handle.truncate(64 * 1024 * 1024)
+    run(["/usr/sbin/mkfs.ext4", "-q", "-F", str(disk)], timeout=120)
+    for path, line in ((Path("/etc/fstab"), f"{disk} /var/lib/house-last ext4 defaults,loop 0 0\n"),
+                        (Path("/etc/hosts"), "127.0.0.1 home.example.com\n")):
+        text = path.read_text() if path.exists() else ""
+        if line not in text:
+            path.write_text(text + ("" if not text or text.endswith("\n") else "\n") + line)
+    run(["/usr/bin/mount", "/var/lib/house-last"], timeout=120)
+    run(["/usr/bin/findmnt", "/var/lib/house-last"], timeout=30)
+    return "disks, hosts entry, caddy and nft ready"
+def make_things(tmp, house, reader, sums):
+    run(["/usr/bin/openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj",
+         "/CN=home.example.com", "-addext", "subjectAltName=DNS=home.example.com",
+         "-keyout", str(tmp / "home.key"), "-out", str(tmp / "home.crt")], timeout=60)
+    panel = tmp / "panel"
+    (panel / "_app" / "immutable").mkdir(parents=True)
+    for path, word in (("index.html", "front"), ("new.html", "new"), ("_app/immutable/first.js", "first")):
+        (panel / path).write_text(word + "\n")
+    pack(tmp / "programs.tar.gz", [(house, "house"), (reader, "hue-reader")])
+    pack(tmp / "panel.tar.gz", [(panel / p, p) for p in ("index.html", "new.html", "_app/immutable/first.js")])
+    for name in ("programs.tar.gz", "panel.tar.gz"):
+        sums[name] = run(["/usr/bin/sha256sum", str(tmp / name)], timeout=30).stdout.split()[0]
+    return f"certificate for home.example.com, panel, archives and checksums in {tmp}"
+def sysusers():
+    put("house.sysusers", "/etc/sysusers.d/house.conf")
+    run(["/usr/bin/systemd-sysusers"], timeout=120)
+    uids = [run(["/usr/bin/id", "-u", who], timeout=30).stdout.strip() for who in ("house", "hue-reader")]
+    gid = run(["/usr/bin/getent", "group", "house-readers"], timeout=30).stdout.split(":")[2]
+    if uids + [gid] != ["490", "491", "480"]:
+        raise StepError(f"the ids are {uids + [gid]}")
+    return "house 490, hue-reader 491, house-readers 480"
+def write_settings():
+    run(["/usr/bin/install", "-d", "/etc/house", "/etc/hue-reader"], timeout=30)
+    Path("/etc/house/settings.json").write_text(SETTINGS + "\n")
+    return "/etc/house/settings.json written"
+def write_lamps():
+    Path("/etc/house/lamps.json").write_text("{}\n")
+    return "/etc/house/lamps.json is {}"
+def tmpfiles():
+    put("house.tmpfiles", "/etc/tmpfiles.d/house.conf")
+    run(["/usr/bin/systemd-tmpfiles", "--create"], timeout=120)
+    info = os.stat("/etc/house/settings.json")
+    if info.st_mode & 0o777 != 0o640:
+        raise StepError("settings.json is not 0640 after tmpfiles")
+    return "tmpfiles applied, settings.json is 0640"
+def services():
+    files = sorted(DEPLOY.glob("*.service"))
+    for path in files:
+        run(["/usr/bin/install", "-D", "-m", "0644", str(path), f"/etc/systemd/system/{path.name}"], timeout=30)
+    run(["/usr/bin/systemctl", "daemon-reload"], timeout=60)
+    run(["/usr/bin/systemctl", "enable", "house.service", "hue-reader.service"], timeout=60)
+    return f"{len(files)} service files installed, house and hue-reader enabled"
+def caddy_unit():
+    try:
+        pwd.getpwnam("caddy")
+    except KeyError:
+        run(["/usr/sbin/useradd", "--system", "--no-create-home", "--shell", "/usr/sbin/nologin", "caddy"], timeout=30)
+    Path("/etc/systemd/system/caddy.service").write_text(CADDY_UNIT)
+    run(["/usr/bin/systemctl", "daemon-reload"], timeout=60)
+    run(["/usr/bin/systemctl", "enable", "caddy.service"], timeout=60)
+    return "user caddy without a shell, caddy.service written and enabled"
+def nftables_rules():
+    put("house.nft", "/etc/nftables/house.nft")
+    conf = Path("/etc/nftables.conf")
+    line = 'include "/etc/nftables/house.nft"\n'
+    if line not in (text := conf.read_text() if conf.exists() else ""):
+        conf.write_text(text + line)
+    run(["/usr/sbin/nft", "-f", "/etc/nftables/house.nft"], timeout=60)
+    run(["/usr/bin/systemctl", "enable", "nftables"], timeout=60)
+    return "house.nft loaded and included, nftables enabled"
+def caddy_files(tmp):
+    put("Caddyfile", "/etc/caddy/Caddyfile")
+    gid = grp.getgrnam("caddy").gr_gid
+    for name, mode in (("home.crt", "644"), ("home.key", "640")):
+        run(["/usr/bin/install", "-m", mode, str(tmp / name), f"/etc/caddy/{name}"], timeout=30)
+        os.chown(f"/etc/caddy/{name}", 0, gid)
+    run(["/usr/bin/systemctl", "start", "caddy.service"], timeout=60)
+    return "Caddyfile, home.crt 0644 and home.key 0640 root:caddy, caddy started"
+def the_book(tmp, sums):
+    run(["/usr/bin/install", "-d", "/opt/house/first"], timeout=30)
+    run(["/usr/bin/tar", "-xzf", str(tmp / "programs.tar.gz"), "-C", "/opt/house/first", "house"], timeout=60)
+    run(["/usr/bin/sudo", "-u", "house", "/opt/house/first/house", "first", "/etc/house/settings.json"], timeout=120)
+    run(["/usr/bin/rm", "-r", "/opt/house/first"], timeout=30)
+    if not Path("/var/lib/house/book.json").is_file():
+        raise StepError("no book at /var/lib/house/book.json")
+    return f"the book is made, programs.tar.gz {sums['programs.tar.gz'][:16]} checked"
+def release(tmp, sums):
+    args = [str(tmp / "programs.tar.gz"), sums["programs.tar.gz"], str(tmp / "panel.tar.gz"), sums["panel.tar.gz"]]
+    run(["/usr/bin/python3", "deploy/house_release.py", "put", NAME] + args, timeout=300, cwd=str(ROOT))
+    run(["/usr/local/bin/caddy", "validate", "--config", "/etc/caddy/Caddyfile"], timeout=60)
+    run(["/usr/bin/systemctl", "restart", "caddy.service"], timeout=60)
+    return f"release {NAME} put, caddy validated and restarted"
+def running():
+    active = run(["/usr/bin/systemctl", "is-active", "house.service", "caddy.service"], timeout=30).stdout.split()
+    if active != ["active", "active"]:
+        raise StepError(f"house and caddy are not both active: {active}")
+    end = time.monotonic() + 30
+    while time.monotonic() < end:
+        try:
+            urllib.request.urlopen("http://127.0.0.1:8080/", timeout=5).close()
+            return "house and caddy run, the house answers on 127.0.0.1:8080"
+        except OSError as error:
+            if getattr(error, "code", None):
+                return f"house and caddy run, the house answered {error.code} on 127.0.0.1:8080"
+            time.sleep(2)
+    raise StepError("the house on 127.0.0.1:8080 does not answer")
+def main(argv):
+    if len(argv) != 3:
+        print("usage: sudo python3 -I deploy/check/on_a_machine.py HOUSE HUE_READER")
+        return 2
+    if os.geteuid() != 0 or os.path.lexists("/opt/house") or "house" in {e.pw_name for e in pwd.getpwall()}:
+        print("no refuse: not root, or /opt/house or the user house is there already")
+        return 1
+    pair = [Path(arg).resolve() for arg in argv[1:]]
+    if not all(path.is_file() for path in pair):
+        print("no refuse: the two arguments are not built programs")
+        return 2
+    sums = {}
+    with tempfile.TemporaryDirectory(prefix="house-trial-") as name:
+        for step_name, work in [
+            ("preamble", preamble),
+            ("made things", lambda: make_things(Path(name), *pair, sums)),
+            ("1 sysusers", sysusers), ("2 settings", write_settings), ("3 lamps", write_lamps),
+            ("4 bridge", lambda: "nothing, no bridge in this trial"),
+            ("5 tmpfiles", tmpfiles), ("6 services", services), ("caddy user and unit", caddy_unit),
+            ("7 nftables", nftables_rules), ("8 Caddyfile", lambda: caddy_files(Path(name))),
+            ("9 bridge address", lambda: "nothing, no bridge address in this trial"),
+            ("10 the book", lambda: the_book(Path(name), sums)),
+            ("11 the release", lambda: release(Path(name), sums)),
+            ("house and caddy run", running),
+        ]:
+            step(step_name, work)
+    return 0
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
