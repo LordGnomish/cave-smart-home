@@ -61,10 +61,10 @@ finally:
 # proc/NUMBER/exe leads to its program, and calls has a line for each call. Each `restart` or `stop` takes the first
 # word out of plan, if there is one: `fail` does nothing and ends with 1, `ignored` does nothing and ends with 0,
 # `reader-dies` starts both, but the reader has another process at each look, and a number is what the house answers
-# from then on. A unit with a file in unneeded has a condition that is not met, so it is never started. While a unit has
-# no main process, left/UNIT says the rest, if it is there: its state, its control process, and the tasks that are left,
-# as in `activating 0 [not set]` or `failed 0 2`. A `restart` that nobody has asked for with the second lock is a line of
-# its own in calls.
+# from then on. A unit with a file in unneeded has a condition that is not met, so it is never started.
+# While a unit has no main process, left/UNIT says the rest, if it is there: its state, its control process, and the
+# tasks that are left, as in `activating 0 [not set]` or `failed 0 2`.
+# A `restart` that nobody has asked for with the second lock is a line of its own in calls.
 SYSTEMCTL = """#!/bin/sh
 here=${0%/*}
 echo "$*" >> "$here/calls"
