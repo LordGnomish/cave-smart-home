@@ -106,7 +106,7 @@ class TakeList(Trial):
         self.comes(self.second, self.first)
 
     def test_a_stop_at_each_step(self):
-        """Whatever the moment: the version that runs is whole, the list fits it, and the next command repairs the rest."""
+        """At any moment the version that runs is whole, the list fits it, and one more command repairs the rest."""
         self.comes(self.first)
         self.comes(self.second, self.first)
         given = pack(self.version.parts(self.third, self.second).items())
@@ -119,7 +119,8 @@ class TakeList(Trial):
             for when in ("before", "after"):
                 with self.subTest(step=number, when=when):
                     self.back_to(start)
-                    self.assertEqual(self.steps("take", given=given, number=number, when=when), (-9, None))
+                    stopped = self.steps("take", given=given, number=number, when=when)
+                    self.assertEqual(stopped, (-9, None))
                     now, taken = (self.at / "now").readlink().name, self.taken()
                     self.assertIn((now, taken), [(self.h2, old), (self.h3, old), (self.h3, [*old, self.h3])])
                     self.assertEqual(self.files(now), self.files(self.h1))
