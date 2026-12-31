@@ -8,7 +8,6 @@ from pathlib import Path
 from deploy.release_trial import Trial
 from deploy.release_trial import Version
 from deploy.release_trial import pack
-from security.run_program import ProgramError
 from security.run_program import running_program
 
 AFTER = "this commit does not come after the last one that was here"
@@ -106,30 +105,33 @@ class TakeList(Trial):
                 repairs()
         self.comes(self.second, self.first)
 
-    def test_a_stop_at_ten_moments(self):
+    def test_a_stop_at_each_step(self):
+        """Whatever the moment: the version that runs is whole, the list fits it, and the next command repairs the rest."""
         self.comes(self.first)
-        began = time.monotonic()
         self.comes(self.second, self.first)
-        whole = time.monotonic() - began
-        newest, number = self.second, self.h2
-        for moment in range(1, 11):
-            with self.subTest(moment=moment):
-                before = self.taken()
-                after, its_number = self.version.commit([number], f"stopped at {moment}")
-                given = pack(self.version.parts(after, newest).items())
-                try:
-                    self.call("take", given=given, timeout=whole * moment / 10)
-                except ProgramError:
-                    pass  # Its time was over, so it got a `kill -9`.
-                self.assertRegex(self.list.read_text(), r"\A(?:[0-9a-f]{40}\n)+\Z")
-                self.assertIn(self.taken(), (before, [*before, its_number]))
-                if its_number not in self.taken():
-                    self.comes(after, newest)
-                self.assertEqual(self.taken(), [*before, its_number])
-                self.assertIn(its_number, self.shown())
-                left = {path.name for path in self.at.iterdir() if path.name.startswith(".")}
-                self.assertEqual(left, {".release.lock"})
-                newest, number = after, its_number
+        given = pack(self.version.parts(self.third, self.second).items())
+        start = self.keep()
+        end, steps = self.steps("take", given=given)
+        self.assertEqual(end, 0)
+        self.assertGreater(steps, 20)
+        right, old = self.state(), [self.h1, self.h2]
+        for number in range(1, steps + 1):
+            for when in ("before", "after"):
+                with self.subTest(step=number, when=when):
+                    self.back_to(start)
+                    self.assertEqual(self.steps("take", given=given, number=number, when=when), (-9, None))
+                    now, taken = (self.at / "now").readlink().name, self.taken()
+                    self.assertIn((now, taken), [(self.h2, old), (self.h3, old), (self.h3, [*old, self.h3])])
+                    self.assertEqual(self.files(now), self.files(self.h1))
+                    if self.h3 not in taken:
+                        self.comes(self.third, self.second)
+                    self.assertEqual(self.shown(), {self.h1, self.h2, self.h3})
+                    self.assertEqual(self.state(), right)
+
+    def files(self, name):
+        """What lies in a version. All three have the same bytes here, because only the commit is another one."""
+        folder = self.at / name
+        return {str(path.relative_to(folder)): path.read_bytes() for path in folder.rglob("*") if path.is_file()}
 
     def test_the_very_first_one_without_a_sign_of_life(self):
         self.answer = 500
