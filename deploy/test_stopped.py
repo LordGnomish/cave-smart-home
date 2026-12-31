@@ -95,6 +95,11 @@ class Stopped(Trial):
         self.there("one", "two")
         self.stop_each(self.put_words(self.chain[0]), self.chain[0].name, 0)
 
+    def test_put_of_the_version_before_that_does_not_answer(self):
+        self.there("one", "two")
+        self.dead = {self.chain[0].name}
+        self.stop_each(self.put_words(self.chain[0]), self.chain[0].name, 1)
+
     def test_the_very_first_put_that_does_not_answer(self):
         made = self.version("one")
         self.dead = {made.name}
@@ -117,6 +122,31 @@ class Stopped(Trial):
         made = self.version("one")
         self.dead = {made.name}
         self.stop_each(["take"], made.name, 1, self.take_input(made))
+
+    def test_nothing_is_left_of_a_very_first_take_that_was_stopped(self):
+        """A `take` that gets nothing to read only puts back what was there before, and here that was nothing."""
+        given, kept, empty = self.take_input(self.version("one")), self.keep(), self.state()
+        _, steps = self.steps("take", given=given)
+        for step in range(1, steps + 1):
+            with self.subTest(step=step):
+                self.back_to(kept)
+                self.assertEqual(self.steps("take", given=given, number=step, when="after"), (-9, None))
+                was_here = bool(self.taken())
+                self.assertEqual(self.steps("take")[0], 1)
+                self.assertEqual(self.now() is not None, was_here)
+                self.assertFalse((self.at / ".first-take").exists())
+                if not was_here:  # The next `take` writes over this one file, whatever is in it.
+                    left = {path: what for path, what in self.state().items() if not path.endswith("/.taken-new")}
+                    self.assertEqual(left, empty)
+
+    def test_the_note_names_a_version_that_would_go_away(self):
+        """`before` leads to the oldest one, and three newer ones will be there."""
+        self.there("one", "two")
+        self.good("back")
+        self.there("three")
+        made = self.version("four")
+        self.stop_each(self.put_words(made), made.name, 0)
+        self.assertEqual(self.now(), made.name)
 
     def test_a_third_take(self):
         self.there("one", "two", taken=True)
