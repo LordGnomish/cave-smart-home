@@ -263,7 +263,7 @@ def change_trial(folder):
                 seen = json.loads(text[5:].strip())
         if seen != {"rooms": ["room-2"]}:
             return False, {"event": seen}
-        ok, state = poll(max(0, end - time.monotonic()), lambda s: lit(s, "lamp-2", True, 42.5))
+        ok, state = poll(max(0, end - time.monotonic()), lambda s: expected(s, True))
         return ok, {"event": seen, "values": state}
     except Exception as error:
         return False, f"{type(error).__name__}: {error}"
