@@ -17,6 +17,7 @@ Caddy package must create its `caddy` user. Create the two mount points, add the
 3. Save that as `/etc/house/settings.json`, and save the owner's thing list as `lamps.json`.
 4. Put `ca.pem`, `ca.sha256`, `binding.json` and `app.key` in `/etc/hue-reader/bridge`, following
    `docs/hue-reader.md`. The folder is 0700 and `app.key` is 0600, both owned by `hue-reader`.
+   A house without a bridge does not get this folder. Then its reader is not started, and nobody misses it.
 5. Install `house.tmpfiles` as `/etc/tmpfiles.d/house.conf` and run `systemd-tmpfiles --create`.
    It fixes the configuration modes: settings root:house 0640, lamps root:root 0644.
 6. Install `deploy/house_release.py` and `security/run_program.py` below `/usr/local/lib/house`, in folders
@@ -58,16 +59,17 @@ Caddy package must create its `caddy` user. Create the two mount points, add the
 
 `put`, `take` and `back` leave the file `.undo` in `/opt/house` until they have seen how they end: the version that
 was wanted runs and answers, or the one of before runs again and answers, or, when there was none, nothing runs any
-more. It stays after a power cut or a `kill`, and also when neither version gives a sign of life or something cannot
-be stopped. `shows` says so.
+more. With a bridge folder (step 4) the reader has to run too, under every version, also when it had broken down
+before. The file stays after a power cut or a `kill`, and also when neither version gives a sign of life or something
+cannot be stopped. `shows` says so.
 
 - **At the start of the machine** `house-settle.service` selects what was there before, and only then do both
   programs start. When another command is at work at that moment, it waits for it, 15 minutes at most. When it
   cannot do its work, both programs stay off, and the alarm says `house-settle stays down.`
 - **Every later command but `shows`** does the same first. It goes on only when that version runs and has given a
   sign of life, and until then it refuses. So look first why the version of before is silent.
-- **When you know that it will stay silent,** and the way on is another version, `--although-silent` lets one command
-  go on all the same. `.undo` stays until that command has seen its own end.
+- **When you know that it will stay silent,** and the way on is another version, `--although-silent` lets one `put`,
+  `take` or `back` go on all the same. `.undo` stays until that command has seen its own end.
 - **When `.undo` does not fit** what lies there, nothing is changed. Then look at `now`, `before` and the
   folders yourself, and take `.undo` away only when `now` leads to the version that you want.
 

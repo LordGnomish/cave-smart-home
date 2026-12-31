@@ -1,5 +1,7 @@
 [Unit]
 Description=Read one Hue bridge for the house
+# Without this folder nobody has set up a reader. Then it is not started, and nobody misses it.
+ConditionPathExists=/etc/hue-reader/bridge
 Requires=house-settle.service
 After=house-settle.service
 # Ordering only: restarting or stopping house.service does not stop this reader.

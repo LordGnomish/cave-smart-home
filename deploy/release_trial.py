@@ -61,7 +61,9 @@ finally:
 # proc/NUMBER/exe leads to its program, and calls has a line for each call. Each `restart` or `stop` takes the first
 # word out of plan, if there is one: `fail` does nothing and ends with 1, `ignored` does nothing and ends with 0,
 # `reader-dies` starts both, but the reader has another process at each look, and a number is what the house answers
-# from then on.
+# from then on. A unit with a file in unneeded has a condition that is not met, so it is never started. While a unit has
+# no main process, left/UNIT says the rest, if it is there: its state, its control process, and the tasks that are left,
+# as in `activating 0 [not set]` or `failed 0 2`.
 SYSTEMCTL = """#!/bin/sh
 here=${0%/*}
 echo "$*" >> "$here/calls"
@@ -92,6 +94,7 @@ for unit in "$@"; do
         stop) rm -f "$here/units/$unit" ;;
         restart)
             [ -L "$here/at/now" ] || exit 1
+            [ -f "$here/unneeded/$unit" ] && continue
             process "$unit"
             [ "$word" = reader-dies ] && [ "$unit" = hue-reader.service ] && number=dies
             echo "$number" > "$here/units/$unit" ;;
@@ -99,7 +102,12 @@ for unit in "$@"; do
             number=0
             [ -f "$here/units/$unit" ] && read -r number < "$here/units/$unit"
             [ "$number" = dies ] && process "$unit"
-            printf 'MainPID=%s\nId=%s\n\n' "$number" "$unit" ;;
+            state=active control=0 tasks=1 met=yes
+            [ "$number" = 0 ] && state=inactive tasks="[not set]"
+            [ "$number" = 0 ] && [ -f "$here/left/$unit" ] && read -r state control tasks < "$here/left/$unit"
+            [ -f "$here/unneeded/$unit" ] && met=no
+            printf 'MainPID=%s\nControlPID=%s\nId=%s\nActiveState=%s\n' "$number" "$control" "$unit" "$state"
+            printf 'ConditionResult=%s\nTasksCurrent=%s\n\n' "$met" "$tasks" ;;
     esac
 done
 """
@@ -197,7 +205,7 @@ class Trial(unittest.TestCase):
         self.systemctl = self.root / "systemctl"
         self.systemctl.write_text(SYSTEMCTL)
         self.systemctl.chmod(0o700)
-        for path in (self.at, self.last, self.root / "units", self.root / "proc"):
+        for path in (self.at, self.last, *(self.root / name for name in ("units", "proc", "unneeded", "left"))):
             path.mkdir()
         (self.root / "number").write_text("100\n")
         self.house = http.server.ThreadingHTTPServer(("127.0.0.1", 0), House)
@@ -236,6 +244,16 @@ class Trial(unittest.TestCase):
     def plan(self, *words):
         """What the played systemctl does at the next calls that start or stop something, one word for each of them."""
         (self.root / "plan").write_text(" ".join(words) + "\n")
+
+    def left(self, unit, words=None):
+        """What is left of this unit when it has no main process any more. Without words: nothing."""
+        path = self.root / "left" / unit
+        path.write_text(words + "\n") if words else path.unlink(missing_ok=True)
+
+    def nobody_has_set_up(self, unit):
+        """The condition of this unit is not met, and it does not run."""
+        (self.root / "unneeded" / unit).touch()
+        (self.root / "units" / unit).unlink(missing_ok=True)
 
     def said(self):
         """Every call of the played systemctl since the last look that starts or stops something."""
