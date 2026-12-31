@@ -336,7 +336,7 @@ class Trial(unittest.TestCase):
             for path in sorted(folder.rglob("*")):
                 if path.is_symlink():
                     found[str(path)] = os.readlink(path)
-                elif path.name not in (".release.lock", ".release.start"):
+                elif path.name not in (".release.lock", ".release.start", ".offer.lock"):
                     found[str(path)] = hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
         return found
 

@@ -99,11 +99,12 @@ def make_things(tmp, house, reader, sums):
 def sysusers():
     put("house.sysusers", "/etc/sysusers.d/house.conf")
     run(["/usr/bin/systemd-sysusers"], timeout=120)
-    uids = [run(["/usr/bin/id", "-u", who], timeout=30).stdout.strip() for who in ("house", "hue-reader")]
+    users = "house", "hue-reader", "house-looks"
+    uids = [run(["/usr/bin/id", "-u", who], timeout=30).stdout.strip() for who in users]
     gid = run(["/usr/bin/getent", "group", "house-readers"], timeout=30).stdout.split(":")[2]
-    if uids + [gid] != ["490", "491", "480"]:
+    if uids + [gid] != ["490", "491", "492", "480"]:
         raise StepError(f"the ids are {uids + [gid]}")
-    return "house 490, hue-reader 491, house-readers 480"
+    return "house 490, hue-reader 491, house-looks 492, house-readers 480"
 def write_settings():
     run(["/usr/bin/install", "-d", "/etc/house", "/etc/hue-reader"], timeout=30)
     Path("/etc/house/settings.json").write_text(SETTINGS + "\n")
@@ -122,7 +123,8 @@ def services():
     files = sorted(DEPLOY.glob("*.service"))
     for path in files:
         run(["/usr/bin/install", "-D", "-m", "0644", str(path), f"/etc/systemd/system/{path.name}"], timeout=30)
-    for path in ("deploy/house_release.py", "security/run_program.py"):
+    parts = "house_release", "kept", "offered", "parcel", "signed", "version"
+    for path in (*(f"deploy/{name}.py" for name in parts), "security/run_program.py"):
         run(["/usr/bin/install", "-D", "-m", "0644", str(ROOT / path), f"/usr/local/lib/house/{path}"], timeout=30)
     run(["/usr/bin/systemctl", "daemon-reload"], timeout=60)
     run(["/usr/bin/systemctl", "enable", "house.service"], timeout=60)

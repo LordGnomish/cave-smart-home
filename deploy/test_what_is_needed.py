@@ -2,7 +2,12 @@
 import json
 import os
 import shutil
+import stat
+import types
+from unittest import mock
 
+from deploy.house_release import Problem
+from deploy.house_release import read_settings
 from deploy.release_trial import COMMIT
 from deploy.release_trial import SYSTEMCTL
 from deploy.release_trial import Line
@@ -81,6 +86,15 @@ class Needed(Line):
                 does()
                 self.assertEqual(self.call("wanted", READER).code, 255)
                 path.unlink(missing_ok=True)
+
+    def test_only_an_ordinary_file_is_read(self):
+        """What the kernel says about the open file counts. Here it is played, and the text would be right."""
+        path = self.root / "settings.json"
+        self.assertEqual(read_settings(path)[0], (HOUSE, READER))
+        for kind in (stat.S_IFIFO, stat.S_IFDIR, stat.S_IFCHR, stat.S_IFBLK, stat.S_IFSOCK, stat.S_IFLNK):
+            other = types.SimpleNamespace(st_mode=kind | 0o600, st_uid=0)
+            with self.subTest(kind=oct(kind)), mock.patch("os.fstat", return_value=other):
+                self.assertRaises(Problem, read_settings, path)
 
     def test_what_a_unit_asks(self):
         """The condition of the reader's own unit, at every start and also at the one of the machine."""
@@ -336,7 +350,7 @@ class Needed(Line):
             with self.subTest(words=words):
                 done = self.call("--although-silent", *words, given=b"yes\n")
                 self.ends(done, 2, True)
-                self.assertIn("--although-silent goes only with put, take and back", done.says)
+                self.assertIn("--although-silent goes only with put, take, yes and back", done.says)
                 self.assertEqual(self.state(), before)
         kept, four = self.keep(), self.version("four")
         sent = pack(four.parts(four.content, three.content, self.chain[1].content).items())

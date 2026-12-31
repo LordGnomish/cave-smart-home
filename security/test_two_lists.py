@@ -11,7 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 import check_scan_paths as scan
-from check_repository import GuardError, check_text, source_path
+from check_repository import GuardError, check_text, read_helpers, source_path
 from run_program import run_program
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -37,6 +37,15 @@ class Lists(unittest.TestCase):
         self.assertEqual([name for name in scan.EXPECTED if not (ROOT / name).is_file()], [])
         self.assertEqual(len(scan.LISTS["references"]), 9)
 
+    def test_the_list_of_the_tools_is_sorted_and_has_no_application_module(self):
+        good = "# a word\nsecurity/a.py\ntests/b_2.py\n"
+        self.assertEqual(read_helpers(good), {"security/a.py", "tests/b_2.py"})
+        for text in ("tests/b.py\nsecurity/a.py\n", "tests/b.py\ntests/b.py\n", "reconcile.py\n", "new_reference.py\n",
+                     "tests/../reconcile.py\n", "/tests/b.py\n", "tests/b\n", "tests/b.py \n", "\n"):
+            with self.subTest(text=text), self.assertRaisesRegex(GuardError, "sorted, and each one once"):
+                read_helpers(text)
+        self.assertEqual(set(scan.LISTS["helpers"]) & set(scan.LISTS["references"]), set())
+
     def test_new_python_file_that_stands_in_no_list_is_red(self):
         for folder in ("", "tests/", "security/", "scripts/", "contracts/", "house/check/"):
             name = folder + "in_no_list.py"
@@ -47,8 +56,8 @@ class Lists(unittest.TestCase):
         self.assertEqual(check_text(SHARED, b"#!/usr/bin/env python3\n"), [])
 
     def test_workflow_scans_each_list_and_judges_the_reports(self):
-        lines = [f"scan {name} {len(scan.LISTS[name])} {Path(config).name}" for name, config in scan.CONFIGS.items()]
-        for line in (*lines, 'test "${#targets[@]}" -eq "$2"', "needs: [security-gates, python-scan-coverage]",
+        lines = [f"scan {name} {Path(config).name}" for name, config in scan.CONFIGS.items()]
+        for line in (*lines, 'test "${#targets[@]}" -gt 0', "needs: [security-gates, python-scan-coverage]",
                      'python3 security/check_scan_paths.py verify "$scan_dir/inventory.json"'
                      ' "$sg" "$scan_dir/semgrep.json" "$bd" "$scan_dir/bandit.json" "$1"'):
             self.assertRegex(WORKFLOW, f"(?m)^ *{re.escape(line)}$")

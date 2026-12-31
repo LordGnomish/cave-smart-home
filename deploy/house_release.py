@@ -4,6 +4,9 @@
 put verifies both archives before extraction, activates NAME, and looks whether it is well: both services were started,
 the house answers within 15 seconds, what runs three seconds later is this version, and the house still answers then.
 The reader has to run too when /etc/house/settings.json names its user (491). Otherwise it goes back.
+offer reads what a messenger brings and keeps it when the right ones have signed it (offered.py). It runs nothing of it.
+yes NUMBER CHECKSUM asks everything about the version that waits once more, and then it is a put. Its number is on both
+disks before anything is switched, so it never comes a second time, also when it goes back or the power goes off.
 back exchanges now and before; a second back therefore moves forward again. shows prints the state.
 wanted UNIT ends with 0 when the settings of the house name this service, and with 1 when they do not.
 A command leaves the note .undo until it has seen how it ends. While the note is there, the next one first goes back to
@@ -12,6 +15,7 @@ before the programs (house-settle.service), and waits for a command at work. sho
 For a trial --at names another folder than /opt/house, --port another port of the house than 8080, --systemctl
 another program than systemctl, --settings another file than /etc/house/settings.json, --proc and --groups other folders
 than /proc and /sys/fs/cgroup, and --no-units leaves the services out. The house is asked at 127.0.0.1 and nowhere else.
+--start, --gh, --roots, --owner-keys and --looks do the same for what offer and yes need.
 
 Examples:
   python3 deploy/house_release.py put NAME programs.tar.gz SHA256 panel.tar.gz SHA256
@@ -37,6 +41,7 @@ import time
 
 # Only security/run_program.py may start a program.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from deploy import kept, offered, signed, version
 from security.run_program import ProgramError, run_program
 
 VERSION = re.compile(r"[0-9a-f]{40}")
@@ -45,6 +50,7 @@ PROGRAMS = {"house", "hue-reader"}
 READER_USER = 491  # The number of hue-reader in deploy/house.sysusers.
 LIMIT = 200 * 1024 * 1024
 SUM = re.compile(r"[0-9a-f]{64}")
+MACHINE = 1  # The form of this machine: its units, users and folders. It grows when a version can notice a change.
 RELEASE_ERROR = "release.json is not the one of this commit"
 MISSING = "the list of the commits that were here is missing, and the owner has to say which one was the last"
 AFTER = "this commit does not come after the last one that was here"
@@ -128,7 +134,7 @@ def need(is_so):
 def check_form(note):
     need(isinstance(note, dict) and set(note) == {"command", "now", "before", "to", "made"})
     now, before, to, made = note["now"], note["before"], note["to"], note["made"]
-    need(note["command"] in ("put", "take", "back") and type(made) is bool and to is not None)
+    need(note["command"] in ("put", "take", "back", "yes") and type(made) is bool and to is not None)
     need(all(isinstance(name, str) and VERSION.fullmatch(name) for name in (now, before, to) if name is not None))
     need(now != before if now else before is None)
     need(not made or to not in (now, before))
@@ -265,12 +271,16 @@ def same_tree(stage, installed):
 def versions(base):
     found = [p for p in base.iterdir() if VERSION.fullmatch(p.name) and p.is_dir() and not p.is_symlink()]
     return sorted(found, key=lambda p: p.stat().st_mtime_ns, reverse=True)
-def cleanup(base):
+def cleanup(base, offering=False):
+    """What stopped commands have left. A parcel that is just arriving is none of it, and then somebody has the lock for
+    parcels. `offering` says that this very command has it."""
     changed = False
-    for path in base.iterdir():
-        if path.name.startswith((".staging-", ".switch-", ".incoming-")):
-            shutil.rmtree(path) if path.is_dir() and not path.is_symlink() else path.unlink()
-            changed = True
+    with lock_file(base, ".offer.lock") as parcel:
+        mine = (".staging-", ".switch-", ".incoming-") if offering or lock_now(parcel) else (".staging-", ".switch-")
+        for path in base.iterdir():
+            if path.name.startswith(mine):
+                shutil.rmtree(path) if path.is_dir() and not path.is_symlink() else path.unlink()
+                changed = True
     if changed:
         sync_dir(base)
 def prune(base, note):
@@ -639,8 +649,28 @@ def last_was(folder, name):
         raise Problem("last-was was not confirmed; taken is unchanged")
     save_taken(folder, [name])
     print("The one last commit that was here is now recorded.")
-def put(base, port, services, words, command="put"):
-    """Gives back how it ends, and whether that was seen. Otherwise the note stays."""
+def offer(base, arriving):
+    """One parcel at a time, with a lock of its own. The others have to wait only while it is judged."""
+    with lock_file(base, ".offer.lock") as offer_lock:
+        if not lock_now(offer_lock):
+            raise Problem("another parcel is just arriving")
+
+        @contextlib.contextmanager
+        def alone():
+            with lock_file(base, ".release.lock") as lock:
+                if not lock_now(lock):
+                    raise Problem("another command of this program is at work")
+                yield
+
+        with alone():
+            cleanup(base, offering=True)
+        print(arriving.take_in(sys.stdin.buffer, alone))
+    return 0
+
+def put(base, port, services, words, command="put", confirmed=(None, None)):
+    """Gives back how it ends, and whether that was seen. Otherwise the note stays. `confirmed` is for a yes: what the
+    machine remembers, and what waits."""
+    memory, ready = confirmed
     name, programs, programs_sum, panel, panel_sum = words
     if not VERSION.fullmatch(name):
         raise Problem("NAME must be exactly 40 lowercase hexadecimal characters")
@@ -655,6 +685,8 @@ def put(base, port, services, words, command="put"):
         (stage / "panel").mkdir()
         unpack(programs_copy, stage, True)
         unpack(panel_copy, stage / "panel", False)
+        if ready:
+            kept.write_file(stage / "version.json", kept.read_file(ready.folder / "version.json"))
         programs_copy.unlink()
         panel_copy.unlink()
         sync_folders(stage)
@@ -674,6 +706,8 @@ def put(base, port, services, words, command="put"):
             shutil.rmtree(stage, ignore_errors=True)
     if not created:
         note = write_undo(base, command, current, previous, name, False)
+    if ready:
+        memory.save_counter(ready.counter)  # From here on this number is used up, also when the power goes off.
     switch(base, name, current)
     why = unwell(services, port, name)
     if why is None:
@@ -693,6 +727,8 @@ def put(base, port, services, words, command="put"):
         return 1, stopped
     says = f"No sign of life from {name} ({why}); {current}"
     still = restore(base, current, previous, port, services)
+    if ready:
+        memory.save_counter(version.not_well(ready.version, ready.counter))
     if still:
         print(f"{says} has no verified sign of life ({still}); {current} is selected now. "
               f"The note stays, and the next command first tries {current} again.", file=sys.stderr)
@@ -702,17 +738,31 @@ def put(base, port, services, words, command="put"):
     print(f"{says} answers again; {current} is selected now.", file=sys.stderr)
     return 1, True
 
+def yes(base, port, services, words, arriving):
+    """The owner wants exactly the version that waits. When it was not refused, it does not wait any more."""
+    number, checksum = words
+    if not re.fullmatch(r"[1-9][0-9]{0,9}", number) or not SUM.fullmatch(checksum):
+        raise Problem("yes needs the number and the whole checksum of the version that waits")
+    ready = arriving.ready(int(number), checksum)
+    parts = ready.version["parts"]
+    words = [ready.name, ready.folder / "programs.tar.gz", parts["programs"]["sha256"],
+             ready.folder / "panel.tar.gz", parts["panel"]["sha256"]]
+    end = put(base, port, services, words, "yes", (arriving.memory, ready))
+    remove_version(base, ready.folder)
+    return end
+
 def restore(base, current, previous, port, services):
     """Goes back to what was there before, and says why that is not well, or None."""
     set_link(base, "before", previous)
     set_link(base, "now", current)
     return unwell(services, port, current)
 
-def back(base, port, services):
+def back(base, port, services, arriving):
     """The same as put: how it ends, and whether that was seen."""
     current, previous = chosen(base)
     if not current or not previous or current == previous:
         raise Problem("there is no complete earlier version; now is unchanged")
+    arriving.may_go_back(previous)
     write_undo(base, "back", current, previous, previous, False)
     switch(base, previous, current)
     why = unwell(services, port, previous)
@@ -728,7 +778,7 @@ def back(base, port, services):
     print(f"{says} answers again.", file=sys.stderr)
     return 1, True
 
-def shows(base, port=8080, last=Path("/var/lib/house-last")):
+def shows(base, arriving, port=8080, last=Path("/var/lib/house-last")):
     running, before = selected(base, "now"), selected(base, "before")
     pending = base / ".first-take"
     stopped = os.path.lexists(base / ".undo")
@@ -749,6 +799,33 @@ def shows(base, port=8080, last=Path("/var/lib/house-last")):
     if note:
         old = note["now"] or "no version"
         print(f"The last command did not come to a good end. The next one first goes back to {old}.")
+        return
+    try:
+        shows_numbers(base, arriving)
+    except (version.Wrong, OSError) as error:
+        print(f"{error}.")
+
+def epoch_and_number(folder):
+    """The two numbers in the list of a version, or None when it has none, because it came with put."""
+    data = kept.read_file(folder / "version.json")
+    found = version.read_version(data) if data else None
+    return found and (found["epoch"], found["number"])
+
+def shows_numbers(base, arriving):
+    """Which version each folder is, what the machine remembers, and what waits."""
+    for path in versions(base):
+        if found := epoch_and_number(path):
+            print(f"{path.name} is version {found[1]} of epoch {found[0]}.")
+    counter = arriving.memory.counter()
+    if counter is None:
+        return
+    gone = f" These went back: {', '.join(map(str, counter['went_back']))}." if counter["went_back"] else ""
+    print(f"The greatest number here was {counter['number']} of epoch {counter['epoch']}.{gone}")
+    print(f"The last word about the newest version was made at {counter['newest']}.")
+    waits = epoch_and_number(base / ".waiting")
+    if waits and waits > (counter["epoch"], counter["number"]):  # A yes that was stopped has used its number up.
+        print("Version {} waits. To take it: yes {} {}".format(waits[1], *arriving.waiting()))
+
 def is_wanted(settings, unit):
     """For the ExecCondition of a unit: 0 starts it, 1 does not start it, and 255 is a mistake that everybody sees."""
     try:
@@ -767,18 +844,25 @@ def main():
     parser.add_argument("--proc", default="/proc", help="where the kernel shows what runs (default: /proc)")
     parser.add_argument("--groups", default="/sys/fs/cgroup", help="where it shows the groups of processes")
     parser.add_argument("--settings", default="/etc/house/settings.json", help="the settings of the house")
+    parser.add_argument("--start", default="/run/house-release", help="a folder that is empty after each start")
+    parser.add_argument("--gh", default="/usr/local/lib/house/gh", help="the full path of gh")
+    parser.add_argument("--roots", default="/usr/local/lib/house/roots.jsonl", help="the roots of GitHub")
+    parser.add_argument("--owner-keys", default="/usr/local/lib/house/owner.keys", help="the public key of the owner")
+    parser.add_argument("--looks", type=int, default=492, help="the number of the user who looks at signatures")
     parser.add_argument("--although-silent", action="store_true",
                         help="go on although the version of before gives no sign of life; only for a person")
-    parser.add_argument("command", choices=("put", "back", "shows", "take", "last-was", "settle", "wanted"))
+    parser.add_argument(
+        "command", choices=("put", "offer", "yes", "back", "shows", "take", "last-was", "settle", "wanted")
+    )
     parser.add_argument("words", nargs="*")
     args = parser.parse_args()
-    if args.although_silent and args.command not in ("put", "take", "back"):
-        parser.error("--although-silent goes only with put, take and back")
-    expected = 5 if args.command == "put" else 1 if args.command in ("last-was", "wanted") else 0
+    if args.although_silent and args.command not in ("put", "take", "yes", "back"):
+        parser.error("--although-silent goes only with put, take, yes and back")
+    expected = {"put": 5, "yes": 2, "last-was": 1, "wanted": 1}.get(args.command, 0)
     if len(args.words) != expected:
         parser.error(
-            "put needs NAME PROGRAMS SHA256 PANEL SHA256; last-was needs COMMIT; wanted needs UNIT; "
-            "take, back, shows and settle need no arguments"
+            "put needs NAME PROGRAMS SHA256 PANEL SHA256; yes needs NUMBER CHECKSUM; last-was needs COMMIT; "
+            "wanted needs UNIT; offer, take, back, shows and settle need no arguments"
         )
     if not Path(args.systemctl).is_absolute():
         parser.error("--systemctl needs a full path")
@@ -793,6 +877,11 @@ def main():
         base.mkdir(parents=True, exist_ok=True)
         if base.is_symlink() or base.stat().st_uid != 0 or base.stat().st_mode & 0o022:
             raise Problem("the release folder must be owned and writable only by root")
+        memory = kept.Kept(last, base, Path(args.start).absolute())
+        files = [Path(path).absolute() for path in (args.gh, args.roots, args.owner_keys)]
+        arriving = offered.Offered(memory, signed.Signatures(*files, args.looks), MACHINE)
+        if args.command == "offer":
+            return offer(base, arriving)
         with lock_file(base, ".release.lock") as lock:
             if args.command == "settle":
                 if not wait_for(base, lock):
@@ -800,7 +889,7 @@ def main():
             elif not lock_now(lock):
                 raise Problem("another command of this program is at work")
             if args.command == "shows":
-                shows(base, args.port, last)
+                shows(base, arriving, args.port, last)
                 return 0
             note = read_undo(base, last)
             if args.command == "settle":
@@ -819,12 +908,14 @@ def main():
                 code, seen = put(base, args.port, services, args.words)
             elif args.command == "take":
                 code, seen = take(base, last, args.port, services)
+            elif args.command == "yes":
+                code, seen = yes(base, args.port, services, args.words, arriving)
             else:
-                code, seen = back(base, args.port, services)
+                code, seen = back(base, args.port, services, arriving)
             if seen:
                 end_command(base)
             return code
-    except (Problem, OSError, ValueError, tarfile.TarError) as error:
+    except (Problem, OSError, ValueError, tarfile.TarError, version.Wrong, signed.NotSigned) as error:
         print(f"Refused or interrupted: {error}; use shows to see what is selected now.", file=sys.stderr)
         return 1
 

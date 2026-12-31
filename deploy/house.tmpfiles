@@ -8,3 +8,4 @@ d /var/lib/house 0700 house house - -
 d /var/lib/house-last 0755 root root - -
 d /var/lib/house-last/book 0700 house house - -
 d /run/house-machine 0700 house house - -
+d /run/house-release 0755 root root - -
