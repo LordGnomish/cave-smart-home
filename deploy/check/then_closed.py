@@ -293,7 +293,7 @@ def t_house_net_clock():
 
 
 def t_owner_refused():
-    """Root, the reader and an ordinary user are refused the commands of the owner, while the house runs and when not."""
+    """Root, the reader and an ordinary user are refused the commands of the owner, house up or down."""
     first = refused_sweep()
     ensure_down()
     second = refused_sweep()
