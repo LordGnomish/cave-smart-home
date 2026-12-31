@@ -11,6 +11,7 @@ use std::io::{self, Read, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
+use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -50,7 +51,7 @@ impl House {
 
     fn hears_the_owner(&self, mut stream: UnixStream, settings: Option<&str>) {
         let is_ours = kernel::is_ours(&stream);
-        // The timer and whoever puts a new version there are root, and they only ask whether it is well.
+        // Whoever puts a new version there is root, and he only asks whether it is well.
         if !is_ours && kernel::user_behind(&stream) != Some(0) {
             return self.log.tell(STRANGER, kernel::stopwatch());
         }
@@ -76,6 +77,15 @@ impl House {
 
 fn word(is_so: bool) -> &'static str {
     if is_so { "yes" } else { "no" }
+}
+
+/// Does this in five seconds in all. When something holds it up for longer, it is as if nobody had answered: a connect to a
+/// socket whose queue is full never comes back, for example.
+pub fn in_time<T: Send + 'static>(does: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
+    let (tells, hears) = mpsc::channel();
+    let spawned = thread::Builder::new().spawn(move || tells.send(does()));
+    spawned.map_err(|error| format!("start: {}.", error.kind()))?;
+    hears.recv_timeout(Duration::from_secs(5)).unwrap_or_else(|_| Err(NOBODY.to_owned()))
 }
 
 /// Says one line to the running house, and comes back with its yes or its no.

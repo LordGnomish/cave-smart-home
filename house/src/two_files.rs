@@ -61,6 +61,8 @@ enum Open {
 pub struct TwoFiles {
     last: Book,
     open: Option<Open>,
+    /// This start has put a book onto both disks.
+    has_written: bool,
     keep_book: Keep,
     keep_second: Keep,
 }
@@ -103,11 +105,12 @@ impl TwoFiles {
             return Err(No::Disk);
         }
         let text = book.text.clone();
-        let two_files = Self { last: book, open: None, keep_book, keep_second };
+        let two_files = Self { last: book, open: None, has_written: false, keep_book, keep_second };
         Ok((two_files, text))
     }
 
-    /// Whether this book is surely on both disks. After a no the steps that are missing come first, with the next call.
+    /// Whether this book is surely on both disks. After a no the steps that are missing come first, with the next call. The
+    /// first book of a start is written also when it is the same one, so each yes means that this start could write.
     pub fn keeps(&mut self, book: &str) -> bool {
         if !self.finish_open() {
             return false;
@@ -131,12 +134,12 @@ impl TwoFiles {
             self.open = Some(Open::Second(book));
             return false;
         }
-        self.last = book;
+        (self.last, self.has_written) = (book, true);
         true
     }
 
     fn begin(&mut self, book: &str) -> bool {
-        if book == self.last.text {
+        if self.has_written && book == self.last.text {
             return true;
         }
         if self.last.number == MAX {
@@ -155,7 +158,7 @@ impl TwoFiles {
             self.open = Some(Open::Second(next));
             return false;
         }
-        self.last = next;
+        (self.last, self.has_written) = (next, true);
         true
     }
 }

@@ -331,7 +331,9 @@ impl Inside {
         true
     }
 
-    fn keep_book(&mut self) -> bool {
+    /// The program also calls this once when it starts, before anybody can ask. So whoever hears that the disk is there
+    /// knows that this start has written on it.
+    pub fn keep_book(&mut self) -> bool {
         let text = self.book.written().write();
         let kept = (self.keep)(&text);
         self.behind = !kept;

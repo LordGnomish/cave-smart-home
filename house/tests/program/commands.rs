@@ -75,8 +75,8 @@ fn repairs(house: &mut House) {
 #[test]
 fn book_from_backup_asks_nothing_and_changes_nothing_while_the_house_runs() {
     let mut house = a_house("running-house");
-    let before = [fs::read(house.book()).unwrap(), fs::read(house.last_book()).unwrap()];
     house.starts(&WITH_A_CLOCK);
+    let before = [fs::read(house.book()).unwrap(), fs::read(house.last_book()).unwrap()];
     let output = restoration(&house, &house.book()).output().unwrap();
     assert_eq!(output.status.code(), Some(1));
     assert!(output.stdout.is_empty(), "a question was asked: {output:?}");

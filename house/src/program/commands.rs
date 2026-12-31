@@ -131,10 +131,11 @@ pub fn owner_again(settings: &Settings) -> Result<(), String> {
 }
 
 /// Only the mark of the link goes to the house. The link itself is on this screen and nowhere else.
-fn gets_a_link(settings: &Settings, what: &str, explains: &str, no: &str) -> Result<(), String> {
+fn gets_a_link(settings: &Settings, what: &'static str, explains: &str, no: &str) -> Result<(), String> {
     says_yes(explains)?;
     let word = door_says::word(kernel::chance());
-    if !machine::asks(settings.machine(), what, &mark(&word))? {
+    let (way, link) = (settings.machine().to_owned(), mark(&word));
+    if !machine::in_time(move || machine::asks(&way, what, &link))? {
         return Err(no.to_owned());
     }
     let address = settings.address().text();

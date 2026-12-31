@@ -16,6 +16,12 @@ fn line(settings: &str, clock: bool, disk: bool, readers: &str) -> String {
     format!(r#"{{"version":"{version}","settings":{settings},"clock":{clock},"disk":{disk},"readers":[{readers}]}}"#)
 }
 
+/// The checksum of the settings that lie there now, as it stands in the line.
+fn mark(house: &House) -> String {
+    let text = fs::read(house.folder.join("settings")).unwrap();
+    format!("\"{}\"", Sha256::digest(text).iter().map(|byte| format!("{byte:02x}")).collect::<String>())
+}
+
 /// How the command ends, what is on its screen, and what it says beside it.
 fn ends(house: &House) -> (Option<i32>, String, String) {
     let output = house.program(&IS_WELL).output().unwrap();
@@ -38,8 +44,8 @@ fn a_house_is_well_when_its_clock_counts_and_not_when_it_only_lives() {
     house.asks_no_kernel("#include <unistd.h>\nint adjtimex() { return access(\"is-set\", F_OK) ? 5 : 0; }");
     house.starts(&RUN);
     let files = || [house.book(), house.last_book()].map(|way| fs::read(way).unwrap());
-    let (before, good) = (files(), (line("null", true, true, ""), true));
-    assert_eq!(asks(&house), (line("null", false, true, ""), false));
+    let (before, good) = (files(), (line(&mark(&house), true, true, ""), true));
+    assert_eq!(asks(&house), (line(&mark(&house), false, true, ""), false));
     fs::write(house.folder.join("is-set"), "").unwrap();
     assert_eq!(asks(&house), good);
     let number = house.child.as_ref().unwrap().id().to_string();
@@ -59,7 +65,7 @@ fn a_book_that_is_not_on_its_disk_makes_a_no_until_a_later_question_gets_it_ther
     let over = [0, 1].map(|number| unused(number, latest));
     let mut house = House::new("well-disk", latest, &over);
     house.starts(&WITH_A_CLOCK);
-    let [good, bad] = [true, false].map(|disk| (line("null", true, disk, ""), disk));
+    let [good, bad] = [true, false].map(|disk| (line(&mark(&house), true, disk, ""), disk));
     // Where the house does not find its lock any more it writes nothing, because this could be another folder.
     let locks = [house.folder.join("home/book.lock"), house.other_disk.join("last.lock")];
     for (number, lock) in locks.into_iter().enumerate() {
@@ -86,12 +92,11 @@ fn it_says_which_reader_is_here_and_when_it_was_heard_and_with_which_settings_it
     house.asks_no_kernel(&format!("#include <sys/syscall.h>\n#include <unistd.h>{kernel}"));
     house.starts(&RUN);
     let settings = house.folder.join("settings");
-    let text = fs::read_to_string(&settings).unwrap();
-    let mark: String = Sha256::digest(&text).iter().map(|byte| format!("{byte:02x}")).collect();
+    let (text, mark) = (fs::read_to_string(&settings).unwrap(), mark(&house));
     let is_so = |lamps: bool, air: bool| {
         let readers =
             [(LAMPS, lamps), (AIR, air)].map(|(user, here)| format!(r#"{{"user":{user},"here":{here},"heard":null}}"#));
-        asks(&house) == (line(&format!("\"{mark}\""), true, true, &readers.join(",")), false)
+        asks(&house) == (line(&mark, true, true, &readers.join(",")), false)
     };
     assert!(is_so(false, false), "{:?}", asks(&house));
     // From now on another text lies there. It is right too, and the house does not run with it.
@@ -154,7 +159,7 @@ fn whoever_says_nothing_or_half_a_line_holds_up_no_question_and_the_next_command
             assert!(house.asks(&head(APP, NAMES, "owner")).starts_with("HTTP/1.1 200 "));
             answers += 1;
         }
-        assert_eq!(command.join().unwrap(), (line("null", true, true, ""), true));
+        assert_eq!(command.join().unwrap(), (line(&mark(&house), true, true, ""), true));
     });
     assert!(answers > 10 && silent.iter().all(has_ended), "{answers} answers in three seconds");
     house.is_killed_after(&[]);

@@ -15,7 +15,7 @@ use house::inside::Inside;
 use house::invented;
 use house::settings::{self, Real, Settings, Which};
 use program::kernel::{self, Clock};
-use program::machine::Machine;
+use program::machine::{self, Machine};
 use program::readers::Readers;
 use program::{House, commands, log, reads};
 use std::ffi::{OsStr, OsString};
@@ -44,7 +44,10 @@ fn does(mut arguments: Vec<OsString>) -> Result<(), String> {
     let words: Vec<_> = arguments.iter().map(|word| word.to_string_lossy()).collect();
     match (words.first().map(AsRef::as_ref), &arguments[..]) {
         (Some("run"), [_, settings]) => runs(settings, clock),
-        (Some("is-well"), [_, settings]) => commands::is_well(&reads_the_settings(settings)?),
+        (Some("is-well"), [_, settings]) => {
+            let settings = settings.clone();
+            machine::in_time(move || commands::is_well(&reads_the_settings(&settings)?))
+        }
         (Some("first"), [_, settings]) => commands::first(&reads_the_settings(settings)?, &clock),
         (Some("owner-again"), [_, settings]) => commands::owner_again(&reads_the_settings(settings)?),
         (Some("the-clock-is-right"), [_, settings]) => {
@@ -80,9 +83,11 @@ fn runs(settings: &OsStr, clock: Clock) -> Result<(), String> {
     let keep = Box::new(move |text: &str| files.keeps(text));
     let mut inside = Inside::new(address.clone(), home, Book::new(written), door, keep);
     inside.watches(&readers.as_ref().map(Readers::users).unwrap_or_default());
+    // After a no the house stays, as after every later one, and tries again.
+    inside.keep_book();
     let house = House::new(inside, address.clone(), clock).map_err(|error| format!("start: {}.", error.kind()))?;
     // Of the very text that was read. By the time somebody asks, another one can lie on the disk.
-    let their_mark = matches!(settings.home(), Which::Real(_)).then(|| mark(&text));
+    let their_mark = Some(mark(&text));
     let Err(error) = house.listens_at_the_machine(machine, their_mark).and_then(|()| house.opens(&listener, readers));
     Err(format!("start: {}.", error.kind()))
 }
