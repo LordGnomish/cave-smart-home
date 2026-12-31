@@ -237,6 +237,8 @@ class Trial(unittest.TestCase):
         runner = [sys.executable, "-c", STOPS, str(number), when, str(count), str(self.speed)]
         command = runner + self.command(*words)[1:]
         done = run_program(command, timeout=timeout, input=given, capture_output=True, cwd=REPO)
+        calls = self.root / "calls"
+        self.assertNotIn("nobody asks for this start", calls.read_text() if calls.exists() else "")
         steps = int(count.read_text()) if count.exists() else None
         return types.SimpleNamespace(code=done.returncode, says=(done.stdout + done.stderr).decode(), steps=steps)
 
@@ -252,7 +254,9 @@ class Trial(unittest.TestCase):
     def set_up(self, *users):
         """The settings of the house name these users as its readers."""
         readers = {"readers": [{"user": user, "things": ["lamp-1"]} for user in users]} if users else {}
-        (self.root / "settings.json").write_text(json.dumps({"port": 8080} | readers))
+        path = self.root / "settings.json"
+        path.write_text(json.dumps({"port": 8080} | readers))
+        path.chmod(0o640)
 
     def left(self, unit, state="inactive", control=0, group="", populated=None):
         """What is left of this unit when it has no main process any more: what systemd says, and what the kernel says

@@ -25,6 +25,9 @@ UUID = "a0000000-0000-4000-8000-000000000"
 BRIDGE = "10.99.0.1"
 READER = "/etc/hue-reader/bridge"
 DROPIN = "/etc/systemd/system/hue-reader.service.d/bridge.conf"
+SETTINGS = "/etc/house/settings.json"
+LAMPS = "/etc/house/lamps.json"
+HOME = "/etc/house/home.json"
 RESULTS = []
 HEADERS = {}
 TLS = None
@@ -272,10 +275,20 @@ def change_trial(folder):
             conn.close()
 
 
-def takes_away(folder):
-    """What only this trial has brought: the reader with its false key, its exception, the address, and the folder."""
+def read_text(path):
+    with open(path, encoding="utf-8") as file:
+        return file.read()
+
+
+def takes_away(folder, kept):
+    """What only this trial has brought: the reader with its false key, its place in the settings, its exception, the
+    address, and the folder."""
     os.chdir("/")
     run(["/usr/bin/systemctl", "stop", "hue-reader.service", "house.service"])
+    for path, text in kept.items():
+        write_text(path, text)
+    if os.path.exists(HOME):
+        os.unlink(HOME)
     for path in (folder, READER, os.path.dirname(DROPIN)):
         shutil.rmtree(path, ignore_errors=True)
     run(["/usr/bin/systemctl", "daemon-reload"])
@@ -283,16 +296,18 @@ def takes_away(folder):
     network = run(["/usr/sbin/ip", "address"]).stdout + run(["/usr/bin/ss", "-Hltn"]).stdout
     left = [path for path in (folder, READER, DROPIN) if os.path.exists(path)]
     left += [word for word in (BRIDGE, ":8443") if word.encode() in network]
+    left += [path for path, text in kept.items() if read_text(path) != text]
     return not left, left
 
 
 def trial():
     folder = tempfile.mkdtemp(prefix="then-lamps-")
+    kept = {path: read_text(path) for path in (SETTINGS, LAMPS)}
     run(["/usr/sbin/ip", "address", "add", BRIDGE + "/32", "dev", "lo"])
     try:
         lamps(folder)
     finally:
-        report("nothing-left", takes_away(folder))
+        report("nothing-left", takes_away(folder, kept))
     return 0 if len(RESULTS) == 7 and all(RESULTS) else 1
 
 
@@ -329,11 +344,9 @@ def lamps(folder):
         with open(os.path.join(ROOT, "examples/hue-answers", name + ".json"), "rb") as file:
             put_answer(folder, name, file.read())
     run(["/usr/bin/systemctl", "stop", "house.service"])
-    settings_path = "/etc/house/settings.json"
-    with open(settings_path, encoding="utf-8") as file:
-        settings = json.load(file)
-    settings.update(home="/etc/house/home.json", socket="/run/house/readers", readers=[{"user": 491, "things": IDS}])
-    write_text(settings_path, json.dumps(settings))
+    settings = json.loads(read_text(SETTINGS))
+    settings.update(home=HOME, socket="/run/house/readers", readers=[{"user": 491, "things": IDS}])
+    write_text(SETTINGS, json.dumps(settings))
     things, mapping = [], []
     for number, room, name, end in [
         (1, "room-1", "Ceiling", "001"),
@@ -350,13 +363,14 @@ def lamps(folder):
         "rooms": [{"id": "room-1", "name": "Kitchen"}, {"id": "room-2", "name": "Hall"}],
         "things": things,
     }
-    write_text("/etc/house/home.json", json.dumps(home), 0o644)
-    write_text("/etc/house/lamps.json", json.dumps({"things": mapping}), 0o644)
+    write_text(HOME, json.dumps(home), 0o644)
+    write_text(LAMPS, json.dumps({"things": mapping}), 0o644)
     write_book(settings, session)
     os.makedirs(os.path.dirname(DROPIN), exist_ok=True)
     write_text(DROPIN, f"[Service]\nIPAddressAllow={BRIDGE}\n", 0o644)
     run(["/usr/bin/systemctl", "daemon-reload"])
-    run(["/usr/bin/systemctl", "reset-failed", "house.service", "hue-reader.service"])
+    # It ends with a 1 for a service that never ran.
+    run_program(["/usr/bin/systemctl", "reset-failed", "house.service", "hue-reader.service"], timeout=20)
     with ExitStack() as stack:
         bridge = start_bridge(stack, folder, "false-")
         run(["/usr/bin/systemctl", "restart", "house.service", "hue-reader.service"])

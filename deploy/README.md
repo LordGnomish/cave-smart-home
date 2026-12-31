@@ -60,9 +60,10 @@ Caddy package must create its `caddy` user. Create the two mount points, add the
 `put`, `take` and `back` leave the file `.undo` in `/opt/house` until they have seen how they end: the version that
 was wanted runs and answers, or the one of before runs again and answers, or, when there was none, nothing runs any
 more. When the settings name the reader (`readers` with its user, 491), it has to run too, under every version, also
-when it had broken down before or its folder is gone. Only the settings can say that a house has no reader. The file
-stays after a power cut or a `kill`, and also when neither version gives a sign of life or something cannot be stopped.
-`shows` says so.
+when it had broken down before or its folder is gone. Only the settings can say that a house has no reader. Then the
+reader never starts, neither by a release nor by a start of the machine, because its unit asks for the same settings.
+The file stays after a power cut or a `kill`, and also when neither version gives a sign of life or something cannot be
+stopped. `shows` says so.
 
 - **At the start of the machine** `house-settle.service` selects what was there before, and only then do both
   programs start. When another command is at work at that moment, it waits for it, 15 minutes at most. When it

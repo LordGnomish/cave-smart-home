@@ -5,6 +5,7 @@ put verifies both archives before extraction, activates NAME, and looks whether 
 the house answers within 15 seconds, what runs three seconds later is this version, and the house still answers then.
 The reader has to run too when /etc/house/settings.json names its user (491). Otherwise it goes back.
 back exchanges now and before; a second back therefore moves forward again. shows prints the state.
+wanted UNIT ends with 0 when the settings of the house name this service, and with 1 when they do not.
 A command leaves the note .undo until it has seen how it ends. While the note is there, the next one first goes back to
 what was there before, and goes on only when that is well. settle does the first half of it at the start of the machine,
 before the programs (house-settle.service), and waits for a command at work. shows changes nothing then.
@@ -279,29 +280,36 @@ def prune(base, note):
     for path in versions(base):
         if path.name not in keep:
             remove_version(base, path)
+def wanted_services(path):
+    """The services that have to run. The settings of the house say it: the reader is one of them when its user stands
+    there. So only root can take it away, and no folder that is gone and no process that has ended."""
+    try:
+        found = path.lstat()
+        need(stat.S_ISREG(found.st_mode) and found.st_uid == 0 and not found.st_mode & 0o022)
+        settings = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique)
+        need(isinstance(settings, dict))
+        readers = settings.get("readers")
+        need(readers is None and "readers" not in settings or isinstance(readers, list) and 1 <= len(readers) <= 16)
+        users = []
+        for reader in readers or []:
+            need(isinstance(reader, dict) and set(reader) == {"user", "things"} and type(reader["user"]) is int)
+            need(isinstance(reader["things"], list) and all(isinstance(thing, str) for thing in reader["things"]))
+            need(reader["user"] not in users)
+            users.append(reader["user"])
+    except (OSError, ValueError, Problem):
+        raise Problem("the settings of the house are not right, and they say which services have to run") from None
+    return Services.units if READER_USER in users else Services.units[:1]
 class Services:
-    """The services of the house, and which version each of them runs."""
+    """The services of the house, and which version each of them runs. `wanted` are the ones that have to run."""
 
     units = ("house.service", "hue-reader.service")
 
-    def __init__(self, base, systemctl, proc, groups, settings):
+    def __init__(self, base, systemctl, proc, groups, wanted):
         self.base = base
         self.systemctl = systemctl
         self.proc = proc
         self.groups = groups
-        self.settings = settings
-
-    def wanted(self):
-        """The services that have to run. The settings of the house say it: the reader is one of them when its user
-        stands there. So only the owner can take it away, and no folder that is gone and no process that has ended."""
-        if self.systemctl is None:
-            return ()
-        try:
-            settings = json.loads(self.settings.read_text(encoding="utf-8"), object_pairs_hook=unique)
-            users = [reader["user"] for reader in settings.get("readers", [])]
-        except (OSError, ValueError, KeyError, TypeError, AttributeError, Problem):
-            raise Problem("the settings of the house cannot be read, and they say which services have to run") from None
-        return self.units if READER_USER in users else self.units[:1]
+        self.wanted = wanted
 
     def version(self, unit, number):
         """The version of the program that this process runs. None when the process is gone."""
@@ -317,7 +325,7 @@ class Services:
         words = ("Id", "ActiveState", "MainPID", "ControlPID", "ControlGroup")
         command = [self.systemctl, "show", f"--property={','.join(words)}", *self.units]
         try:
-            need((self.groups / "cgroup.controllers").is_file())  # Without it a group that is gone would say nothing.
+            need((self.groups / "cgroup.controllers").is_file())  # Without them a group that is gone says nothing.
             said = run_program(command, timeout=60, text=True, capture_output=True, check=True).stdout
             blocks = [dict(line.split("=", 1) for line in block.splitlines()) for block in said.strip().split("\n\n")]
             found = {block["Id"]: block for block in blocks}
@@ -337,32 +345,46 @@ class Services:
         }
 
     def holds(self, group):
-        """Whether the kernel has a process in this group, or below it. A group that is gone has none."""
+        """Whether the kernel has a process in this group, or below it. Only a group whose folder is gone has none for
+        sure. One that is there has to say it."""
+        folder = self.groups / group.lstrip("/")
         try:
-            return "populated 0" not in (self.groups / group.lstrip("/") / "cgroup.events").read_text().splitlines()
+            said = dict(line.split(" ", 1) for line in (folder / "cgroup.events").read_text().splitlines())
         except FileNotFoundError:
+            need(not os.path.lexists(folder))
             return False
+        need(said.get("populated") in ("0", "1"))
+        return said["populated"] == "1"
 
-    def running(self):
-        """The version of each service that goes on running: three seconds later it is still the same process."""
+    def what_is_wrong(self, name):
+        """The first thing that is not as it has to be, or None. A service that is wanted goes on running: three seconds
+        later it is still the same process, of this version. One that is not wanted is over."""
         first = self.look()
         time.sleep(3)
-        now = {unit: found["process"] for unit, found in self.look().items()}
-        return {unit: found[1] for unit, found in now.items() if found and found == first[unit]["process"]}
+        now = self.look()
+        for unit in self.wanted:
+            process = now[unit]["process"]
+            if process is None or process != first[unit]["process"]:
+                return f"{unit} does not run"
+            if process[1] != name:
+                return f"{unit} runs another version"
+        for unit in self.units:
+            if unit not in self.wanted and not now[unit]["over"]:
+                return f"{unit} is not wanted, and something of it still runs"
+        return None
 
     def restart(self):
         """The second lock says that this command itself asks for the start. So settle lets it through (wait_for)."""
         if self.systemctl is None:
             return True
-        wanted = self.wanted()
-        others = [unit for unit in self.units if unit not in wanted]
+        others = [unit for unit in self.units if unit not in self.wanted]
         with lock_file(self.base, ".release.start") as start:
             fcntl.flock(start, fcntl.LOCK_EX)
             try:
-                run_program([self.systemctl, "reset-failed", *self.units], timeout=60)
-                if others:
-                    run_program([self.systemctl, "stop", *others], timeout=120, check=True)
-                run_program([self.systemctl, "restart", *wanted], timeout=120, check=True)
+                run_program([self.systemctl, "reset-failed", *self.units], timeout=60, capture_output=True)
+                if others:  # Whether they are over is looked at afterwards.
+                    run_program([self.systemctl, "stop", *others], timeout=120)
+                run_program([self.systemctl, "restart", *self.wanted], timeout=120, check=True)
                 return True
             except (OSError, ProgramError):
                 return False
@@ -373,7 +395,7 @@ class Services:
             return True
         for action, timeout in (("stop", 120), ("reset-failed", 60)):
             with contextlib.suppress(OSError, ProgramError):
-                run_program([self.systemctl, action, *self.units], timeout=timeout)
+                run_program([self.systemctl, action, *self.units], timeout=timeout, capture_output=True)
         return all(service["over"] for service in self.look().values())
 def answers(port, timeout):
     """One question to the house."""
@@ -397,16 +419,7 @@ def unwell(services, port, name):
         return "the house does not answer"
     if services.systemctl is None:
         return None
-    runs = services.running()
-    for unit in services.wanted():
-        if unit not in runs:
-            return f"{unit} does not run"
-    for unit, version in runs.items():
-        if version != name:
-            return f"{unit} runs another version"
-    if not answers(port, 5):
-        return "the house does not answer any more"
-    return None
+    return services.what_is_wrong(name) or (None if answers(port, 5) else "the house does not answer any more")
 def git_id(kind, body):
     return hashlib.sha1(kind + b" " + str(len(body)).encode() + b"\0" + body, usedforsecurity=False).hexdigest()
 def tree_entry(data, wanted):
@@ -659,7 +672,7 @@ def put(base, port, services, words, command="put"):
         stopped = services.stop()
         says = (f"{name} stays selected as the first version; next: sudo -u house "
                 "/opt/house/now/house first /etc/house/settings.json; after that: "
-                f"systemctl start {' '.join(services.wanted() or services.units)}.")
+                f"systemctl start {' '.join(services.wanted)}.")
         if not stopped:
             says += f" Its programs cannot be stopped. The note stays, and the next command takes {name} away again."
         print(says, file=sys.stderr)
@@ -722,6 +735,14 @@ def shows(base, port=8080, last=Path("/var/lib/house-last")):
     if note:
         old = note["now"] or "no version"
         print(f"The last command did not come to a good end. The next one first goes back to {old}.")
+def is_wanted(settings, unit):
+    """For the ExecCondition of a unit: 0 starts it, 1 does not start it, and 255 is a mistake that everybody sees."""
+    try:
+        return 0 if unit in wanted_services(settings) else 1
+    except Problem as error:
+        print(error, file=sys.stderr)
+        return 255
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--at", default="/opt/house", help="release folder (default: /opt/house)")
@@ -734,15 +755,15 @@ def main():
     parser.add_argument("--settings", default="/etc/house/settings.json", help="the settings of the house")
     parser.add_argument("--although-silent", action="store_true",
                         help="go on although the version of before gives no sign of life; only for a person")
-    parser.add_argument("command", choices=("put", "back", "shows", "take", "last-was", "settle"))
+    parser.add_argument("command", choices=("put", "back", "shows", "take", "last-was", "settle", "wanted"))
     parser.add_argument("words", nargs="*")
     args = parser.parse_args()
     if args.although_silent and args.command not in ("put", "take", "back"):
         parser.error("--although-silent goes only with put, take and back")
-    expected = 5 if args.command == "put" else 1 if args.command == "last-was" else 0
+    expected = 5 if args.command == "put" else 1 if args.command in ("last-was", "wanted") else 0
     if len(args.words) != expected:
         parser.error(
-            "put needs NAME PROGRAMS SHA256 PANEL SHA256; last-was needs COMMIT; "
+            "put needs NAME PROGRAMS SHA256 PANEL SHA256; last-was needs COMMIT; wanted needs UNIT; "
             "take, back, shows and settle need no arguments"
         )
     if not Path(args.systemctl).is_absolute():
@@ -751,8 +772,9 @@ def main():
     os.umask(0o022)  # What is unpacked belongs to root, and everybody else may only read it.
     base = Path(args.at).absolute()
     last = Path(args.last).absolute()
-    folders = (Path(args.proc).absolute(), Path(args.groups).absolute())
-    services = Services(base, systemctl, *folders, Path(args.settings).absolute())
+    settings = Path(args.settings).absolute()
+    if args.command == "wanted":
+        return is_wanted(settings, args.words[0])
     try:
         base.mkdir(parents=True, exist_ok=True)
         if base.is_symlink() or base.stat().st_uid != 0 or base.stat().st_mode & 0o022:
@@ -767,12 +789,15 @@ def main():
                 shows(base, args.port, last)
                 return 0
             note = read_undo(base, last)
-            cleanup(base)
             if args.command == "settle":
+                cleanup(base)
                 if note:
                     settle(base, last, note)
                 return 0
-            services.wanted()  # Settings that cannot be read are said before anything changes.
+            # They are read once, and before anything changes. So they stay the same for the whole command.
+            wanted = wanted_services(settings) if systemctl else Services.units
+            services = Services(base, systemctl, Path(args.proc).absolute(), Path(args.groups).absolute(), wanted)
+            cleanup(base)
             if note:
                 recover(base, last, args.port, services, note, args.although_silent)
             if args.command == "last-was":

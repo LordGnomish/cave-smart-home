@@ -1,5 +1,7 @@
 """What a version that was started has to show, and when a service that was stopped is quiet."""
 import json
+import os
+import shutil
 
 from deploy.release_trial import COMMIT
 from deploy.release_trial import SYSTEMCTL
@@ -47,17 +49,69 @@ class Needed(Line):
 
     def test_settings_that_cannot_be_read(self):
         self.there("one", "two")
-        words, before = self.put_words(self.version("three")), self.state()
+        words = self.put_words(self.version("three"))
         self.said()
-        wrong = ("{", "[]", '{"readers": 7}', '{"readers": [7]}', '{"readers": [{}]}', '{"port": 1, "port": 1}')
-        for text in (*wrong, None):
+        path, right = self.root / "settings.json", {"user": 491, "things": ["lamp-1"]}
+        wrong = ["{", "[]", '{"port": 1, "port": 1}']
+        lists = [None, 7, [], [7], [{}], [right, right], [{"user": user, "things": []} for user in range(17)]]
+        parts = ({"user": "491"}, {"user": True}, {"more": 1}, {"things": "lamp-1"}, {"things": [1]})
+        wrong += [json.dumps({"readers": readers}) for readers in lists + [[right | part] for part in parts]]
+        (self.at / ".staging-1").mkdir()
+        before = self.state()
+        for text in wrong:
             with self.subTest(text=text):
-                path = self.root / "settings.json"
-                path.write_text(text) if text else path.unlink()
+                path.write_text(text)
                 done = self.call(*words)
                 self.ends(done, 1, False)
-                self.assertIn("the settings of the house cannot be read", done.says)
+                self.assertIn("the settings of the house are not right", done.says)
                 self.assertEqual((self.state(), self.said()), (before, []))
+                self.assertEqual(self.call("wanted", READER).code, 255)
+
+    def test_settings_that_somebody_else_can_change(self):
+        self.there("one")
+        path, other = self.root / "settings.json", self.root / "other.json"
+        self.good("wanted", READER)
+        for what, does in (("others may write", lambda: path.chmod(0o646)), ("gone", path.unlink),
+                           ("a group may write", lambda: path.chmod(0o660)),
+                           ("another owner", lambda: os.chown(path, 65534, 0)),
+                           ("a link", lambda: (path.rename(other), path.symlink_to(other)))):
+            with self.subTest(what=what):
+                self.set_up(491)
+                does()
+                self.assertEqual(self.call("wanted", READER).code, 255)
+                path.unlink(missing_ok=True)
+
+    def test_what_a_unit_asks(self):
+        """The condition of the reader's own unit, at every start and also at the one of the machine."""
+        for users, reader in (((), 1), ((7,), 1), ((491,), 0), ((7, 491), 0)):
+            with self.subTest(users=users):
+                self.set_up(*users)
+                self.assertEqual([self.call("wanted", unit).code for unit in (HOUSE, READER)], [0, reader])
+                self.assertEqual(list(self.at.iterdir()), [])
+
+    def test_the_settings_change_during_the_command(self):
+        """It goes on with what it has read at its beginning."""
+        self.there("one", "two")
+        self.status = lambda: (self.set_up(), 401)[1]
+        self.plan("reader-dies")
+        done = self.call(*self.put_words(self.version("three")))
+        self.ends(done, 1, False)
+        self.assertIn(f"({READER} does not run)", done.says)
+
+    def test_a_reader_that_nobody_wants_has_to_be_over(self):
+        self.there("one", "two")
+        self.set_up()
+        kept, words = self.keep(), self.put_words(self.version("three"))
+        no = f"({READER} is not wanted, and something of it still runs)"
+        self.plan("ignored")
+        done = self.call(*words)
+        self.ends(done, 1, False)
+        self.assertIn(no, done.says)
+        self.back_to(kept)
+        self.left(READER, "inactive", 0, "", 1)
+        done = self.call(*words)
+        self.ends(done, 1, True)
+        self.assertEqual(done.says.count(no), 2)
 
     def test_the_owner_takes_the_reader_out_after_a_kill(self):
         """The note of before knows nothing about it. What the settings say at that moment counts."""
@@ -197,16 +251,24 @@ class Needed(Line):
     def test_the_kernel_shows_nothing(self):
         """No groups of processes at all, or one that cannot be read. That is not the same as a group that is gone."""
         kept, groups = self.keep(), self.root / "groups"
-        for path in (groups / "cgroup.controllers", groups / "system.slice" / READER / "cgroup.events"):
-            with self.subTest(path=path.name):
+        group = groups / "system.slice" / READER
+        for said in (None, "", "frozen 0\n", "populated\n", "populated 2\n", "populated 00\n", "a folder", "no groups"):
+            with self.subTest(said=said):
                 self.back_to(kept)
-                path.unlink() if path.exists() else path.mkdir(parents=True)
-                made = self.version(path.name)
+                shutil.rmtree(group, ignore_errors=True)
+                group.mkdir(parents=True)
+                if said == "a folder":
+                    (group / "cgroup.events").mkdir()
+                elif said == "no groups":
+                    shutil.rmtree(group)
+                    (groups / "cgroup.controllers").unlink()
+                elif said is not None:
+                    (group / "cgroup.events").write_text(said)
+                made = self.version(f"new {said}")
                 self.dead.add(made.name)
                 done = self.call(*self.put_words(made))
                 self.ends(done, 1, True)
                 self.assertIn("systemctl does not say what runs", done.says)
-                (groups / "cgroup.controllers").touch()
 
     def test_flag_only_where_a_version_is_selected(self):
         self.there("one", "two", taken=True)

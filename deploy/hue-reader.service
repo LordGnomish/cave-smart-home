@@ -10,6 +10,8 @@ OnFailure=house-down@hue-reader.service
 
 [Service]
 Type=exec
+# The settings of the house say whether it has a reader. Without one it never starts, also when somebody has enabled it.
+ExecCondition=+/usr/bin/python3 -I -B /usr/local/lib/house/deploy/house_release.py wanted hue-reader.service
 User=hue-reader
 SupplementaryGroups=house-readers
 ExecStart=/opt/house/now/hue-reader run /etc/hue-reader/bridge /etc/house/lamps.json /run/house/readers --house-user 490

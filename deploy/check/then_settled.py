@@ -16,6 +16,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from deploy.house_release import Services
+from deploy.house_release import wanted_services
 from security.run_program import ProgramError
 from security.run_program import run_program
 
@@ -209,18 +210,31 @@ def a_command_at_work_gets_the_start_it_asks_for():
 
 def services():
     """The class of the program itself, with the real systemd and the real kernel. Its tests only play them."""
-    kernel = (Path("/proc"), Path("/sys/fs/cgroup"))
-    return Services(BASE, "/usr/bin/systemctl", *kernel, Path("/etc/house/settings.json"))
+    wanted = wanted_services(Path("/etc/house/settings.json"))
+    return Services(BASE, "/usr/bin/systemctl", Path("/proc"), Path("/sys/fs/cgroup"), wanted)
 
 
 def the_program_sees_what_runs_and_what_is_over():
     ctl("start", "house.service")
-    found = services().running() if runs() else None
+    wrong = services().what_is_wrong(now()) if runs() else "it does not start"
+    other = services().what_is_wrong("0" * 40)
     stopped = services().stop()
     after = {unit: state["over"] for unit, state in services().look().items()}
     started = ctl("start", "house.service")[0] == 0 and runs()
-    good = found == {"house.service": now()} and stopped and all(after.values()) and started
-    return good, f"{found} stopped={stopped} over={after} started={started}"
+    good = wrong is None and other == "house.service runs another version"
+    saw = f"wrong={wrong} for another version: {other} stopped={stopped} over={after} started={started}"
+    return good and stopped and all(after.values()) and started, saw
+
+
+def a_reader_that_nobody_wants_does_not_start():
+    """Somebody has enabled it, and the settings do not name it. So the start of the machine passes it over."""
+    ctl("enable", PROGRAMS[1])
+    code = start_of_the_machine()
+    result, state = shown(PROGRAMS[1], "Result"), shown(PROGRAMS[1], "ActiveState")
+    up, over = runs(), services().look()[PROGRAMS[1]]["over"]
+    ctl("disable", PROGRAMS[1])
+    good = code == 0 and up and over and (state, result) == ("inactive", "exec-condition")
+    return good, f"code={code} house up={up} reader={state} result={result} over={over}"
 
 
 def a_process_that_is_left_behind_is_seen():
@@ -282,6 +296,7 @@ def main():
                   the_start_of_the_machine_waits_for_a_command_at_work,
                   a_command_at_work_gets_the_start_it_asks_for,
                   the_program_sees_what_runs_and_what_is_over,
+                  a_reader_that_nobody_wants_does_not_start,
                   a_process_that_is_left_behind_is_seen,
                   a_reader_that_the_settings_name_has_to_run):
         try:

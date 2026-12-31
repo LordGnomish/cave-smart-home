@@ -27,6 +27,7 @@ REFUSAL = "user: only the user of the program can say this, for example with sud
 CMDS = ["first", "owner-again", "the-clock-is-right", "book-from-backup"]
 SKIP = {
     "ExecStart",
+    "ExecCondition",
     "Type",
     "StandardError",
     "StandardOutput",
