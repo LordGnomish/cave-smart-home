@@ -134,7 +134,7 @@ jobs:
           set -euo pipefail
           for service in house.service hue-reader.service caddy.service; do
             echo "::group::$service state"
-            sudo systemctl status --no-pager --no-full --lines=0 "$service" || true
+            sudo systemctl status --no-pager --lines=0 "$service" || true
             echo '::endgroup::'
             echo "::group::$service journal, at most 200 lines"
             sudo journalctl --unit="$service" --lines=200 --no-pager || true

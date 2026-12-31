@@ -28,11 +28,14 @@ ExecStart=/usr/local/bin/caddy run --config /etc/caddy/Caddyfile
 AmbientCapabilities=CAP_NET_BIND_SERVICE
 CapabilityBoundingSet=CAP_NET_BIND_SERVICE
 StateDirectory=caddy
-Environment=HOUSE_NAME=home.example.com
-Environment=HOUSE_CERTIFICATE=/etc/caddy/home.crt
-Environment=HOUSE_KEY=/etc/caddy/home.key
+EnvironmentFile=/etc/caddy/house.env
 [Install]
 WantedBy=multi-user.target
+"""
+
+CADDY_VALUES = """HOUSE_NAME=home.example.com
+HOUSE_CERTIFICATE=/etc/caddy/home.crt
+HOUSE_KEY=/etc/caddy/home.key
 """
 
 class StepError(Exception):
@@ -72,7 +75,7 @@ def preamble():
     return "both disks, caddy and nft are there"
 def make_things(tmp, house, reader, sums):
     run(["/usr/bin/openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj",
-         "/CN=home.example.com", "-addext", "subjectAltName=DNS=home.example.com",
+         "/CN=home.example.com", "-addext", "subjectAltName=DNS:home.example.com",
          "-keyout", str(tmp / "home.key"), "-out", str(tmp / "home.crt")], timeout=60)
     panel = tmp / "panel"
     (panel / "_app" / "immutable").mkdir(parents=True)
@@ -132,6 +135,7 @@ def nftables_rules():
     return "house.nft loaded and included, nftables enabled"
 def caddy_files(tmp):
     put("Caddyfile", "/etc/caddy/Caddyfile")
+    Path("/etc/caddy/house.env").write_text(CADDY_VALUES)
     gid = grp.getgrnam("caddy").gr_gid
     for name, mode in (("home.crt", "644"), ("home.key", "640")):
         run(["/usr/bin/install", "-m", mode, str(tmp / name), f"/etc/caddy/{name}"], timeout=30)
@@ -149,7 +153,8 @@ def the_book(tmp, sums):
 def release(tmp, sums):
     args = [str(tmp / "programs.tar.gz"), sums["programs.tar.gz"], str(tmp / "panel.tar.gz"), sums["panel.tar.gz"]]
     run(["/usr/bin/python3", "deploy/house_release.py", "put", NAME] + args, timeout=300, cwd=str(ROOT))
-    run(["/usr/local/bin/caddy", "validate", "--config", "/etc/caddy/Caddyfile"], timeout=60)
+    run(["/usr/local/bin/caddy", "validate", "--envfile", "/etc/caddy/house.env",
+         "--config", "/etc/caddy/Caddyfile"], timeout=60)
     run(["/usr/bin/systemctl", "restart", "caddy.service"], timeout=60)
     return f"release {NAME} put, caddy validated and restarted"
 def running():
