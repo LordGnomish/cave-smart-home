@@ -144,6 +144,7 @@ def nftables_rules():
 def caddy_files(tmp):
     # Some machines of GitHub have a program of their own at 127.0.0.2, port 443. So here Caddy takes only 127.0.0.1.
     first, rest = (DEPLOY / "Caddyfile").read_text().split("    admin off\n")
+    Path("/etc/caddy").mkdir(exist_ok=True)
     Path("/etc/caddy/Caddyfile").write_text(first + "    admin off\n    default_bind 127.0.0.1\n" + rest)
     Path("/etc/caddy/house.env").write_text(CADDY_VALUES)
     gid = grp.getgrnam("caddy").gr_gid
