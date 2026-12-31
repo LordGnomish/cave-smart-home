@@ -10,7 +10,7 @@ class GuardTests(unittest.TestCase):
             with self.subTest(path=path), self.assertRaises(GuardError):
                 source_path(path)
     def test_normal_source_paths(self):
-        for path in ("src/reconciler.rt", ".github/workflows/security.yml", "docs/architecture.md", "examples/synthetic.json"):
+        for path in ("src/hue_lamp.rt", ".github/workflows/security.yml", "docs/architecture.md", "examples/synthetic.json"):
             self.assertEqual(source_path(path).as_posix(), path)
     def test_synthetic_secret_pattern(self):
         self.assertIn("github-token", check_text("example.md", b"gh" + b"p_" + b"A" * 36))
