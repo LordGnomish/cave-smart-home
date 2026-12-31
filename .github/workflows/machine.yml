@@ -18,6 +18,11 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
+# Whoever adds a trial names it here. A trial that is not named, and a name without its trial, stop the job.
+env:
+  TESTS: ""
+  TRIALS: ""
+
 jobs:
   machine:
     runs-on: ubuntu-24.04
@@ -27,6 +32,14 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+
+      - name: Look whether every trial is named, and every name has its trial
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          tr -s ' ' '\n' <<< "$TESTS $TRIALS" | sed '/^$/d' | sort > "$RUNNER_TEMP/named"
+          find deploy -name 'test_*.py' -o -path 'deploy/check/then_*.py' | sort > "$RUNNER_TEMP/found"
+          diff -u "$RUNNER_TEMP/named" "$RUNNER_TEMP/found"
 
       - name: Build house
         working-directory: house
@@ -64,20 +77,14 @@ jobs:
           sudo install -m 0755 "$RUNNER_TEMP/caddy" /usr/local/bin/caddy
 
       # Check failures must not skip later checks, but setup failures must.
-      - name: Run deploy unit tests if present
-        if: ${{ !cancelled() && steps.caddy.outcome == 'success' }}
+      - name: Run the tests of the release program, and none is skipped
+        if: ${{ !cancelled() && steps.caddy.outcome == 'success' && env.TESTS != '' }}
         run: |
           set -euo pipefail
-          failures="$RUNNER_TEMP/machine-failed-checks"
-          : > "$failures"
-          shopt -s nullglob
-          tests=(deploy/test_*.py)
-          if ((${#tests[@]} == 0)); then
-            echo 'No deploy/test_*.py files found.'
-            exit 0
-          fi
-          if ! sudo python3 -B -m unittest discover -s deploy -p 'test_*.py'; then
-            echo 'deploy unit tests (deploy/test_*.py)' >> "$failures"
+          read -ra tests <<< "$TESTS"
+          if ! sudo python3 -B -m unittest -v "${tests[@]}" 2>&1 | tee "$RUNNER_TEMP/tests.log" \
+              || grep -q '\.\.\. skipped' "$RUNNER_TEMP/tests.log"; then
+            echo "the tests: $TESTS" >> "$RUNNER_TEMP/machine-failed-checks"
             exit 1
           fi
 
@@ -91,29 +98,23 @@ jobs:
             exit 1
           fi
 
-      - name: Run each deploy/check/then_*.py in name order
-        if: ${{ !cancelled() && steps.machine.outcome == 'success' }}
+      - name: Run each trial that follows, in the order of its name
+        if: ${{ !cancelled() && steps.machine.outcome == 'success' && env.TRIALS != '' }}
         run: |
           set -euo pipefail
-          export LC_ALL=C
-          shopt -s nullglob
-          checks=(deploy/check/then_*.py)
+          read -ra trials <<< "$TRIALS"
           failed=0
-          for check in "${checks[@]}"; do
-            echo "::group::$check"
-            if sudo python3 -I "$check"; then
-              echo '::endgroup::'
-            else
-              status=$?
-              echo '::endgroup::'
-              printf '%s\n' "$check" >> "$RUNNER_TEMP/machine-failed-checks"
-              echo "::error title=Machine check failed::$check exited with status $status."
+          for trial in "${trials[@]}"; do
+            echo "::group::$trial"
+            status=0
+            sudo python3 -I "$trial" || status=$?
+            echo '::endgroup::'
+            if ((status)); then
+              echo "$trial" >> "$RUNNER_TEMP/machine-failed-checks"
+              echo "::error title=A trial has failed::$trial ended with a $status."
               failed=1
             fi
           done
-          if ((${#checks[@]} == 0)); then
-            echo 'No deploy/check/then_*.py files found.'
-          fi
           exit "$failed"
 
       - name: List the failed checks and fail the job
