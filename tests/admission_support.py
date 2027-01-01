@@ -49,7 +49,9 @@ def found_tests(root, folders=INVENTORY_FOLDERS):
     if root not in sys.path:
         sys.path.insert(0, root)
     for folder in folders:
-        suite = unittest.defaultTestLoader.discover(str(Path(root) / folder), pattern="test_*.py")
+        # Each folder is the top of its own tests. Without this, Python 3.10 cannot load house/check.
+        start = str(Path(root) / folder)
+        suite = unittest.defaultTestLoader.discover(start, pattern="test_*.py", top_level_dir=start)
         for test in _walk(suite):
             name = test.id()
             if type(test).__name__ == "_FailedTest":
