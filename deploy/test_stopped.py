@@ -1,28 +1,38 @@
-"""What a stopped `put`, `take` or `back` has left goes back first. Each is stopped before and after every step."""
+"""What a stopped `put` or `back` has left goes back first. Each is stopped before and after every step."""
 import json
+from pathlib import Path
 
+from deploy import left
 from deploy.release_trial import Line
 
 
 class Stopped(Line):
-    def stop_each(self, words, to, end, given=b""):
+    def setUp(self):
+        super().setUp()
+        self.written = str(self.last / "left.json")
+
+    def the_list_is_right(self):
+        """What the last command has written down is what lies here. Before the first one there is no list."""
+        if self.now() or Path(self.written).exists():
+            self.assertEqual(list(left.look(self.last, self.at)), [])
+
+    def stop_each(self, words, to, end):
         """Stops this command at each step. After that the same command ends where it ends without a stop."""
         kept, was = self.keep(), self.now()
-        ended, steps = self.steps(*words, given=given)
+        ended, steps = self.steps(*words)
         self.assertEqual(ended, end)
         right = self.state()
         for step in range(1, steps + 1):
             for when in ("before", "after"):
                 with self.subTest(step=step, when=when):
                     self.back_to(kept)
-                    self.assertEqual(self.steps(*words, given=given, number=step, when=when), (-9, None))
+                    self.assertEqual(self.steps(*words, number=step, when=when), (-9, None))
                     self.assertIn(self.now(), {was, to})
                     self.check_folders()
-                    was_here = words[0] == "take" and to in self.taken()
                     if self.state() != right:
-                        again, _ = self.steps(*words, given=given)
-                        self.assertEqual(again, 1 if was_here else end)
+                        self.assertEqual(self.steps(*words)[0], end)
                         self.assertEqual(self.state(), right)
+                    self.the_list_is_right()
 
     def test_put_of_a_version_that_answers(self):
         self.there("one", "two", "three")
@@ -58,36 +68,31 @@ class Stopped(Line):
         self.dead = {self.chain[0].name}
         self.stop_each(["back"], self.chain[0].name, 1)
 
-    def test_the_very_first_take(self):
+    def test_the_very_first_put(self):
         made = self.version("one")
-        self.stop_each(["take"], made.name, 0, self.take_input(made))
+        self.stop_each(self.put_words(made), made.name, 0)
 
-    def test_the_very_first_take_that_does_not_answer(self):
-        made = self.version("one")
-        self.dead = {made.name}
-        self.stop_each(["take"], made.name, 1, self.take_input(made))
-
-    def goes_back(self, words, given=b""):
-        """Stops this command after each step. A `take` that gets nothing to read then only puts back what was there."""
+    def goes_back(self, words):
+        """Stops this command after each step. A `yes` that is refused then only puts back what was there."""
         kept, before = self.keep(), self.state()
-        _, steps = self.steps(*words, given=given)
+        _, steps = self.steps(*words)
         end = self.now()
         for step in range(1, steps + 1):
             with self.subTest(step=step):
                 self.back_to(kept)
-                self.assertEqual(self.steps(*words, given=given, number=step, when="after"), (-9, None))
-                self.assertEqual(self.steps("take")[0], 1)
-                self.assertFalse((self.at / ".first-take").exists())
+                self.assertEqual(self.steps(*words, number=step, when="after"), (-9, None))
+                self.assertEqual(self.refused_yes().code, 1)
                 self.assertFalse((self.at / ".undo").exists())
-                # The next `take` writes over this one file, whatever is in it.
-                left = {path: what for path, what in self.state().items() if not path.endswith("/.taken-new")}
+                self.the_list_is_right()
                 if self.now() != end:
-                    self.assertEqual(left, before)
+                    found = self.state()
+                    if self.written not in before:  # Nothing was here before, and now that is written down.
+                        found.pop(self.written, None)
+                    self.assertEqual(found, before)
         return steps
 
-    def test_a_very_first_take_goes_back_to_nothing(self):
-        made = self.version("one")
-        self.assertGreater(self.goes_back(["take"], self.take_input(made)), 20)
+    def test_a_very_first_put_goes_back_to_nothing(self):
+        self.assertGreater(self.goes_back(self.put_words(self.version("one"))), 20)
 
     def test_a_put_of_the_version_before_goes_back_to_both(self):
         self.there("one", "two")
@@ -101,11 +106,6 @@ class Stopped(Line):
         made = self.version("four")
         self.stop_each(self.put_words(made), made.name, 0)
         self.assertEqual(self.now(), made.name)
-
-    def test_a_third_take(self):
-        self.there("one", "two", taken=True)
-        made = self.version("three")
-        self.stop_each(["take"], made.name, 0, self.take_input(made))
 
     def test_another_command_after_a_stopped_one(self):
         kept = self.stopped_put()
@@ -138,7 +138,7 @@ class Stopped(Line):
     def test_a_note_that_does_not_fit(self):
         self.there("one", "two")
         made = self.version("three")
-        words, given = self.put_words(made), self.take_input(made)
+        words = self.put_words(made)
         newest = self.chain[1].name
         right = {"command": "put", "now": newest, "before": None, "to": self.chain[2].name, "made": True}
         others = [{"more": 1}, {"now": "e" * 40}, {"before": "e" * 40}, {"to": None}, {"to": "../x"}, {"made": 1},
@@ -150,7 +150,7 @@ class Stopped(Line):
             with self.subTest(note=note):
                 (self.at / ".undo").write_text(note)
                 before = self.state()
-                for done in (self.call(*words), self.call("back"), self.call("take", given=given)):
+                for done in (self.call(*words), self.call("back"), self.refused_yes()):
                     self.assertEqual(done.code, 1, done.says)
                     self.assertIn(".undo does not fit what lies here", done.says)
                     self.assertEqual(self.state(), before)
@@ -159,7 +159,7 @@ class Stopped(Line):
     def test_the_programs_are_started_anew(self):
         self.stopped_put()
         self.said()
-        done = self.call("take")
+        done = self.refused_yes()
         self.assertEqual(done.code, 1, done.says)
         self.assertIn(f"did not come to a good end, so {self.chain[1].name} is selected again.", done.says)
         self.assertIn("restart house.service hue-reader.service", self.said())

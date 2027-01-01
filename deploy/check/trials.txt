@@ -18,9 +18,7 @@ deploy/test_put_refuses.py
 deploy/test_settle.py
 deploy/test_signed.py
 deploy/test_stopped.py
-deploy/test_take_forward.py
-deploy/test_take_list.py
-deploy/test_take_refuses.py
 deploy/test_version.py
+deploy/test_what_is_left.py
 deploy/test_what_is_needed.py
 deploy/test_yes.py

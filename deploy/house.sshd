@@ -1,0 +1,12 @@
+# Who may speak to this machine from outside. Only the keys in /etc/ssh/house.keys count. Each one has a command in
+# front of it, and by_key.py knows what it may say. No key opens a shell, and no password opens anything.
+AuthorizedKeysFile /etc/ssh/house.keys
+PermitRootLogin forced-commands-only
+AllowUsers root
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+AllowTcpForwarding no
+AllowAgentForwarding no
+AllowStreamLocalForwarding no
+PermitTunnel no
+X11Forwarding no

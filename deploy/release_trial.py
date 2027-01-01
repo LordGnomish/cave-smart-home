@@ -1,4 +1,4 @@
-"""What the tests of deploy/house_release.py share: two folders of root, a played house, archives, and what a job sends.
+"""What the tests of deploy/house_release.py share: two folders of root, a played house, and archives.
 
 There is no test in here. Each test gets new folders and a new house, and they go away at its end.
 """
@@ -23,7 +23,6 @@ REPO = Path(__file__).resolve().parents[1]
 COMMIT = re.compile(r"[0-9a-f]{40}")
 ENDPOINT = "/api/home/v2/names"
 READER_USER = 491
-WHO = "Test <test@example.com> 1700000000 +0000"
 # Starts the program, and counts each step that the disk keeps. At the step with this number the program gets a
 # `kill -9`, right before it or right after it, or the disk says that it does not work. So each place where a stop could
 # do harm is tried, and none by chance.
@@ -127,61 +126,12 @@ def archive(files):
     return packed.getvalue()
 
 
-def git_object(kind, content):
-    return b"%s %d\0" % (kind.encode(), len(content)) + content
-
-
-def number(kind, content):
-    """The number that git gives to this object."""
-    return hashlib.sha1(git_object(kind, content), usedforsecurity=False).hexdigest()
-
-
-def tree(*entries):
-    return b"".join(f"{mode} {name}\0".encode() + bytes.fromhex(found) for mode, name, found in entries)
-
-
-def pack(parts, link=None):
-    """The tar that `take` reads, out of pairs of a name and its bytes. The file named `link` becomes a link."""
-    packed = io.BytesIO()
-    with tarfile.open(fileobj=packed, mode="w") as bundle:
-        for name, data in parts:
-            info = tarfile.TarInfo(name)
-            if name == link:
-                info.type, info.linkname = tarfile.SYMTYPE, "nowhere"
-            else:
-                info.size = len(data)
-            bundle.addfile(info, io.BytesIO(data))
-    return packed.getvalue()
-
-
 class Version:
-    """Both archives of one version, and everything that a job sends together with them."""
+    """Both archives of one version."""
 
     def __init__(self, seed="one"):
         self.programs = archive({name: f"{name} {seed}\n".encode() for name in ("house", "hue-reader")})
         self.panel = archive({"index.html": f"panel {seed}\n".encode()})
-        sums = {"programs": self.programs, "panel": self.panel}
-        self.set_release({part: {"commit": "0" * 40, "sha256": hashlib.sha256(data).hexdigest()}
-                          for part, data in sums.items()})
-
-    def set_release(self, release, services="40000", house=True, mode="100644"):
-        """Another release.json (an object or bytes), or trees of another shape around it."""
-        self.release = release if isinstance(release, bytes) else json.dumps(release).encode()
-        lowest = tree((mode, "release.json", number("blob", self.release)))
-        middle = tree(("40000", "house", number("tree", lowest))) if house else tree()
-        self.trees = [tree((services, "services", number("tree", middle))), middle, lowest]
-
-    def commit(self, parents=(), message="a commit"):
-        """One commit of this version, and its number."""
-        lines = [f"tree {number('tree', self.trees[0])}", *(f"parent {parent}" for parent in parents)]
-        content = "\n".join([*lines, f"author {WHO}", f"committer {WHO}", "", message, ""]).encode()
-        return content, number("commit", content)
-
-    def parts(self, *commits):
-        """The seven files in their order. The newest commit comes first, and after it the ones before it."""
-        names = ["commits", "tree-1", "tree-2", "tree-3", "release.json", "programs.tar.gz", "panel.tar.gz"]
-        chain = b"".join(git_object("commit", content) for content in commits)
-        return dict(zip(names, [chain, *self.trees, self.release, self.programs, self.panel], strict=True))
 
 
 class House(http.server.BaseHTTPRequestHandler):
@@ -313,14 +263,6 @@ class Trial(unittest.TestCase):
             words += [path, hashlib.sha256(data).hexdigest()]
         return self.call(*words)
 
-    def take(self, parts):
-        """`take` with these parts: a dict of the seven files, or pairs of a name and its bytes."""
-        return self.call("take", given=pack(parts.items() if isinstance(parts, dict) else parts))
-
-    def taken(self):
-        path = self.last / "taken"
-        return path.read_text().splitlines() if path.is_file() else []
-
     def note(self):
         """Whether the note of a command that has not come to a good end is there."""
         return os.path.lexists(self.at / ".undo")
@@ -341,12 +283,14 @@ class Trial(unittest.TestCase):
         return found
 
     def versions_only(self):
-        """The state without the notes and the pieces of the program, whose names begin with a point."""
-        return {path: what for path, what in self.state().items() if "/." not in path}
+        """The state without the notes and the pieces of the program, whose names begin with a point, and without the
+        list of what a command has left."""
+        found = self.state().items()
+        return {path: what for path, what in found if "/." not in path and not path.endswith("/left.json")}
 
 
 class Line(Trial):
-    """Versions that come one after the other, by `put` or by `take`, and that can be dead."""
+    """Versions that come one after the other, and that can be dead."""
 
     def setUp(self):
         super().setUp()
@@ -360,9 +304,9 @@ class Line(Trial):
         return link.readlink().name if link.is_symlink() else None
 
     def version(self, seed):
-        """The next version. Its commit comes after the one of the version before it."""
+        """The next version. Its name looks like the one of a commit."""
         made = Version(seed)
-        made.content, made.name = made.commit(self.chain[-1:] and [self.chain[-1].name])
+        made.name = hashlib.sha256(seed.encode()).hexdigest()[:40]
         parts = {"house": "house", "hue-reader": "hue-reader", "panel/index.html": "panel"}
         made.files = {path: f"{word} {seed}\n" for path, word in parts.items()}
         self.chain.append(made)
@@ -377,18 +321,15 @@ class Line(Trial):
             words += [path, hashlib.sha256(data).hexdigest()]
         return words
 
-    def take_input(self, made):
-        commits = [one.content for one in self.chain[:self.chain.index(made) + 1]][-2:]
-        return pack(made.parts(*reversed(commits)).items())
-
-    def there(self, *seeds, taken=False):
-        """These versions are put or taken, one after the other."""
+    def there(self, *seeds):
+        """These versions are put, one after the other."""
         for seed in seeds:
-            made = self.version(seed)
-            if taken:
-                self.good("take", given=self.take_input(made))
-            else:
-                self.good(*self.put_words(made))
+            self.good(*self.put_words(self.version(seed)))
+
+    def refused_yes(self):
+        """The one command that starts nothing itself: nothing waits here, so this yes ends with a 1. It shows best what
+        the way back before it has done."""
+        return self.call("yes", 1, "0" * 64)
 
     def check_folders(self):
         """Each folder with the name of a commit is whole."""

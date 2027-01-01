@@ -24,6 +24,7 @@ NOTE = BASE / ".undo"
 PROGRAMS = ("house.service", "hue-reader.service")
 SETTLE = "house-settle.service"
 RELEASE = ["/usr/bin/python3", "-I", "-B", "/usr/local/lib/house/deploy/house_release.py"]
+REFUSED = ["yes", "1", "0" * 64]  # Nothing waits here. So it goes back, hears from the house, and refuses.
 
 
 def run(command):
@@ -92,7 +93,7 @@ def what_was_there_comes_back_before_the_house_starts():
 
 def the_next_command_hears_from_the_house_and_takes_the_note_away():
     old, was = now(), shown("house.service", "MainPID")
-    code, says = run([*RELEASE, "take"])  # It gets nothing to read, so after the way back it refuses.
+    code, says = run([*RELEASE, *REFUSED])
     good = code == 1 and f"so {old} is selected again" in says and not NOTE.exists() and now() == old and runs()
     return good and shown("house.service", "MainPID") != was, f"code={code} says={says.strip()[:200]}"
 
@@ -164,7 +165,7 @@ def the_start_of_the_machine_waits_for_a_command_at_work():
         good = up and held and now() == old and there == [".undo"] and 0 < settled <= started
         saw = f"held={held} last look={looks[-1] if looks else '-'} up={up} now={now()} still there={there}"
         saw += f" settled at {settled} started at {started}"
-        saw += "; the note is still there, and the next trial begins with take, which takes it away"
+        saw += "; the note is still there, and the next trial begins with a yes, which takes it away"
     finally:
         os.close(lock)
     return good, saw
@@ -187,7 +188,7 @@ def back_starts(target):
 
 def a_command_at_work_gets_the_start_it_asks_for():
     old = now()
-    code, says = run([*RELEASE, "take"])  # Nothing to read: it goes back, hears from the house, refuses.
+    code, says = run([*RELEASE, *REFUSED])
     took = code == 1 and not NOTE.exists() and now() == old and runs()
     new = "4" * 40
     shutil.copytree(BASE / old, BASE / new)
@@ -202,7 +203,7 @@ def a_command_at_work_gets_the_start_it_asks_for():
         shutil.rmtree(BASE / new, ignore_errors=True)
         (BASE / "before").unlink(missing_ok=True)
     good = took and first and second
-    saw = f"take code={code} took={took} says={says.strip()[:120]}"
+    saw = f"yes code={code} took={took} says={says.strip()[:120]}"
     saw += f"\n    first: {saw_first}\n    second: {saw_second}"
     return good, saw
 
@@ -268,9 +269,9 @@ def a_reader_that_the_settings_name_has_to_run():
     try:
         code, says = run([*RELEASE, "--settings", str(named), "back"])
         stayed = NOTE.exists() and now() == old
-        refused = run([*RELEASE, "--settings", str(named), "take"])
+        refused = run([*RELEASE, "--settings", str(named), *REFUSED])
         held = NOTE.exists() and f"no sign of life ({PROGRAMS[1]} does not run)" in refused[1]
-        last = run([*RELEASE, "take"])  # Nothing to read: it goes back, hears from the house, and refuses.
+        last = run([*RELEASE, *REFUSED])
         gone = not NOTE.exists() and f"so {old} is selected again" in last[1] and runs()
         off = shown(PROGRAMS[1], "ActiveState")
     finally:

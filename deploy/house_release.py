@@ -12,6 +12,7 @@ wanted UNIT ends with 0 when the settings of the house name this service, and wi
 A command leaves the note .undo until it has seen how it ends. While the note is there, the next one first goes back to
 what was there before, and goes on only when that is well. settle does the first half of it at the start of the machine,
 before the programs (house-settle.service), and waits for a command at work. shows changes nothing then.
+Before the note goes away, a command writes down what it leaves in left.json on the second disk.
 For a trial --at names another folder than /opt/house, --port another port of the house than 8080, --systemctl
 another program than systemctl, --settings another file than /etc/house/settings.json, --proc and --groups other folders
 than /proc and /sys/fs/cgroup, and --no-units leaves the services out. The house is asked at 127.0.0.1 and nowhere else.
@@ -33,7 +34,6 @@ import os
 from pathlib import Path
 import re
 import shutil
-import signal
 import sys
 import stat
 import tarfile
@@ -41,7 +41,7 @@ import time
 
 # Only security/run_program.py may start a program.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from deploy import kept, offered, signed, version
+from deploy import kept, left, offered, signed, version
 from security.run_program import ProgramError, run_program
 
 VERSION = re.compile(r"[0-9a-f]{40}")
@@ -51,10 +51,6 @@ READER_USER = 491  # The number of hue-reader in deploy/house.sysusers.
 LIMIT = 200 * 1024 * 1024
 SUM = re.compile(r"[0-9a-f]{64}")
 MACHINE = 1  # The form of this machine: its units, users and folders. It grows when a version can notice a change.
-RELEASE_ERROR = "release.json is not the one of this commit"
-MISSING = "the list of the commits that were here is missing, and the owner has to say which one was the last"
-AFTER = "this commit does not come after the last one that was here"
-INPUT_ERROR = "the input is not the expected tar file"
 
 class Problem(Exception):
     pass
@@ -121,12 +117,6 @@ def wait_for(base, lock):
         time.sleep(0.2)
     raise Problem("another command of this program has been at work for 15 minutes")
 
-def take_finished(last, note):
-    if note["command"] != "take":
-        return False
-    history = read_taken(last)
-    return bool(history) and history[-1] == note["to"]
-
 def need(is_so):
     if not is_so:
         raise ValueError
@@ -134,7 +124,7 @@ def need(is_so):
 def check_form(note):
     need(isinstance(note, dict) and set(note) == {"command", "now", "before", "to", "made"})
     now, before, to, made = note["now"], note["before"], note["to"], note["made"]
-    need(note["command"] in ("put", "take", "back", "yes") and type(made) is bool and to is not None)
+    need(note["command"] in ("put", "back", "yes") and type(made) is bool and to is not None)
     need(all(isinstance(name, str) and VERSION.fullmatch(name) for name in (now, before, to) if name is not None))
     need(now != before if now else before is None)
     need(not made or to not in (now, before))
@@ -143,7 +133,7 @@ def check_form(note):
 def is_folder(path):
     return path.is_dir() and not path.is_symlink()
 
-def check_place(base, last, note):
+def check_place(base, note):
     """Every state that a command or a way back can leave is right, and nothing else."""
     now, before, to = note["now"], note["before"], note["to"]
     need(all(is_folder(base / name) for name in (now, before) if name))
@@ -152,9 +142,8 @@ def check_place(base, last, note):
     runs = selected(base, "now")
     need(runs in (now, to) and selected(base, "before") in (before, now))
     need(runs != to or there)
-    need(runs == to or not take_finished(last, note))
 
-def read_undo(base, last):
+def read_undo(base):
     path = base / ".undo"
     if not os.path.lexists(path):
         return None
@@ -162,12 +151,20 @@ def read_undo(base, last):
         need(stat.S_ISREG(path.lstat().st_mode))
         note = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique)
         check_form(note)
-        check_place(base, last, note)
+        check_place(base, note)
         return note
     except (Problem, OSError, ValueError):
         raise Problem(".undo does not fit what lies here") from None
 
-def end_command(base):
+def end_command(base, last):
+    """The command has seen how it ends. What it leaves is written down for look (left.py), and then the note goes. When
+    that cannot be written, no version goes back for it. Then look complains, and somebody has to see to the disk."""
+    note = json.loads((base / ".undo").read_text(encoding="utf-8"))
+    made = note["to"] if note["made"] else None
+    try:
+        left.write(last, base, made)
+    except (OSError, version.Wrong) as error:
+        print(f"What this command leaves cannot be written down ({error}), and look will say so.", file=sys.stderr)
     (base / ".undo").unlink(missing_ok=True)
     sync_dir(base)
 
@@ -444,155 +441,32 @@ def unwell(services, port, name):
     if wrong is None:
         services.same_settings()
     return wrong
-def git_id(kind, body):
-    return hashlib.sha1(kind + b" " + str(len(body)).encode() + b"\0" + body, usedforsecurity=False).hexdigest()
-def tree_entry(data, wanted):
-    at, found = 0, None
-    while at < len(data):
-        space, zero = data.find(b" ", at), data.find(b"\0", at)
-        if space < 0 or zero < space or zero + 21 > len(data):
-            raise Problem(RELEASE_ERROR)
-        mode, name = data[at:space], data[space + 1:zero]
-        if not re.fullmatch(b"[0-7]+", mode) or not name or b"/" in name:
-            raise Problem(RELEASE_ERROR)
-        if name == wanted:
-            if found is not None:
-                raise Problem(RELEASE_ERROR)
-            found = mode, data[zero + 1:zero + 21]
-        at = zero + 21
-    return found
 def unique(pairs):
     if len(pairs) != len(dict(pairs)):
         raise ValueError("duplicate field")
     return dict(pairs)
-def read_take(folder):
-    data = (folder / "commits").read_bytes()
-    commits, at = [], 0
-    while at < len(data):
-        zero = data.find(b"\0", at)
-        if zero < 0 or not re.fullmatch(rb"commit [0-9]+", data[at:zero]):
-            raise Problem("commits does not contain git commit objects")
-        start, end = zero + 1, zero + 1 + int(data[at + 7:zero])
-        if end > len(data):
-            raise Problem("commits does not contain git commit objects")
-        body = data[start:end]
-        commits.append((git_id(b"commit", body), body))
-        at = end
-    if not commits:
-        raise Problem("commits does not contain git commit objects")
-    trees = [(folder / f"tree-{n}").read_bytes() for n in (1, 2, 3)]
-    numbers = [git_id(b"tree", tree) for tree in trees]
-    release = (folder / "release.json").read_bytes()
-    expected = (
-        (b"services", b"40000", numbers[1]),
-        (b"house", b"40000", numbers[2]),
-        (b"release.json", b"100644", git_id(b"blob", release)),
-    )
-    if commits[0][1].split(b"\n", 1)[0] != f"tree {numbers[0]}".encode():
-        raise Problem(RELEASE_ERROR)
-    for tree, (name, mode, number) in zip(trees, expected, strict=True):
-        if tree_entry(tree, name) != (mode, bytes.fromhex(number)):
-            raise Problem(RELEASE_ERROR)
-    try:
-        document = json.loads(release.decode(), object_pairs_hook=unique)
-        if set(document) != {"programs", "panel"}:
-            raise ValueError
-        for key in ("programs", "panel"):
-            item = document[key]
-            if set(item) != {"commit", "sha256"}:
-                raise ValueError
-            if not isinstance(item["commit"], str) or not VERSION.fullmatch(item["commit"]):
-                raise ValueError
-            if not isinstance(item["sha256"], str) or not SUM.fullmatch(item["sha256"]):
-                raise ValueError
-    except (AttributeError, KeyError, TypeError, ValueError, UnicodeError) as error:
-        raise Problem("release.json does not have the expected form") from error
-    return commits, [document[key]["sha256"] for key in ("programs", "panel")]
-def receive(folder):
-    names = "commits tree-1 tree-2 tree-3 release.json programs.tar.gz panel.tar.gz".split()
-    limits = [4 * 1024 * 1024] * 4 + [4096, LIMIT, LIMIT]
-    seen = 0
-    with tarfile.open(fileobj=sys.stdin.buffer, mode="r|") as tar:
-        for member in tar:
-            if seen == len(names) or member.name != names[seen] or not member.isfile():
-                raise Problem(INPUT_ERROR)
-            if member.size < 0 or member.size > limits[seen]:
-                raise Problem(INPUT_ERROR)
-            source = tar.extractfile(member)
-            with source, (folder / names[seen]).open("xb") as output:
-                shutil.copyfileobj(source, output, 1024 * 1024)
-            seen += 1
-    if seen != len(names):
-        raise Problem(INPUT_ERROR)
-def check_last_folder(folder):
-    try:
-        info = os.lstat(folder)
-    except OSError:
-        raise Problem("the folder of the list has to belong to root, and nobody else may write into it") from None
-    if not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022:
-        raise Problem("the folder of the list has to belong to root, and nobody else may write into it")
-def read_taken(folder):
-    try:
-        fd = os.open(folder / "taken", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-        with os.fdopen(fd, "rb") as source:
-            info = os.fstat(source.fileno())
-            if not stat.S_ISREG(info.st_mode) or info.st_uid or info.st_nlink != 1 or info.st_mode & 0o022:
-                return None
-            lines = source.read().decode("ascii").splitlines()
-        if not lines or any(not VERSION.fullmatch(line) for line in lines) or len(lines) != len(set(lines)):
-            return None
-        return lines
-    except (OSError, UnicodeError):
-        return None
-def save_taken(folder, lines):
-    temporary = folder / ".taken-new"  # Always this name, so the next command writes over what a stopped one has left.
-    place = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
-    with os.fdopen(place, "w", encoding="ascii") as output:
-        output.write("".join(f"{line}\n" for line in lines))
-        output.flush()
-        os.fsync(output.fileno())
-    os.replace(temporary, folder / "taken")
-    sync_dir(folder)
-def check_chain(commits, history):
-    ids = [number for number, _ in commits]
-    if ids[0] in history or ids[-1] != history[-1] or ids.count(history[-1]) != 1:
-        raise Problem(AFTER)
-    for (_, body), (parent, _) in zip(commits, commits[1:], strict=False):
-        head = body.split(b"\n\n", 1)[0]
-        line = next((line for line in head.split(b"\n") if line.startswith(b"parent ")), b"")
-        if line != b"parent " + parent.encode():
-            raise Problem(AFTER)
-def put_back(base, last, note):
-    """Selects what was selected before that command. True when it had come to its end after all."""
-    finished = take_finished(last, note)
-    if finished or note["now"] is None:  # This word is only about the very first version.
-        (base / ".first-take").unlink(missing_ok=True)
-    if not finished:
-        set_link(base, "before", note["before"])
-        set_link(base, "now", note["now"])
-    return finished
+def put_back(base, note):
+    """Selects what was selected before that command."""
+    set_link(base, "before", note["before"])
+    set_link(base, "now", note["now"])
 
 def take_away(base, note):
     """The version that the command has brought, when it was not there before."""
     if note["made"]:
         remove_version(base, base / note["to"])
 
-def settle(base, last, note):
+def settle(base, note):
     """At the start of the machine, before the programs. The note stays until a command has heard from the house."""
-    if put_back(base, last, note):
-        end_command(base)
-        return
+    put_back(base, note)
     take_away(base, note)
     print(f"The last command did not come to a good end, so {note['now'] or 'no version'} is selected again.")
 
 def recover(base, last, port, services, note, although_silent):
     """Before every command that changes something. It goes on only when the version of before is well."""
     old = note["now"]
-    if old is None and not take_finished(last, note) and not services.stop():
+    if old is None and not services.stop():
         raise Problem("the last command did not come to a good end, and its programs cannot be stopped")
-    if put_back(base, last, note):
-        end_command(base)
-        return
+    put_back(base, note)
     why = unwell(services, port, old) if old else None
     if why and not although_silent:
         raise Problem(f"the last command did not come to a good end, {old} is selected again, "
@@ -602,53 +476,8 @@ def recover(base, last, port, services, note, although_silent):
         return
     take_away(base, note)
     print(f"The last command did not come to a good end, so {old or 'no version'} is selected again.")
-    end_command(base)
+    end_command(base, last)
 
-def take(base, last, port, services):
-    check_last_folder(last)
-    folder = base / f".incoming-{os.getpid()}"
-    folder.mkdir(mode=0o700)
-    try:
-        def too_late(signum, frame):
-            raise Problem("what arrives has taken longer than ten minutes")
-        previous_handler = signal.signal(signal.SIGALRM, too_late)
-        signal.alarm(600)
-        try:
-            receive(folder)
-        finally:
-            signal.alarm(0)
-            signal.signal(signal.SIGALRM, previous_handler)
-        commits, sums = read_take(folder)
-        name, current = commits[0][0], selected(base, "now")
-        history = read_taken(last)
-        if history is None:
-            if current is not None or os.path.lexists(last / "taken"):
-                raise Problem(MISSING)
-            if len(commits) != 1:
-                raise Problem(AFTER)
-        else:
-            check_chain(commits, history)
-        code, seen = put(base, port, services, [
-            name, str(folder / "programs.tar.gz"), sums[0], str(folder / "panel.tar.gz"), sums[1],
-        ], command="take")
-        pending = base / ".first-take"
-        if current is None and selected(base, "now") == name:
-            pending.write_text(name, encoding="ascii")
-        if code == 0:
-            save_taken(last, (history or []) + [name])
-            pending.unlink(missing_ok=True)
-        return code, seen
-    finally:
-        shutil.rmtree(folder, ignore_errors=True)
-def last_was(folder, name):
-    check_last_folder(folder)
-    if not VERSION.fullmatch(name):
-        raise Problem("COMMIT must be exactly 40 lowercase hexadecimal characters")
-    print(f"This replaces taken with the single line {name}; enter yes to confirm.")
-    if sys.stdin.readline().strip() != "yes":
-        raise Problem("last-was was not confirmed; taken is unchanged")
-    save_taken(folder, [name])
-    print("The one last commit that was here is now recorded.")
 def offer(base, arriving):
     """One parcel at a time, with a lock of its own. The others have to wait only while it is judged."""
     with lock_file(base, ".offer.lock") as offer_lock:
@@ -778,21 +607,14 @@ def back(base, port, services, arriving):
     print(f"{says} answers again.", file=sys.stderr)
     return 1, True
 
-def shows(base, arriving, port=8080, last=Path("/var/lib/house-last")):
+def shows(base, arriving):
     running, before = selected(base, "now"), selected(base, "before")
-    pending = base / ".first-take"
-    stopped = os.path.lexists(base / ".undo")
-    if not stopped and running and pending.exists() and not os.path.lexists(last / "taken"):
-        if pending.read_text(encoding="ascii") == running and alive(port):
-            check_last_folder(last)
-            save_taken(last, [running])
-            pending.unlink()
     others = [p.name for p in versions(base) if p.name not in {running, before}]
     print(f"Running now: {running or 'nothing'}.")
     print(f"Before: {before or 'nothing'}.")
     print(f"Others: {', '.join(others) if others else 'none'}.")
     try:
-        note = read_undo(base, last)
+        note = read_undo(base)
     except Problem:
         print(".undo does not fit what lies here.")
         return
@@ -837,7 +659,7 @@ def is_wanted(settings, unit):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--at", default="/opt/house", help="release folder (default: /opt/house)")
-    parser.add_argument("--last", default="/var/lib/house-last", help="folder for the taken file")
+    parser.add_argument("--last", default="/var/lib/house-last", help="folder on the second disk")
     parser.add_argument("--port", type=int, default=8080, help="port of the house at 127.0.0.1 (default: 8080)")
     parser.add_argument("--systemctl", default="/usr/bin/systemctl", help="the full path of systemctl")
     parser.add_argument("--no-units", action="store_true", help="do not call systemctl")
@@ -851,18 +673,16 @@ def main():
     parser.add_argument("--looks", type=int, default=492, help="the number of the user who looks at signatures")
     parser.add_argument("--although-silent", action="store_true",
                         help="go on although the version of before gives no sign of life; only for a person")
-    parser.add_argument(
-        "command", choices=("put", "offer", "yes", "back", "shows", "take", "last-was", "settle", "wanted")
-    )
+    parser.add_argument("command", choices=("put", "offer", "yes", "back", "shows", "settle", "wanted"))
     parser.add_argument("words", nargs="*")
     args = parser.parse_args()
-    if args.although_silent and args.command not in ("put", "take", "yes", "back"):
-        parser.error("--although-silent goes only with put, take, yes and back")
-    expected = {"put": 5, "yes": 2, "last-was": 1, "wanted": 1}.get(args.command, 0)
+    if args.although_silent and args.command not in ("put", "yes", "back"):
+        parser.error("--although-silent goes only with put, yes and back")
+    expected = {"put": 5, "yes": 2, "wanted": 1}.get(args.command, 0)
     if len(args.words) != expected:
         parser.error(
-            "put needs NAME PROGRAMS SHA256 PANEL SHA256; yes needs NUMBER CHECKSUM; last-was needs COMMIT; "
-            "wanted needs UNIT; offer, take, back, shows and settle need no arguments"
+            "put needs NAME PROGRAMS SHA256 PANEL SHA256; yes needs NUMBER CHECKSUM; wanted needs UNIT; "
+            "offer, back, shows and settle need no arguments"
         )
     if not Path(args.systemctl).is_absolute():
         parser.error("--systemctl needs a full path")
@@ -889,31 +709,27 @@ def main():
             elif not lock_now(lock):
                 raise Problem("another command of this program is at work")
             if args.command == "shows":
-                shows(base, arriving, args.port, last)
+                shows(base, arriving)
                 return 0
-            note = read_undo(base, last)
+            note = read_undo(base)
             if args.command == "settle":
                 cleanup(base)
                 if note:
-                    settle(base, last, note)
+                    settle(base, note)
                 return 0
             # They are read once, and before anything changes. So they stay the same for the whole command.
             services = Services(base, systemctl, Path(args.proc).absolute(), Path(args.groups).absolute(), settings)
             cleanup(base)
             if note:
                 recover(base, last, args.port, services, note, args.although_silent)
-            if args.command == "last-was":
-                return last_was(last, args.words[0])
             if args.command == "put":
                 code, seen = put(base, args.port, services, args.words)
-            elif args.command == "take":
-                code, seen = take(base, last, args.port, services)
             elif args.command == "yes":
                 code, seen = yes(base, args.port, services, args.words, arriving)
             else:
                 code, seen = back(base, args.port, services, arriving)
             if seen:
-                end_command(base)
+                end_command(base, last)
             return code
     except (Problem, OSError, ValueError, tarfile.TarError, version.Wrong, signed.NotSigned) as error:
         print(f"Refused or interrupted: {error}; use shows to see what is selected now.", file=sys.stderr)

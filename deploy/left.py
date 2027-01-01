@@ -15,9 +15,7 @@ from deploy import version
 LIMIT = 16 * 1024 * 1024
 VERSION = re.compile(r"[0-9a-f]{40}")
 # What the commands themselves put beside the versions.
-OWN = (
-    ".undo", ".waiting", ".release.", ".offer.", ".staging-", ".switch-", ".incoming-", ".counter.json.", ".first-take",
-)
+OWN = (".undo", ".waiting", ".release.", ".offer.", ".staging-", ".switch-", ".incoming-", ".counter.json.")
 FIELDS = (("mode", "has other rights"), ("uid", "belongs to another user"), ("gid", "belongs to another group"),
           ("xattrs", "has another access list"), ("content", "has other content"))
 

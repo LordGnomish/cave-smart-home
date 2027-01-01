@@ -92,7 +92,7 @@ def part_one(args, out):
 
 
 def part_two(args, out):
-    note = house_release.read_undo(args.at, args.last)
+    note = house_release.read_undo(args.at)
     moves = note["to"] if note else None
     out.extend(left.look(args.last, args.at, moves))
     if note:

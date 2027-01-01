@@ -10,16 +10,6 @@ class Settle(Line):
         """`settle` ends with a 0 and says this."""
         self.assertEqual(self.good("settle").strip(), says)
 
-    def stopped_take(self, written=False):
-        """The very first `take` is stopped as soon as `now` leads to it, or as soon as its number is written down."""
-        made = self.version("one")
-        given, kept, step = self.take_input(made), self.keep(), 0
-        while self.now() != made.name or (written and made.name not in self.taken()):
-            step += 1
-            self.back_to(kept)
-            self.assertEqual(self.steps("take", given=given, number=step, when="after"), (-9, None))
-        return made
-
     def test_a_stopped_put(self):
         self.stopped_put()
         old, new = self.chain[1].name, self.chain[2].name
@@ -31,19 +21,17 @@ class Settle(Line):
         self.good(*self.put_words(self.chain[2]))
         self.assertEqual((self.now(), self.note()), (new, False))
 
-    def test_the_very_first_take(self):
-        made = self.stopped_take()
+    def test_the_very_first_put(self):
+        made = self.version("one")
+        words, kept, step = self.put_words(made), self.keep(), 0
+        while self.now() != made.name:
+            step += 1
+            self.back_to(kept)
+            self.assertEqual(self.steps(*words, number=step, when="after"), (-9, None))
         self.settle(SELECTED % "no version")
-        self.assertEqual((self.now(), self.taken(), list(self.at.glob("[0-9a-f]*")), self.note()), (None, [], [], True))
-        self.good("take", given=self.take_input(made))
-        self.assertEqual((self.now(), self.taken(), self.note()), (made.name, [made.name], False))
-
-    def test_a_take_that_had_come_to_its_end(self):
-        made = self.stopped_take(written=True)
-        before = self.versions_only()
-        self.assertTrue(self.note())
-        self.settle()
-        self.assertEqual((self.state(), self.now(), self.note()), (before, made.name, False))
+        self.assertEqual((self.now(), list(self.at.glob("[0-9a-f]*")), self.note()), (None, [], True))
+        self.good(*words)
+        self.assertEqual((self.now(), self.note()), (made.name, False))
 
     def test_without_a_note(self):
         for seeds in ((), ("one", "two")):
@@ -59,9 +47,9 @@ class Settle(Line):
         for text in ("{", good.replace(self.chain[1].name, "0" * 40)):
             (self.at / ".undo").write_text(text)
             before = self.state()
-            for words in (["settle"], ["back"], ["last-was", "0" * 40], self.put_words(self.chain[2])):
+            for words in (["settle"], ["back"], ["yes", 1, "0" * 64], self.put_words(self.chain[2])):
                 with self.subTest(text=text[:9], command=words[0]):
-                    done = self.call(*words, given=b"yes\n")
+                    done = self.call(*words)
                     self.assertEqual((done.code, ".undo does not fit" in done.says), (1, True), done.says)
                     self.assertEqual(self.state(), before)
 
@@ -96,8 +84,7 @@ class Settle(Line):
         self.stopped_put()
         stopped, old = self.keep(), self.chain[1].name
         self.dead = {old}
-        words = {"put": self.put_words(self.version("four")), "back": ["back"], "take": ["take"],
-                 "last-was": ["last-was", old]}
+        words = {"put": self.put_words(self.version("four")), "back": ["back"], "yes": ["yes", 1, "0" * 64]}
         for settled in (False, True):
             for name, command in words.items():
                 with self.subTest(command=name, settled=settled):
@@ -105,55 +92,47 @@ class Settle(Line):
                     if settled:
                         self.settle(SELECTED % old)
                     for _ in range(2):
-                        done = self.call(*command, given=b"yes\n")
+                        done = self.call(*command)
                         self.assertEqual((done.code, SILENT % old in done.says), (1, True), done.says)
-                        self.assertEqual((self.now(), self.taken(), self.note()), (old, [], True))
+                        self.assertEqual((self.now(), self.note()), (old, True))
         self.dead = set()
         self.good(*words["put"])
         self.assertEqual((self.now(), self.note()), (self.chain[3].name, False))
 
     def test_the_disk_fails_on_the_way_back(self):
+        """Only a list that cannot be written stops nothing, and then the command says so."""
         kept = self.stopped_put()
         stopped = self.keep()
         _, steps = self.steps("back")
         right = self.versions_only()
         self.back_to(kept)
         before = self.versions_only()
-        held = 0
+        held, lists = 0, 0
         for step in range(1, steps + 1):
             with self.subTest(step=step):
                 self.back_to(stopped)
-                end, _ = self.steps("back", number=step, when="fails")
+                done = self.call("back", number=step, when="fails")
                 self.check_folders()
                 held += self.note()
                 if not self.note():  # Either nothing has begun yet after the way back, or everything is done.
                     self.assertIn(self.versions_only(), (before, right))
-                self.assertEqual(end, 0 if step == 1 else 1)
+                no_list = "What this command leaves cannot be written down" in done.says
+                self.assertEqual(done.code, 0 if step == 1 or no_list else 1, done.says)
+                lists += no_list
                 self.good("back")
         self.assertGreater(held, 10)
+        self.assertEqual(lists, 6)  # The list of the way back and the one of the command, each with three steps.
 
     def test_shows_changes_nothing_while_there_is_a_note(self):
-        made = self.version("one")
-        given, kept = self.take_input(made), self.keep()
-        _, steps = self.steps("take", given=given)
+        words, kept = self.put_words(self.version("one")), self.keep()
+        _, steps = self.steps(*words)
         noted = 0
         for step in range(1, steps + 1):
             self.back_to(kept)
-            self.steps("take", given=given, number=step, when="after")
+            self.steps(*words, number=step, when="after")
             before = self.state()
             if self.note():
                 noted += 1
                 self.assertIn("goes back to no version.", self.good("shows"))
                 self.assertEqual(self.state(), before, step)
         self.assertGreater(noted, 5)
-
-    def test_the_owner_names_the_last_one_after_a_stopped_take(self):
-        self.there("one", taken=True)
-        old, made = self.chain[0].name, self.version("two")
-        given, kept, step = self.take_input(made), self.keep(), 0
-        while self.now() != made.name:
-            step += 1
-            self.back_to(kept)
-            self.steps("take", given=given, number=step, when="after")
-        self.good("last-was", made.name, given=b"yes\n")
-        self.assertEqual((self.now(), self.taken(), self.note()), (old, [made.name], False))

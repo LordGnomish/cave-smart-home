@@ -17,6 +17,7 @@ configuration is required to exercise the reference.
 - [Build and test](docs/build-and-test.md) — reproducible reference quickstart,
   conditional Rattle build prerequisites, evidence and known limitations.
 - [Architecture](docs/architecture.md) and [capability roadmap](docs/capability-roadmap.md).
+- [Release of a version](docs/release.md) and [from a merge to the running house](docs/from-merge-to-house.md).
 - [Contributing adapters](CONTRIBUTING.md) and [external input schema](examples/config.schema.json).
 
 ## Evidence at a glance

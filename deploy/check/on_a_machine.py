@@ -2,9 +2,11 @@
 import contextlib
 import grp
 import http.client
+import json
 import os
 from pathlib import Path
 import pwd
+import shutil
 import socket
 import sys
 import tarfile
@@ -83,10 +85,19 @@ def preamble():
     # The trials that follow stop and break things, so they begin only where this file is.
     Path("/run/house-trial").write_text("This machine is thrown away after the trial.\n")
     return "both disks, caddy and nft are there"
-def make_things(tmp, house, reader, sums):
+def make_certificate(tmp):
     run(["/usr/bin/openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj",
          "/CN=home.example.com", "-addext", "subjectAltName=DNS:home.example.com",
          "-keyout", str(tmp / "home.key"), "-out", str(tmp / "home.crt")], timeout=60)
+    return f"for home.example.com, in {tmp}"
+def take_version(tmp, folder, sums):
+    """Both archives as they go out, with the checksums out of version.json. put compares them once more."""
+    parts = json.loads((folder / "version.json").read_text())["parts"]
+    for name in ("programs", "panel"):
+        shutil.copyfile(folder / f"{name}.tar.gz", tmp / f"{name}.tar.gz")
+        sums[f"{name}.tar.gz"] = parts[name]["sha256"]
+    return f"out of {folder}, with the checksums of its version.json"
+def make_things(tmp, house, reader, sums):
     panel = tmp / "panel"
     (panel / "_app" / "immutable").mkdir(parents=True)
     for path, word in (("index.html", "front"), ("new.html", "new"), ("_app/immutable/first.js", "first")):
@@ -95,7 +106,7 @@ def make_things(tmp, house, reader, sums):
     pack(tmp / "panel.tar.gz", [(panel / p, p) for p in ("index.html", "new.html", "_app/immutable/first.js")])
     for name in ("programs.tar.gz", "panel.tar.gz"):
         sums[name] = run(["/usr/bin/sha256sum", str(tmp / name)], timeout=30).stdout.split()[0]
-    return f"certificate for home.example.com, panel, archives and checksums in {tmp}"
+    return f"made in {tmp}, with a panel of their own"
 def sysusers():
     put("house.sysusers", "/etc/sysusers.d/house.conf")
     run(["/usr/bin/systemd-sysusers"], timeout=120)
@@ -123,12 +134,13 @@ def services():
     files = sorted(DEPLOY.glob("*.service"))
     for path in files:
         run(["/usr/bin/install", "-D", "-m", "0644", str(path), f"/etc/systemd/system/{path.name}"], timeout=30)
-    parts = "house_release", "kept", "offered", "parcel", "signed", "version"
+    run(["/usr/bin/install", "-m", "0644", str(DEPLOY / "house-look.timer"), "/etc/systemd/system/"], timeout=30)
+    parts = "by_key", "house_look", "house_release", "kept", "left", "loaded", "offered", "parcel", "signed", "version"
     for path in (*(f"deploy/{name}.py" for name in parts), "security/run_program.py"):
         run(["/usr/bin/install", "-D", "-m", "0644", str(ROOT / path), f"/usr/local/lib/house/{path}"], timeout=30)
     run(["/usr/bin/systemctl", "daemon-reload"], timeout=60)
-    run(["/usr/bin/systemctl", "enable", "house.service"], timeout=60)
-    return f"{len(files)} service files and the release program installed, house enabled"
+    run(["/usr/bin/systemctl", "enable", "house.service", "house-look.timer"], timeout=60)
+    return f"{len(files)} service files, one timer and the programs installed, house enabled"
 def caddy_unit():
     try:
         pwd.getpwnam("caddy")
@@ -180,6 +192,23 @@ def release(tmp, sums):
     if result.returncode != 1 or any(command not in output for command in commands):
         raise StepError("the first put did not end with 1 and name both commands")
     return f"release {NAME} put ended with 1 and named both commands"
+def the_look():
+    """This machine is right now. Two looks see no change, one of them later, and the service of the look runs too."""
+    look = ["/usr/bin/python3", "-I", "-B", "/usr/local/lib/house/deploy/house_look.py"]
+    Path("/etc/house/owner.list").write_text("house/settings.json\nhouse/lamps.json\nhouse/home.json\ncaddy/\n")
+    run([*look, "installed"], timeout=120)
+    for pause in (0, 20):
+        time.sleep(pause)
+        said = run([*look, "look"], timeout=120).stdout
+        if said != "Everything is as it was left.\n":
+            raise StepError(f"the look says: {said}")
+    # The service has fewer rights than this program. So what it cannot read is seen only here.
+    run(["/usr/bin/systemctl", "start", "house-look.service"], timeout=240)
+    run(["/usr/bin/journalctl", "--sync"], timeout=60)
+    words = ["/usr/bin/journalctl", "--quiet", "--no-pager", "-u", "house-look.service", "-p", "notice", "-o", "cat"]
+    if said := run(words, timeout=60).stdout:
+        raise StepError(f"the service of the look says: {said}")
+    return "two looks and the service find that everything is as it was left"
 def running():
     active = run(["/usr/bin/systemctl", "is-active", "house.service", "caddy.service"], timeout=30).stdout.split()
     if active != ["active", "active"]:
@@ -195,21 +224,26 @@ def running():
         time.sleep(2)
     raise StepError("nobody answers at 127.0.0.1, port 8080 or port 443")
 def main(argv):
-    if len(argv) != 3:
-        print("usage: sudo python3 -I deploy/check/on_a_machine.py HOUSE HUE_READER")
+    if len(argv) not in (2, 3):
+        print("usage: sudo python3 -I deploy/check/on_a_machine.py HOUSE HUE_READER, or FOLDER with a version in it")
         return 2
     if os.geteuid() != 0 or os.path.lexists("/opt/house") or "house" in {e.pw_name for e in pwd.getpwall()}:
         print("no refuse: not root, or /opt/house or the user house is there already")
         return 1
-    pair = [Path(arg).resolve() for arg in argv[1:]]
-    if not all(path.is_file() for path in pair):
+    given = [Path(arg).resolve() for arg in argv[1:]]
+    if len(given) == 1 and not (given[0] / "version.json").is_file():
+        print("no refuse: there is no version.json in the folder")
+        return 2
+    if len(given) == 2 and not all(path.is_file() for path in given):
         print("no refuse: the two arguments are not built programs")
         return 2
+    both_archives = take_version if len(given) == 1 else make_things
     sums = {}
     with tempfile.TemporaryDirectory(prefix="house-trial-") as name:
         for step_name, work in [
             ("preamble", preamble),
-            ("made things", lambda: make_things(Path(name), *pair, sums)),
+            ("certificate", lambda: make_certificate(Path(name))),
+            ("both archives", lambda: both_archives(Path(name), *given, sums)),
             ("1 sysusers", sysusers), ("2 settings", write_settings), ("3 lamps", write_lamps),
             ("4 bridge", lambda: "nothing, no bridge in this trial"),
             ("5 tmpfiles", tmpfiles), ("6 services", services), ("caddy user and unit", caddy_unit),
@@ -217,7 +251,7 @@ def main(argv):
             ("9 bridge address", lambda: "nothing, no bridge address in this trial"),
             ("10 the release", lambda: release(Path(name), sums)),
             ("11 the book", the_book),
-            ("house and caddy run", running),
+            ("house and caddy run", running), ("13 the look", the_look),
         ]:
             step(step_name, work)
     return 0

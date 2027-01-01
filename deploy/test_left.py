@@ -70,8 +70,7 @@ class Left(unittest.TestCase):
         return found
 
     def test_nothing_has_changed(self):
-        own = (".undo", ".release.lock", ".offer.lock", "counter.json", ".counter.json.new", ".staging-7", ".switch-7",
-               ".first-take")
+        own = (".undo", ".release.lock", ".offer.lock", "counter.json", ".counter.json.new", ".staging-7", ".switch-7")
         for name in own:
             (self.base / name).write_text("x")
         for name in (".waiting", ".incoming-7"):

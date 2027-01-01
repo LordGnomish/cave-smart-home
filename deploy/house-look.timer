@@ -1,0 +1,10 @@
+[Unit]
+Description=Look every five minutes whether the house is as it was left
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+AccuracySec=15s
+
+[Install]
+WantedBy=timers.target

@@ -11,7 +11,6 @@ from deploy.house_release import read_settings
 from deploy.release_trial import COMMIT
 from deploy.release_trial import SYSTEMCTL
 from deploy.release_trial import Line
-from deploy.release_trial import pack
 
 HOUSE = "house.service"
 READER = "hue-reader.service"
@@ -21,10 +20,6 @@ SILENT = "a good end, {} is selected again, and it gives no sign of life ({})"
 class Needed(Line):
     """The reader, the last answer of the house, quiet stops, and --although-silent."""
 
-    def next_command(self):
-        """The one command that starts nothing itself. So it shows best what the way back before it has done."""
-        return self.call("last-was", self.chain[0].name, given=b"yes\n")
-
     def folders(self):
         return sorted(path.name for path in self.at.iterdir() if COMMIT.fullmatch(path.name))
 
@@ -33,13 +28,13 @@ class Needed(Line):
 
     def refuses_until_the_reader_runs(self, old):
         """A new process finds the note. While the reader dies under the version of before, nothing goes on."""
-        there, taken = self.folders(), self.taken()
+        there = self.folders()
         self.plan("reader-dies")
-        done = self.next_command()
+        done = self.refused_yes()
         self.ends(done, 1, True)
         self.assertIn(SILENT.format(old, f"{READER} does not run"), done.says)
-        self.assertEqual((self.now(), self.folders(), self.taken()), (old, there, taken))
-        self.ends(self.next_command(), 0, False)
+        self.assertEqual((self.now(), self.folders()), (old, there))
+        self.ends(self.refused_yes(), 1, False)
         self.assertEqual(self.now(), old)
 
     def test_a_house_without_a_reader(self):
@@ -118,33 +113,8 @@ class Needed(Line):
         done = self.call(*words)
         self.ends(done, 1, True)
         self.assertIn(change, done.says)
-        self.ends(self.next_command(), 0, False)
+        self.ends(self.refused_yes(), 1, False)
         self.assertEqual((self.now(), self.runs()), (self.chain[1].name, {"house": self.chain[1].name}))
-
-    def test_the_settings_change_during_take(self):
-        """Then it is not written down either, so the next command goes back."""
-        self.there("one", "two", taken=True)
-        given, before = self.take_input(self.version("three")), self.taken()
-        self.status = lambda: (self.set_up(), 401)[1]
-        self.ends(self.call("take", given=given), 1, True)
-        self.assertEqual(self.taken(), before)
-        self.ends(self.next_command(), 0, False)
-        self.assertEqual(self.now(), self.chain[1].name)
-
-    def test_the_settings_change_after_take_has_written_it_down(self):
-        """From that moment on the version counts as taken, and a later change has nothing to do with it."""
-        self.there("one", "two", taken=True)
-        kept, made, step = self.keep(), self.version("three"), 0
-        given = self.take_input(made)
-        while made.name not in self.taken():
-            step += 1
-            self.back_to(kept)
-            self.steps("take", given=given, number=step, when="after")
-        self.assertTrue(self.note())
-        self.set_up()
-        self.said()
-        self.ends(self.next_command(), 0, False)
-        self.assertEqual((self.now(), self.said()), (made.name, []))
 
     def test_any_change_of_the_settings_counts(self):
         """Also one that says nothing about the services."""
@@ -153,13 +123,13 @@ class Needed(Line):
         text = path.read_text()
         self.status = lambda: (path.write_text(text + " "), 401)[1]
         self.ends(self.call(*self.put_words(self.version("three"))), 1, True)
-        self.ends(self.next_command(), 0, False)
+        self.ends(self.refused_yes(), 1, False)
 
     def test_the_settings_change_during_the_way_back(self):
         self.stopped_put()
         self.status = lambda: (self.set_up(), 401)[1]
-        self.ends(self.next_command(), 1, True)
-        self.ends(self.next_command(), 0, False)
+        self.ends(self.refused_yes(), 1, True)
+        self.ends(self.refused_yes(), 1, False)
 
     def test_a_reader_that_nobody_wants_has_to_be_over(self):
         self.there("one", "two")
@@ -180,7 +150,7 @@ class Needed(Line):
         """The note of before knows nothing about it. What the settings say at that moment counts."""
         self.stopped_put()
         self.set_up()
-        self.ends(self.next_command(), 0, False)
+        self.ends(self.refused_yes(), 1, False)
         self.assertEqual(self.runs(), {"house": self.chain[1].name})
 
     def test_reader_broken_before_command(self):
@@ -311,11 +281,13 @@ class Needed(Line):
                     done = self.call(*self.put_words(made))
                     self.ends(done, 1, words in noisy)
                     self.assertEqual("Its programs cannot be stopped." in done.says, words in noisy)
-                    before, done = self.state(), self.next_command()
-                    self.assertEqual(done.code, 1 if words in noisy else 0, done.says)
+                    before, done = self.state(), self.refused_yes()
+                    self.assertEqual(done.code, 1, done.says)
                     if words in noisy:
                         self.assertIn("and its programs cannot be stopped", done.says)
                         self.assertEqual(self.state(), before)
+                    else:  # Nothing has to go back, so it is asked about the yes at once.
+                        self.assertIn("Refused or interrupted: no version waits for a yes", done.says)
                     self.left(unit)
 
     def test_the_kernel_shows_nothing(self):
@@ -341,23 +313,22 @@ class Needed(Line):
                 self.assertIn("systemctl does not say what runs", done.says)
 
     def test_flag_only_where_a_version_is_selected(self):
-        self.there("one", "two", taken=True)
+        self.there("one", "two")
         three = self.version("three")
         self.dead.update((self.chain[1].name, three.name))
         self.ends(self.call(*self.put_words(three)), 1, True)
         before = self.state()
-        for words in (["last-was", self.chain[0].name], ["shows"], ["settle"]):
+        for words in (["shows"], ["settle"]):
             with self.subTest(words=words):
-                done = self.call("--although-silent", *words, given=b"yes\n")
+                done = self.call("--although-silent", *words)
                 self.ends(done, 2, True)
-                self.assertIn("--although-silent goes only with put, take, yes and back", done.says)
+                self.assertIn("--although-silent goes only with put, yes and back", done.says)
                 self.assertEqual(self.state(), before)
         kept, four = self.keep(), self.version("four")
-        sent = pack(four.parts(four.content, three.content, self.chain[1].content).items())
-        for words, given, name in ((["back"], b"", self.chain[0].name), (["take"], sent, four.name)):
+        for words, name in ((["back"], self.chain[0].name), (self.put_words(four), four.name)):
             with self.subTest(words=words):
                 self.back_to(kept)
-                done = self.call("--although-silent", *words, given=given)
+                done = self.call("--although-silent", *words)
                 self.ends(done, 0, False)
                 self.assertIn("goes on all the same", done.says)
                 self.assertEqual(self.now(), name)
@@ -378,25 +349,3 @@ class Needed(Line):
                 done = self.call(*self.put_words(self.version(f"new {found}")))
                 self.ends(done, 1, True)
                 self.assertIn("systemctl does not say what runs", done.says)
-
-    def test_take_in_the_middle_of_the_list(self):
-        """It is written down, but it is not the last one. So this take has not come to its end."""
-        self.there("one", "two", "three", taken=True)
-        one, two, three = (made.name for made in self.chain)
-        note = {"command": "take", "now": three, "before": two, "to": one, "made": True}
-        (self.at / ".undo").write_text(json.dumps(note))
-        self.ends(self.next_command(), 0, False)
-        self.assertEqual((self.now(), (self.at / "before").readlink().name), (three, two))
-
-    def test_first_take_that_is_done_stops_nothing(self):
-        """The power goes when the first version is written down, and its note is still there."""
-        made, kept, step = self.version("one"), self.keep(), 0
-        given = self.take_input(made)
-        while not self.taken():
-            step += 1
-            self.back_to(kept)
-            self.steps("take", given=given, number=step, when="after")
-        self.assertTrue(self.note())
-        self.said()
-        self.ends(self.next_command(), 0, False)
-        self.assertEqual((self.now(), self.said()), (made.name, []))

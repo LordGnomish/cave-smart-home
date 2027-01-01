@@ -42,20 +42,15 @@ class EndSeen(Line):
         self.assertTrue(self.note())
         return old, made
 
-    def last_was(self):
-        """The one command that starts nothing itself. So it shows best what the way back before it has done."""
-        return self.call("last-was", self.chain[0].name, given=b"yes\n")
-
-    def ends_well(self, done):
-        self.assertEqual((done.code, self.note()), (0, False), done.says)
+    def went_back(self, done):
+        self.assertEqual((done.code, self.note()), (1, False), done.says)
+        self.assertIn("The last command did not come to a good end, so ", done.says)
 
     def refuses_while(self, old):
         before = self.state()
         put_words = self.put_words(self.version("next"))
-        take_given = self.take_input(self.version("taken-next"))
-        runs = [(put_words, b""), (["back"], b""), (["take"], take_given), (["last-was", old], b"yes\n")]
-        for words, given in runs:
-            done = self.call(*words, given=given)
+        for words in (put_words, ["back"], ["yes", 1, "0" * 64]):
+            done = self.call(*words)
             self.assertEqual(done.code, 1, done.says)
             self.assertIn(f"a good end, {old} is selected again, and it gives no sign of life", done.says)
             self.assertEqual(self.state(), before)
@@ -64,7 +59,7 @@ class EndSeen(Line):
         old, _ = self.failed_put()
         self.refuses_while(old)
         self.dead.discard(old)
-        self.ends_well(self.last_was())
+        self.went_back(self.refused_yes())
 
     def test_back_target_and_old_silent(self):
         self.there("one", "two", "three")
@@ -78,7 +73,7 @@ class EndSeen(Line):
         self.assertTrue(self.note())
         self.refuses_while(old)
         self.dead.discard(old)
-        self.ends_well(self.last_was())
+        self.went_back(self.refused_yes())
 
     def test_although_silent(self):
         old, _ = self.failed_put()
@@ -117,12 +112,12 @@ class EndSeen(Line):
         self.assertIn(f"the next command takes {made.name} away again", done.says)
         self.plan("ignored")
         before = self.state()
-        done = self.last_was()
+        done = self.refused_yes()
         self.assertEqual(done.code, 1, done.says)
         self.assertIn("the last command did not come to a good end, and its programs cannot be stopped", done.says)
         self.assertEqual(self.state(), before)
         self.plan()
-        self.ends_well(self.last_was())
+        self.went_back(self.refused_yes())
         self.assertIsNone(self.now())
         self.assertFalse(self.note())
         self.assertEqual(self.runs(), {})
@@ -168,12 +163,10 @@ class EndSeen(Line):
             ("before leads somewhere and was nowhere", {"now": None, "before": None}, new, older),
             ("now leads to a folder that is gone", {"to": gone}, gone, old),
             ("a version that is a link", {"now": link}, link, older),
-            ("a take that is written down and not selected", {"command": "take"}, old, older),
+            ("a command that is not there any more", {"command": "take"}, new, old),
         ]
         put_words = self.put_words(self.version("more"))
-        given = self.take_input(self.version("and more"))
-        last = (["last-was", old], b"yes\n")
-        commands = [(["settle"], b""), (put_words, b""), (["back"], b""), (["take"], given), last]
+        commands = ["settle"], put_words, ["back"], ["yes", 1, "0" * 64]
         table += [("no file", None, new, old), ("a link", "link", new, old), ("no text", "{", new, old),
                   ("a field is missing", "less", new, old)]
         for what, changes, now, before in table:
@@ -181,7 +174,6 @@ class EndSeen(Line):
                 self.back_to(kept)
                 (self.at / file).write_text("x")
                 (self.at / link).symlink_to(old)
-                (self.last / "taken").write_text(f"{new}\n")
                 self.set_links(now, before)
                 path = self.at / ".undo"
                 if isinstance(changes, dict):
@@ -197,8 +189,8 @@ class EndSeen(Line):
                 (self.at / ".switch-2").write_text("s")
                 (self.at / ".incoming-3").write_text("i")
                 right = self.state()
-                for words, stdin in commands:
-                    done = self.call(*words, given=stdin)
+                for words in commands:
+                    done = self.call(*words)
                     self.assertEqual(done.code, 1, done.says)
                     self.assertIn(".undo does not fit what lies here", done.says)
                     self.assertEqual(self.state(), right)
@@ -263,19 +255,3 @@ class EndSeen(Line):
         thread.join(30)
         self.assertEqual(out["done"].code, 0, out["done"].says)
         self.assertEqual((self.now(), self.note()), (expected, True))
-
-    def test_stopped_put_not_done_even_if_taken_last(self):
-        self.there("one", "two", taken=True)
-        older, newer = self.chain[0], self.chain[1]
-        self.assertEqual(self.taken()[-1], newer.name)
-        self.good("back")
-        self.assertEqual(self.now(), older.name)
-        kept = self.keep()
-        words = self.put_words(newer)
-        step = 0
-        while self.now() != newer.name:
-            step += 1
-            self.back_to(kept)
-            self.assertEqual(self.steps(*words, number=step, when="after"), (-9, None))
-        self.good("settle")
-        self.assertEqual((self.now(), self.note()), (older.name, True))

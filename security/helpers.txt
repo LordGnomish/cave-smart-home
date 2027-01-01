@@ -1,11 +1,13 @@
 # Every tool and every test in Python, sorted. The scanners read them with the rules for tools. A Python file that stands
 # neither here nor among the application modules is red. Whoever adds one names it here.
 contracts/home_2.py
+deploy/check/as_at_home.py
 deploy/check/on_a_machine.py
 deploy/check/then_answers.py
 deploy/check/then_closed.py
 deploy/check/then_lamps.py
 deploy/check/then_settled.py
+deploy/check/together.py
 deploy/house_look.py
 deploy/house_release.py
 deploy/kept.py
@@ -31,10 +33,8 @@ deploy/test_put_refuses.py
 deploy/test_settle.py
 deploy/test_signed.py
 deploy/test_stopped.py
-deploy/test_take_forward.py
-deploy/test_take_list.py
-deploy/test_take_refuses.py
 deploy/test_version.py
+deploy/test_what_is_left.py
 deploy/test_what_is_needed.py
 deploy/test_yes.py
 deploy/version.py

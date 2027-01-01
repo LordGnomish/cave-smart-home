@@ -1,0 +1,34 @@
+[Unit]
+Description=Look whether the house is as it was left
+OnFailure=house-down@house-look.service
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/usr/bin/python3 -I -B /usr/local/lib/house/deploy/house_look.py look --said /run/house-look/said.json
+TimeoutStartSec=240
+# What was said once is not said again before it is over, also over many starts of this service.
+RuntimeDirectory=house-look
+RuntimeDirectoryPreserve=yes
+ProtectSystem=strict
+# It reads every file, sees which program a process runs, and asks the kernel for its rules. It needs no other right.
+# CAP_FOWNER is only for reading too: without it a file of another user cannot be read without changing its time.
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH CAP_FOWNER CAP_SYS_PTRACE CAP_NET_ADMIN
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectHome=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+SystemCallArchitectures=native
+MemoryDenyWriteExecute=yes
+LockPersonality=yes
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+LimitCORE=0

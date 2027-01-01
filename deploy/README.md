@@ -20,10 +20,11 @@ ones have known holes. The Caddy package must create its `caddy` user. Create th
    In a house without a bridge this folder stays empty and the settings have no `readers`. Then the reader never starts.
 5. Install `house.tmpfiles` as `/etc/tmpfiles.d/house.conf` and run `systemd-tmpfiles --create`.
    It fixes the configuration modes: settings root:house 0640, lamps root:root 0644.
-6. Install `house_release.py`, `kept.py`, `offered.py`, `parcel.py`, `signed.py` and `version.py` out of `deploy/`, and
-   `security/run_program.py`, below `/usr/local/lib/house`, in folders with the same names, all root:root 0644.
-   Install all four service files in `/etc/systemd/system`, then run `systemctl daemon-reload` and
-   `systemctl enable house.service`, and with a bridge `hue-reader.service` too.
+6. Install `by_key.py`, `house_look.py`, `house_release.py`, `kept.py`, `left.py`, `loaded.py`, `offered.py`,
+   `parcel.py`, `signed.py` and `version.py` out of `deploy/`, and `security/run_program.py`, below
+   `/usr/local/lib/house`, in folders with the same names, all root:root 0644.
+   Install all service files and `house-look.timer` in `/etc/systemd/system`, then run `systemctl daemon-reload` and
+   `systemctl enable house.service house-look.timer`, and with a bridge `hue-reader.service` too.
    For `offer` and `yes` three more files lie in `/usr/local/lib/house`: `gh`, root:root 0755 (the one of Debian 13 is
    too old, it does not know `attestation`), `roots.jsonl`, which `gh attestation trusted-root` writes, and
    `owner.keys` with one line: `owner namespaces="house-trust" ssh-ed25519 AAAA...`.
@@ -45,7 +46,8 @@ ones have known holes. The Caddy package must create its `caddy` user. Create th
    ```
 10. Choose a new 40-character lowercase hexadecimal NAME and verify both SHA-256 values yourself:
     ```sh
-    python3 /usr/local/lib/house/deploy/house_release.py put NAME programs.tar.gz PROGRAMS_SHA256 panel.tar.gz PANEL_SHA256
+    python3 -I -B /usr/local/lib/house/deploy/house_release.py put NAME \
+        programs.tar.gz PROGRAMS_SHA256 panel.tar.gz PANEL_SHA256
     ```
     The first `put` ends with 1 and names both commands for the next step. A successful later
     command has restarted the units and received 401 or 503 from the house (liveness only).
@@ -56,14 +58,38 @@ ones have known holes. The Caddy package must create its `caddy` user. Create th
     ```
     Then run `caddy validate --envfile /etc/caddy/house.env --config /etc/caddy/Caddyfile` and
     `systemctl restart caddy`; restart it for each new certificate or configuration.
-    `take` reads what the job sends, and `shows` writes the first number down.
     Use `shows` to inspect versions and `back` to reverse a release.
+12. Two keys may speak to this machine from outside, and each one can say only its own few words (`by_key.py`). Install
+    `openssh-server`, and install `house.sshd` as `/etc/ssh/sshd_config.d/00-house.conf`. The name matters: of two files
+    there the first one counts, and some images bring one of their own. Write one line for each key into
+    `/etc/ssh/house.keys`, root:root 0600. The one of the owner needs his finger, so its kind begins with `sk-`:
+    ```text
+    restrict,command="/usr/bin/python3 -I -B /usr/local/lib/house/deploy/by_key.py messenger" ssh-ed25519 AAAA...
+    restrict,command="/usr/bin/python3 -I -B /usr/local/lib/house/deploy/by_key.py owner" sk-ssh-ed25519@... AAAA...
+    ```
+    `sshd -T` has to say `permitrootlogin forced-commands-only`, `passwordauthentication no` and
+    `authorizedkeysfile /etc/ssh/house.keys`. Then run `systemctl restart ssh`. Try both keys with `shows`, and try that
+    `ssh` without a word gets only a no.
+13. Write into `/etc/house/owner.list` what belongs to the home and may change without a word, one path below `/etc` in
+    each line, and a folder with a `/` at its end:
+    ```text
+    house/settings.json
+    house/lamps.json
+    house/home.json
+    caddy/home.crt
+    caddy/home.key
+    ```
+    Then say that this machine is right, and start the look:
+    ```sh
+    python3 -I -B /usr/local/lib/house/deploy/house_look.py installed
+    systemctl start house-look.timer
+    ```
 
 ## How a new version comes
 
 1. The owner signs a `trust.json` with a key that he uses for nothing else:
    `ssh-keygen -Y sign -f KEY -n house-trust trust.json`. It says whom the house believes.
-2. A messenger hands three kinds of parcels (`parcel.py`) to `house_release.py offer`: this `trust.json`, the word of
+2. A messenger (`messenger/`) hands three kinds of parcels to `house_release.py offer`: this `trust.json`, the word of
    the auditor about the newest version, and the version itself. The user `house-looks` looks at each signature,
    without a network. What is right is kept, and **nothing of it runs.** A slow messenger holds up nobody.
 3. `shows` says which version waits, with the whole command for it: `yes NUMBER CHECKSUM` asks everything once more,
@@ -76,14 +102,24 @@ The counter lies in `/var/lib/house-last/counter.json` and in `/opt/house/counte
 neither can be read, nothing new is taken. Then look at the disks first. Take both files away only together with a new
 `trust.json`, whose `begin` says from which number the machine goes on.
 
-At each start something else writes the generation of the machine into `/run/house-release/generation`, one number.
-It grows when the machine or its disks were put back to an earlier day. When it is not the one in the counter, or not
-there, what runs goes on, but `yes` and `back` are refused until the owner signs a new `trust.json` with this
-generation in `begin`.
+At each start something else writes the generation of the machine into `/run/house-release/generation`, one number. It
+grows when the machine or its disks were put back to an earlier day. When it is not the one in the counter, or not
+there, what runs goes on, but `yes` is refused, and so is `back` to a version that came with a `yes`, until the owner
+signs a new `trust.json` with this generation in `begin`.
+
+## When somebody has changed something
+
+`house_look.py look` runs every five minutes and says what is not as the last command has left it, or not as the
+machine was when somebody said `installed`: a file, a link, what runs, what systemd and the kernel have loaded, and
+every file in `/etc` that is not in `owner.list`, also the two keys. It says too when a command does not come to a good
+end, when no word about the newest version has come for three days, and when `trust.json` ends soon. **It repairs
+nothing.** Each thing stands in the journal once as an alarm, and once more when it is over: `journalctl -u
+house-look`. By hand, `python3 -I -B /usr/local/lib/house/deploy/house_look.py look` says all of it at once. After a
+change that you have made on purpose, also after updates of Debian, say `installed` again.
 
 ## When a command did not come to a good end
 
-`put`, `take`, `yes` and `back` leave the file `.undo` in `/opt/house` until they have seen how they end: the version
+`put`, `yes` and `back` leave the file `.undo` in `/opt/house` until they have seen how they end: the version
 that was wanted runs and answers, or the one of before runs again and answers, or, when there was none, nothing runs
 any more. When the settings name the reader (`readers` with its user, 491), it has to run too, under every version, also
 when it had broken down before or its folder is empty. Only the settings can say that a house has no reader. Then the
@@ -98,7 +134,7 @@ stopped. `shows` says so.
 - **Every later command but `shows` and `offer`** does the same first. It goes on only when that version runs and has
   given a sign of life, and until then it refuses. So look first why the version of before is silent.
 - **When you know that it will stay silent,** and the way on is another version, `--although-silent` lets one `put`,
-  `take`, `yes` or `back` go on all the same. `.undo` stays until that command has seen its own end.
+  `yes` or `back` go on all the same. `.undo` stays until that command has seen its own end.
 - **When `.undo` does not fit** what lies there, nothing is changed. Then look at `now`, `before` and the
   folders yourself, and take `.undo` away only when `now` leads to the version that you want.
 
