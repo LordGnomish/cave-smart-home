@@ -1,0 +1,312 @@
+// SPDX-License-Identifier: Apache-2.0
+//! May this command go? The decision about a lamp.
+//!
+//! This only decides. It has no clock, no network, no file and no memory. Whoever asks looks
+//! everything up anew for each question and hands it in. A record that comes out is written down
+//! first, and only then something is sent.
+//!
+//! All moments are in milliseconds, on the clock of the house.
+
+#[cfg(test)]
+mod tests;
+
+ghost { from Rattle.command.types use Lamp, NumberIsUsed, OnItsWay, SameAgain, Taken, Unknown, Waiting };
+
+/// What is wanted of a lamp, and what a lamp shows. A brightness is in hundredths of a percent.
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[total]
+pub enum Light { Off, On, At(u16) }
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[total]
+pub enum Kind { Lamp, Lock, GarageDoor, Alarm, Other }
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Device {
+    pub number: u64,
+    pub kind: Kind,
+    /// The lowest brightness that it can do. `None` if it cannot be dimmed.
+    pub lowest: Option<u16>,
+    pub seen_since_the_start: bool,
+    pub protects_itself: bool,
+    pub last_hand: Option<u64>,
+    /// The place of the newest command for it.
+    pub newest: u64,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Login { pub number: u64, pub person: u64, pub open_until: u64, pub closed_by_the_owner: bool }
+
+/// Everything that is true at the moment of a question.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Moment {
+    pub time: u64,
+    pub login: Option<Login>,
+    /// Whether this person may do this with this device.
+    pub allowed: bool,
+    /// Whether the wish came from our own page or app.
+    pub from_us: bool,
+    /// `None` if nobody knows the device.
+    pub device: Option<Device>,
+    pub maintenance: bool,
+    /// The writer that asks, until when its time runs, and the highest number of all writers.
+    pub writer: u64,
+    pub writes_until: u64,
+    pub highest_writer: u64,
+}
+
+/// What has reached the house.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Command {
+    pub number: u64,
+    pub device: u64,
+    pub wish: Light,
+    /// For how long it wants to hold. It gets ten seconds at the most.
+    pub asks_for: u64,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum State {
+    /// It came in at this moment, and nothing has gone out.
+    Waiting(u64),
+    /// It went out at this moment, and nothing more is known.
+    OnItsWay(u64),
+    /// The device itself has reported what was wanted, or something else.
+    Done, Different,
+    /// Nobody knows what became of it.
+    Unknown,
+}
+
+/// A command that was taken in.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Record {
+    pub number: u64,
+    pub login: u64,
+    pub person: u64,
+    pub device: u64,
+    pub wish: Light,
+    pub asks_for: u64,
+    /// The writer that took it in.
+    pub writer: u64,
+    /// Its place in the order of all commands.
+    pub place: u64,
+    pub holds_until: u64,
+    pub state: State,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Report { pub device: u64, pub time: u64, pub is_only_a_copy: bool, pub shows: Light }
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Answer { Taken(Record), SameAgain(State) }
+
+/// Why the answer is no.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Reason {
+    /// The login has ended, the owner has closed it, or it is not the one of this command.
+    NotLoggedIn,
+    NotAllowed, NotFromUs, NotALamp,
+    /// Something else came in under this number.
+    NumberIsUsed,
+    /// Another writer has a higher number or took this in, or the time of this one is over.
+    NotTheWriter,
+    Maintenance, UnknownDevice, NotSeen, ProtectsItself, WrongBrightness, NoPlaceLeft,
+    /// It went out before, or it is over.
+    NotWaiting,
+    TooLate, NotTheNewest,
+    /// A hand was at the device after the command came in.
+    AHandWasThere,
+}
+
+/// A command has reached the house. `written` is what was written down under its number, and
+/// `last_place` is the last place that was given.
+#[total]
+pub fn take_in(command: Command, now: Moment, written: Option<Record>, last_place: u64) -> Result<Answer, Reason>
+    ensures only_who_may_ask { (answer : _) → result ≡ Ok answer → specs.may_ask now }
+    ensures only_a_lamp { (answer it : _) → result ≡ Ok answer → now.device ≡ Some it → it.kind ≡ Lamp }
+    ensures the_same_again {
+        (old : _) → written ≡ Some old → specs.may_ask now → specs.is_this old command now.login →
+        result ≡ Ok (SameAgain old.state)
+    }
+    ensures nothing_about_another {
+        (old : _) → written ≡ Some old → specs.may_ask now → ¬ (specs.is_this old command now.login) →
+        result ≡ Err NumberIsUsed
+    }
+    ensures never_a_second_record { (new : _) → result ≡ Ok (Taken new) → written ≡ None }
+    ensures it_is_what_was_asked { (new : _) → result ≡ Ok (Taken new) → specs.is_this new command now.login }
+    ensures ten_seconds_at_most { (new : _) → result ≡ Ok (Taken new) → new.holds_until ≤ now.time + 10000 }
+    ensures less_if_it_asks { (new : _) → result ≡ Ok (Taken new) → new.holds_until ≤ now.time + command.asks_for }
+    ensures not_shorter {
+        (new : _) → result ≡ Ok (Taken new) → (new.holds_until ≡ now.time + 10000) ⊎
+        (new.holds_until ≡ now.time + command.asks_for) ⊎ (new.holds_until ≡ 2 ^ 64 - 1)
+    }
+    ensures a_higher_place { (new : _) → result ≡ Ok (Taken new) → last_place < new.place }
+    ensures only_the_writer { (new : _) → result ≡ Ok (Taken new) → specs.may_write now × (new.writer ≡ now.writer) }
+    ensures it_waits_from_now_on { (new : _) → result ≡ Ok (Taken new) → new.state ≡ Waiting now.time }
+    ensures only_what_it_can_do { (new : _) → result ≡ Ok (Taken new) → specs.can_do now command.device command.wish }
+    ensures maintenance_and_protection_win { (new : _) → result ≡ Ok (Taken new) → specs.nothing_forbids_it now }
+    ensures takes_what_is_right {
+        (why : _) → specs.may_ask now → specs.may_write now → specs.can_do now command.device command.wish →
+        specs.nothing_forbids_it now → written ≡ None → last_place < 2 ^ 64 - 1 → result ≢ Err why
+    }
+{
+    let login = who_asks(now)?;
+    if let Some(old) = written {
+        let same = old.number == command.number
+            && old.login == login.number
+            && old.person == login.person
+            && old.device == command.device
+            && old.wish == command.wish
+            && old.asks_for == command.asks_for;
+        only_if(same, Reason::NumberIsUsed)?;
+        return Ok(Answer::SameAgain(old.state));
+    }
+    which_device(now, command.device, command.wish)?;
+    let place = last_place.checked_add(1).ok_or(Reason::NoPlaceLeft)?;
+    Ok(Answer::Taken(Record {
+        number: command.number,
+        login: login.number,
+        person: login.person,
+        device: command.device,
+        wish: command.wish,
+        asks_for: command.asks_for,
+        writer: now.writer,
+        place,
+        holds_until: now.time.saturating_add(command.asks_for.min(10_000)),
+        state: State::Waiting(now.time),
+    }))
+}
+
+/// Something is about to go out to the device. `Ok` is go, with the record as it has to be
+/// written down before. `Err` is never, and why. An old writer then writes nothing. Everybody
+/// else writes down what `what_came` says, so that it stays never.
+#[total]
+pub fn may_go(written: Record, now: Moment) -> Result<Record, Reason>
+    ensures only_who_may_ask { (sent : _) → result ≡ Ok sent → specs.may_ask now × specs.asked_by written now.login }
+    ensures only_a_lamp { (sent it : _) → result ≡ Ok sent → now.device ≡ Some it → it.kind ≡ Lamp }
+    ensures only_what_waits { (sent : _) → result ≡ Ok sent → specs.is_waiting written.state now.time }
+    ensures only_in_its_time { (sent : _) → result ≡ Ok sent → now.time < written.holds_until }
+    ensures only_the_newest { (sent it : _) → result ≡ Ok sent → now.device ≡ Some it → written.place ≡ it.newest }
+    ensures only_the_writer { (sent : _) → result ≡ Ok sent → specs.may_write now × (written.writer ≡ now.writer) }
+    ensures only_what_it_can_do { (sent : _) → result ≡ Ok sent → specs.can_do now written.device written.wish }
+    ensures maintenance_and_protection_win { (sent : _) → result ≡ Ok sent → specs.nothing_forbids_it now }
+    ensures a_hand_wins { (sent : _) → result ≡ Ok sent → specs.no_hand_since written.state now.device }
+    ensures it_is_on_its_way_from_now_on { (sent : _) → result ≡ Ok sent → sent.state ≡ OnItsWay now.time }
+    ensures it_is_still_the_same { (sent : _) → result ≡ Ok sent → specs.the_same_command written sent }
+    ensures goes_when_all_is_right {
+        (why : _) → specs.may_ask now → specs.asked_by written now.login → specs.is_waiting written.state now.time →
+        now.time < written.holds_until → specs.there_is now.device (λ it. written.place ≡ it.newest) →
+        specs.may_write now → written.writer ≡ now.writer → specs.can_do now written.device written.wish →
+        specs.nothing_forbids_it now → specs.no_hand_since written.state now.device → result ≢ Err why
+    }
+{
+    let login = who_asks(now)?;
+    only_if(login.number == written.login && login.person == written.person, Reason::NotLoggedIn)?;
+    let lamp = which_device(now, written.device, written.wish)?;
+    only_if(written.writer == now.writer, Reason::NotTheWriter)?;
+    let State::Waiting(since) = written.state else {
+        return Err(Reason::NotWaiting);
+    };
+    only_if(since <= now.time && now.time - since < 10_000 && now.time < written.holds_until, Reason::TooLate)?;
+    only_if(written.place == lamp.newest, Reason::NotTheNewest)?;
+    only_if(lamp.last_hand.is_none_or(|hand| hand < since), Reason::AHandWasThere)?;
+    Ok(Record { state: State::OnItsWay(now.time), ..written })
+}
+
+/// What became of a command after `may_go` was asked. `step` is how far what this lamp reports may
+/// be away from what was wanted.
+/// `Unknown` is the last word about this command, also when the lamp reports later. What the lamp
+/// does now is what its next report says, and that is what people see.
+#[total]
+#[must_use]
+pub fn what_came(written: Record, now: u64, step: u16, report: Option<Report>) -> Record
+    ensures it_is_still_the_same { specs.the_same_command written result }
+    ensures it_never_waits { (since : _) → result.state ≢ Waiting since }
+    ensures what_is_over_stays { specs.is_over written.state → result ≡ written }
+    ensures what_it_says_is_true {
+        (since : _) → written.state ≡ OnItsWay since → specs.is_true result.state written since now step report
+    }
+{
+    let State::OnItsWay(since) = written.state else {
+        return after_a_restart(written); // It has not gone out, or it is over.
+    };
+    let shown = match report {
+        // No lamp has such a step or shows so much.
+        Some(it) if 10_000 < step || matches!(it.shows, Light::At(shown) if 10_000 < shown) => None,
+        Some(it) if it.device == written.device && !it.is_only_a_copy && since < it.time && it.time <= now => Some(it.shows),
+        _ => None,
+    };
+    let state = match (written.wish, shown) {
+        (Light::Off, Some(Light::Off)) | (Light::On, Some(Light::On | Light::At(_))) => State::Done,
+        (Light::At(wanted), Some(Light::At(shown))) if wanted.abs_diff(shown) <= step => State::Done,
+        // One that is on and does not say how bright it is does not say enough.
+        (_, None) | (Light::At(_), Some(Light::On)) if since <= now && now - since < 5_000 => State::OnItsWay(since),
+        (_, None) | (Light::At(_), Some(Light::On)) => State::Unknown,
+        _ => State::Different,
+    };
+    Record { state, ..written }
+}
+
+/// What a command becomes when the house starts again.
+#[total]
+#[must_use]
+pub fn after_a_restart(written: Record) -> Record
+    ensures it_is_still_the_same { specs.the_same_command written result }
+    ensures it_never_waits { (since : _) → result.state ≢ Waiting since }
+    ensures what_is_over_stays { specs.is_over written.state → result ≡ written }
+    ensures the_rest_is_unknown { ¬ specs.is_over written.state → result.state ≡ Unknown }
+{
+    let state = match written.state {
+        State::Waiting(_) | State::OnItsWay(_) => State::Unknown,
+        over => over,
+    };
+    Record { state, ..written }
+}
+
+#[total]
+fn only_if(this_is_so: bool, reason: Reason) -> Result<(), Reason>
+    ensures { result ≡ cond this_is_so (Ok tt) (Err reason) }
+{
+    if this_is_so { Ok(()) } else { Err(reason) }
+}
+
+/// The login that asks, if it may ask this.
+#[total]
+fn who_asks(now: Moment) -> Result<Login, Reason>
+    ensures yes { (login : _) → result ≡ Ok login → (now.login ≡ Some login) × specs.may_ask now }
+    ensures no { (why : _) → result ≡ Err why → ¬ specs.may_ask now }
+{
+    let login = now.login.ok_or(Reason::NotLoggedIn)?;
+    only_if(!login.closed_by_the_owner && now.time < login.open_until, Reason::NotLoggedIn)?;
+    only_if(now.from_us, Reason::NotFromUs)?;
+    only_if(now.allowed, Reason::NotAllowed)?;
+    only_if(now.device.is_none_or(|it| it.kind == Kind::Lamp), Reason::NotALamp)?;
+    Ok(login)
+}
+
+/// The device that is meant, if this writer may move it now.
+#[total]
+fn which_device(now: Moment, number: u64, wish: Light) -> Result<Device, Reason>
+    ensures yes {
+        (it : _) → result ≡ Ok it →
+        (now.device ≡ Some it) × specs.may_write now × specs.nothing_forbids_it now × specs.can_do now number wish
+    }
+    ensures no {
+        (why : _) → result ≡ Err why → specs.may_write now → specs.nothing_forbids_it now →
+        ¬ specs.can_do now number wish
+    }
+{
+    only_if(now.writer == now.highest_writer && now.time < now.writes_until, Reason::NotTheWriter)?;
+    only_if(!now.maintenance, Reason::Maintenance)?;
+    let device = now.device.ok_or(Reason::UnknownDevice)?;
+    only_if(device.number == number, Reason::UnknownDevice)?;
+    only_if(device.seen_since_the_start, Reason::NotSeen)?;
+    only_if(!device.protects_itself, Reason::ProtectsItself)?;
+    let can_do_it = match (wish, device.lowest) {
+        (Light::At(wanted), Some(lowest)) => 0 < wanted && lowest <= wanted && wanted <= 10_000,
+        (Light::At(_), None) => false,
+        _ => true,
+    };
+    only_if(can_do_it, Reason::WrongBrightness)?;
+    Ok(device)
+}
