@@ -29,6 +29,10 @@ jobs:
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python }}
+      - name: Every test of tests/ and house/check is named in tests/reference.tests, and every name there is a test
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: python -B tests/admission_support.py
       - name: Run reference tests without live services
         env:
           PYTHONDONTWRITEBYTECODE: '1'
