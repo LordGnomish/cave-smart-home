@@ -5,6 +5,7 @@ import tempfile
 import sys
 import unittest
 
+
 from security.run_program import run_program
 from reconcile import load_config, load_fixture, plan
 
@@ -178,6 +179,91 @@ class Wire(unittest.TestCase):
         self.assertEqual(json.loads(replies[2]["result"]["content"][0]["text"]), plan(load_fixture()))
         self.assertIn("error", replies[3])
         self.assertIn("error", replies[4])
+
+
+class TheListOfTheTests(unittest.TestCase):
+    """tests/reference.tests names every test of tests/ and house/check, and a difference is red."""
+
+    ROOT = Path(__file__).resolve().parents[1]
+
+    def setUp(self):
+        self.room = tempfile.TemporaryDirectory()
+        self.addCleanup(self.room.cleanup)
+        self.top = Path(self.room.name)
+        for folder in ("tests", "house/check"):
+            (self.top / folder).mkdir(parents=True)
+        self.write("tests", "test_one", ["test_a", "test_b"])
+        self.write("house/check", "test_two", ["test_c"])
+        self.listing = self.top / "reference.tests"
+        self.lines = ["house/check test_two.Some.test_c", "tests test_one.Some.test_a", "tests test_one.Some.test_b"]
+
+    def write(self, folder, module, names):
+        body = "import unittest\n\n\nclass Some(unittest.TestCase):\n" + "".join(
+            "    def " + name + "(self):\n        pass\n" for name in names)
+        (self.top / folder / (module + ".py")).write_text(body, encoding="utf-8")
+
+    def ask(self, root, listing):
+        """The checker runs as its own program, as the workflow starts it, and says what differs."""
+        run = run_program([sys.executable, "-B", str(self.ROOT / "tests" / "admission_support.py"), str(root), str(listing)],
+                          capture_output=True, text=True, timeout=120)
+        return run.returncode, run.stdout, run.stderr
+
+    def check(self, lines):
+        self.listing.write_text("# a comment\n\n" + "".join(line + "\n" for line in lines), encoding="utf-8")
+        return self.ask(self.top, self.listing)
+
+    def test_the_list_of_this_repository_names_every_test_that_unittest_finds(self):
+        status, out, err = self.ask(self.ROOT, self.ROOT / "tests" / "reference.tests")
+        self.assertEqual((status, err), (0, ""), out + err)
+        self.assertRegex(out, r"\A[1-9][0-9]* tests, and each is in tests/reference.tests\n\Z")
+
+    def test_the_same_tests_as_the_list_are_green(self):
+        self.assertEqual(self.check(self.lines), (0, "3 tests, and each is in tests/reference.tests\n", ""))
+
+    def test_a_test_that_is_gone_is_red(self):
+        self.write("tests", "test_one", ["test_a"])
+        status, _, err = self.check(self.lines)
+        self.assertEqual((status, err), (1, "only in the list: tests test_one.Some.test_b\n"))
+
+    def test_a_whole_file_of_tests_that_is_gone_is_red(self):
+        (self.top / "house/check" / "test_two.py").unlink()
+        status, _, err = self.check(self.lines)
+        self.assertEqual((status, err), (1, "only in the list: house/check test_two.Some.test_c\n"))
+
+    def test_a_test_that_the_list_does_not_name_is_red(self):
+        self.write("tests", "test_one", ["test_a", "test_b", "test_d"])
+        status, _, err = self.check(self.lines)
+        self.assertEqual((status, err), (1, "not in the list: tests test_one.Some.test_d\n"))
+
+    def test_a_test_with_another_name_is_red_both_ways(self):
+        self.write("tests", "test_one", ["test_a", "test_renamed"])
+        status, _, err = self.check(self.lines)
+        self.assertEqual((status, err), (1, "only in the list: tests test_one.Some.test_b\n"
+                                            "not in the list: tests test_one.Some.test_renamed\n"))
+
+    def test_a_file_that_cannot_be_loaded_is_red(self):
+        (self.top / "tests" / "test_broken.py").write_text("this is not python(\n", encoding="utf-8")
+        status, _, err = self.check(self.lines)
+        self.assertEqual(status, 1)
+        self.assertIn("cannot be loaded: tests ", err)
+
+    def test_an_empty_list_is_red(self):
+        status, _, err = self.check([])
+        self.assertEqual(status, 1)
+        self.assertIn("reference.tests names no test", err)
+
+    def test_a_line_twice_is_red(self):
+        status, _, err = self.check(sorted(self.lines + [self.lines[0]]))
+        self.assertEqual((status, err), (1, "named twice: house/check test_two.Some.test_c\n"))
+
+    def test_a_list_that_is_not_sorted_is_red(self):
+        status, _, err = self.check(list(reversed(self.lines)))
+        self.assertEqual((status, err), (1, "reference.tests is not sorted\n"))
+
+    def test_a_list_that_is_not_there_is_red(self):
+        status, _, err = self.ask(self.top, self.top / "missing.tests")
+        self.assertEqual(status, 1)
+        self.assertIn("FileNotFoundError", err)
 
 
 if __name__ == "__main__":
