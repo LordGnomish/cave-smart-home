@@ -1,0 +1,2012 @@
+{
+  "repository": "LordGnomish/cave-smart-home",
+  "base": "f7ebd569d6cf2f84c523fe6691a337d4179f4962",
+  "schema": 1,
+  "paths": [
+    {
+      "path": ".github/pull-request-size.toml",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Pull-request sizing configuration is not program source."
+    },
+    {
+      "path": ".github/workflows/machine.yml",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Workflow configuration is not program source."
+    },
+    {
+      "path": ".github/workflows/native-proof.yml",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Workflow configuration is not program source."
+    },
+    {
+      "path": ".github/workflows/reference-tests.yml",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Workflow configuration is not program source."
+    },
+    {
+      "path": ".github/workflows/release.yml",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Workflow configuration is not program source."
+    },
+    {
+      "path": ".github/workflows/rust.yml",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Workflow configuration is not program source."
+    },
+    {
+      "path": ".github/workflows/security.yml",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Workflow configuration is not program source."
+    },
+    {
+      "path": ".gitignore",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Ignore rules are not program source."
+    },
+    {
+      "path": "BUILD.bazel",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Bazel build configuration is not program source."
+    },
+    {
+      "path": "CONTRIBUTING.md",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Documentation is not program source."
+    },
+    {
+      "path": "LICENSE",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "The licence is not program source."
+    },
+    {
+      "path": "MODULE.bazel",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Bazel module configuration is not program source."
+    },
+    {
+      "path": "MODULE.bazel.lock",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Locked dependency data is not program source."
+    },
+    {
+      "path": "README.md",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Documentation is not program source."
+    },
+    {
+      "path": "adapter_envelope.py",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "migration-debt",
+      "reason": "Product runtime Python is migration debt, not a test.",
+      "gap": "Rattle adapter envelope and reconciliation runtime",
+      "owner": "acting architect role (proposed)",
+      "exit_date": "2027-05-31"
+    },
+    {
+      "path": "answer/BUILD.bazel",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Bazel build configuration is not program source."
+    },
+    {
+      "path": "answer/proofs/Lib.antt",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Proof data is native repository material."
+    },
+    {
+      "path": "answer/specs/Lib.antt",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Specification data is native repository material."
+    },
+    {
+      "path": "answer/src/lib.rt",
+      "mode": "100644",
+      "class": "native",
+      "role": "rattle-source",
+      "reason": "Answer library source is written in Rattle."
+    },
+    {
+      "path": "answer/src/tests.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "rust-test",
+      "reason": "Rust unit tests are temporary-gap test code."
+    },
+    {
+      "path": "contracts/home-2.md",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Contract documentation is not program source."
+    },
+    {
+      "path": "contracts/home_2.py",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "python-test-ci",
+      "reason": "The Python contract checker is test/CI code."
+    },
+    {
+      "path": "contracts/panel-1.json",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Contract data is not program source."
+    },
+    {
+      "path": "decisions/Cargo.lock",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Locked dependency data is not program source."
+    },
+    {
+      "path": "decisions/Cargo.toml",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Rust build configuration is not handwritten program source."
+    },
+    {
+      "path": "decisions/README.md",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Documentation is not program source."
+    },
+    {
+      "path": "decisions/made.list",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "The generation manifest is data, not program source."
+    },
+    {
+      "path": "decisions/rust-toolchain.toml",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Toolchain configuration is not program source."
+    },
+    {
+      "path": "decisions/src/answer.rs",
+      "mode": "100644",
+      "class": "generated",
+      "role": "generated-from-rattle",
+      "reason": "This file is generated from the answer Rattle library.",
+      "made_from": "answer/src/lib.rt",
+      "recipe": "python3 -I scripts/plain_rust.py make"
+    },
+    {
+      "path": "decisions/src/answer/tests.rs",
+      "mode": "100644",
+      "class": "generated",
+      "role": "rust-test",
+      "reason": "After its one generated header line, this generated copy is byte-equal to the handwritten Rust test at answer/src/tests.rs and is not generated from Rattle.",
+      "made_from": "answer/src/tests.rs",
+      "recipe": "python3 -I scripts/plain_rust.py make"
+    },
+    {
+      "path": "decisions/src/hue.rs",
+      "mode": "100644",
+      "class": "generated",
+      "role": "generated-from-rattle",
+      "reason": "This file is generated from the hue Rattle library.",
+      "made_from": "hue/src/lib.rt",
+      "recipe": "python3 -I scripts/plain_rust.py make"
+    },
+    {
+      "path": "decisions/src/hue/tests.rs",
+      "mode": "100644",
+      "class": "generated",
+      "role": "rust-test",
+      "reason": "After its one generated header line, this generated copy is byte-equal to the handwritten Rust test at hue/src/tests.rs and is not generated from Rattle.",
+      "made_from": "hue/src/tests.rs",
+      "recipe": "python3 -I scripts/plain_rust.py make"
+    },
+    {
+      "path": "decisions/src/hue_lamp.rs",
+      "mode": "100644",
+      "class": "generated",
+      "role": "generated-from-rattle",
+      "reason": "This file is generated from the Rattle hue lamp source.",
+      "made_from": "src/hue_lamp.rt",
+      "recipe": "python3 -I scripts/plain_rust.py make"
+    },
+    {
+      "path": "decisions/src/json.rs",
+      "mode": "100644",
+      "class": "generated",
+      "role": "generated-from-rattle",
+      "reason": "This file is generated from the JSON Rattle library.",
+      "made_from": "json/src/lib.rt",
+      "recipe": "python3 -I scripts/plain_rust.py make"
+    },
+    {
+      "path": "decisions/src/json/tests.rs",
+      "mode": "100644",
+      "class": "generated",
+      "role": "rust-test",
+      "reason": "After its one generated header line, this generated copy is byte-equal to the handwritten Rust test at json/src/tests.rs and is not generated from Rattle.",
+      "made_from": "json/src/tests.rs",
+      "recipe": "python3 -I scripts/plain_rust.py make"
+    },
+    {
+      "path": "decisions/src/lib.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "temporary-rust-boundary",
+      "reason": "Handwritten Rust wiring is a temporary decision-crate boundary.",
+      "gap": "Rattle module wiring for generated decision crates",
+      "owner": "acting architect role (proposed)",
+      "exit_date": "2027-03-31"
+    },
+    {
+      "path": "decisions/tests/too_large.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "rust-test",
+      "reason": "The Rust integration test is temporary-gap test code."
+    },
+    {
+      "path": "deploy/Caddyfile",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Deployment configuration is not program source."
+    },
+    {
+      "path": "deploy/README.md",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Documentation is not program source."
+    },
+    {
+      "path": "deploy/check/on_a_machine.py",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "python-test-ci",
+      "reason": "The Python deployment check is test/CI code."
+    },
+    {
+      "path": "deploy/check/then_answers.py",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "python-test-ci",
+      "reason": "The Python deployment check is test/CI code."
+    },
+    {
+      "path": "deploy/check/then_closed.py",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "python-test-ci",
+      "reason": "The Python deployment check is test/CI code."
+    },
+    {
+      "path": "deploy/check/then_lamps.py",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "python-test-ci",
+      "reason": "The Python deployment check is test/CI code."
+    },
+    {
+      "path": "deploy/check/then_settled.py",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "python-test-ci",
+      "reason": "The Python deployment check is test/CI code."
+    },
+    {
+      "path": "deploy/house-down@.service",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Service configuration is not program source."
+    },
+    {
+      "path": "deploy/house-settle.service",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Service configuration is not program source."
+    },
+    {
+      "path": "deploy/house.nft",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Firewall configuration is not program source."
+    },
+    {
+      "path": "deploy/house.service",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Service configuration is not program source."
+    },
+    {
+      "path": "deploy/house.sysusers",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "System-user configuration is not program source."
+    },
+    {
+      "path": "deploy/house.tmpfiles",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Temporary-file configuration is not program source."
+    },
+    {
+      "path": "deploy/house_release.py",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "migration-debt",
+      "reason": "Release runtime Python is migration debt, not a test.",
+      "gap": "Rattle release orchestration and operating-system boundary",
+      "owner": "acting architect role (proposed)",
+      "exit_date": "2027-06-30"
+    },
+    {
+      "path": "deploy/hue-reader.service",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Service configuration is not program source."
+    },
+    {
+      "path": "deploy/release_trial.py",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "python-test-ci",
+      "reason": "The Python release trial is CI test tooling."
+    },
+    {
+      "path": "deploy/test_end_seen.py",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "python-test-ci",
+      "reason": "The Python deployment test is test-only code."
+    },
+    {
+      "path": "deploy/test_house_release.py",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "python-test-ci",
+      "reason": "The Python deployment test is test-only code."
+    },
+    {
+      "path": "deploy/test_house_release_not_well.py",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "python-test-ci",
+      "reason": "The Python deployment test is test-only code."
+    },
+    {
+      "path": "deploy/test_put_refuses.py",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "python-test-ci",
+      "reason": "The Python deployment test is test-only code."
+    },
+    {
+      "path": "deploy/test_settle.py",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "python-test-ci",
+      "reason": "The Python deployment test is test-only code."
+    },
+    {
+      "path": "deploy/test_stopped.py",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "python-test-ci",
+      "reason": "The Python deployment test is test-only code."
+    },
+    {
+      "path": "deploy/test_take_forward.py",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "python-test-ci",
+      "reason": "The Python deployment test is test-only code."
+    },
+    {
+      "path": "deploy/test_take_list.py",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "python-test-ci",
+      "reason": "The Python deployment test is test-only code."
+    },
+    {
+      "path": "deploy/test_take_refuses.py",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "python-test-ci",
+      "reason": "The Python deployment test is test-only code."
+    },
+    {
+      "path": "deploy/test_what_is_needed.py",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "python-test-ci",
+      "reason": "The Python deployment test is test-only code."
+    },
+    {
+      "path": "docs/SECURITY_PIPELINE.md",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Documentation is not program source."
+    },
+    {
+      "path": "docs/architecture.md",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Documentation is not program source."
+    },
+    {
+      "path": "docs/build-and-test.md",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Documentation is not program source."
+    },
+    {
+      "path": "docs/capability-roadmap.md",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Documentation is not program source."
+    },
+    {
+      "path": "docs/goe-adapter-contract.md",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Documentation is not program source."
+    },
+    {
+      "path": "docs/homeassistant-adapter-contract.md",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Documentation is not program source."
+    },
+    {
+      "path": "docs/hue-adapter-contract.md",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Documentation is not program source."
+    },
+    {
+      "path": "docs/hue-reader.md",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Documentation is not program source."
+    },
+    {
+      "path": "docs/idm-adapter-contract.md",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Documentation is not program source."
+    },
+    {
+      "path": "docs/native-proof.md",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Documentation is not program source."
+    },
+    {
+      "path": "docs/release.md",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Documentation is not program source."
+    },
+    {
+      "path": "docs/sma-adapter-contract.md",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Documentation is not program source."
+    },
+    {
+      "path": "docs/zehnder-adapter-contract.md",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Documentation is not program source."
+    },
+    {
+      "path": "examples/config.schema.json",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Schema data is not program source."
+    },
+    {
+      "path": "examples/goe-status-gemini-v4.synthetic.json",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Synthetic fixture data is not program source."
+    },
+    {
+      "path": "examples/goe-status.synthetic.json",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Synthetic fixture data is not program source."
+    },
+    {
+      "path": "examples/homeassistant-state.synthetic.json",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Synthetic fixture data is not program source."
+    },
+    {
+      "path": "examples/hue-answers/BUILD.bazel",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Bazel build configuration is not program source."
+    },
+    {
+      "path": "examples/hue-answers/device.json",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Fixture data is not program source."
+    },
+    {
+      "path": "examples/hue-answers/light.json",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Fixture data is not program source."
+    },
+    {
+      "path": "examples/hue-answers/room.json",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Fixture data is not program source."
+    },
+    {
+      "path": "examples/hue-answers/tests.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "rust-test",
+      "reason": "Rust example tests are temporary-gap test code."
+    },
+    {
+      "path": "examples/hue-answers/zigbee_connectivity.json",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Fixture data is not program source."
+    },
+    {
+      "path": "examples/hue-snapshot.synthetic.json",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Synthetic fixture data is not program source."
+    },
+    {
+      "path": "examples/idm-snapshot.synthetic.json",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Synthetic fixture data is not program source."
+    },
+    {
+      "path": "examples/sma-sunspec-701.synthetic.json",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Synthetic fixture data is not program source."
+    },
+    {
+      "path": "examples/synthetic.json",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Synthetic fixture data is not program source."
+    },
+    {
+      "path": "examples/zehnder-snapshot.synthetic.json",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Synthetic fixture data is not program source."
+    },
+    {
+      "path": "goe_reference.py",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "migration-debt",
+      "reason": "Research runtime Python is migration debt, not a test.",
+      "gap": "Rattle device adapter runtimes for goe, Home Assistant, Hue, IDM, SMA and Zehnder",
+      "owner": "acting architect role (proposed)",
+      "exit_date": "2027-06-30"
+    },
+    {
+      "path": "homeassistant_reference.py",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "migration-debt",
+      "reason": "Research runtime Python is migration debt, not a test.",
+      "gap": "Rattle device adapter runtimes for goe, Home Assistant, Hue, IDM, SMA and Zehnder",
+      "owner": "acting architect role (proposed)",
+      "exit_date": "2027-06-30"
+    },
+    {
+      "path": "house/Cargo.lock",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Locked dependency data is not program source."
+    },
+    {
+      "path": "house/Cargo.toml",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Rust build configuration is not handwritten program source."
+    },
+    {
+      "path": "house/README.md",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Documentation is not program source."
+    },
+    {
+      "path": "house/check/test_watch.py",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "python-test-ci",
+      "reason": "The Python house test is test-only code."
+    },
+    {
+      "path": "house/check/test_whole_house.py",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "python-test-ci",
+      "reason": "The Python house test is test-only code."
+    },
+    {
+      "path": "house/check/watch.py",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "python-test-ci",
+      "reason": "The Python house check is test/CI tooling."
+    },
+    {
+      "path": "house/check/whole_house.py",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "python-test-ci",
+      "reason": "The Python house check is test/CI tooling."
+    },
+    {
+      "path": "house/rust-toolchain.toml",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Toolchain configuration is not program source."
+    },
+    {
+      "path": "house/rustfmt.toml",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Formatter configuration is not program source."
+    },
+    {
+      "path": "house/src/asks.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "temporary-rust-migration",
+      "reason": "House domain Rust is a documented temporary gap pending Rattle migration.",
+      "gap": "Rattle house domain and policy runtime",
+      "owner": "acting architect role (proposed)",
+      "exit_date": "2027-05-31"
+    },
+    {
+      "path": "house/src/book_2.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "temporary-rust-migration",
+      "reason": "House domain Rust is a documented temporary gap pending Rattle migration.",
+      "gap": "Rattle house domain and policy runtime",
+      "owner": "acting architect role (proposed)",
+      "exit_date": "2027-05-31"
+    },
+    {
+      "path": "house/src/door.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "temporary-rust-migration",
+      "reason": "House domain Rust is a documented temporary gap pending Rattle migration.",
+      "gap": "Rattle house domain and policy runtime",
+      "owner": "acting architect role (proposed)",
+      "exit_date": "2027-05-31"
+    },
+    {
+      "path": "house/src/door_says.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "temporary-rust-migration",
+      "reason": "House domain Rust is a documented temporary gap pending Rattle migration.",
+      "gap": "Rattle house domain and policy runtime",
+      "owner": "acting architect role (proposed)",
+      "exit_date": "2027-05-31"
+    },
+    {
+      "path": "house/src/folder.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "temporary-rust-boundary",
+      "reason": "Filesystem Rust remains at a documented temporary boundary.",
+      "gap": "Rattle filesystem, socket, OS peer-credential, clock, concurrency, HTTP/WebAuthn/crypto and runtime boundaries for house",
+      "owner": "acting architect role (proposed)",
+      "exit_date": "2027-06-30"
+    },
+    {
+      "path": "house/src/forms.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "temporary-rust-migration",
+      "reason": "House domain Rust is a documented temporary gap pending Rattle migration.",
+      "gap": "Rattle house domain and policy runtime",
+      "owner": "acting architect role (proposed)",
+      "exit_date": "2027-05-31"
+    },
+    {
+      "path": "house/src/heard.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "temporary-rust-migration",
+      "reason": "House domain Rust is a documented temporary gap pending Rattle migration.",
+      "gap": "Rattle house domain and policy runtime",
+      "owner": "acting architect role (proposed)",
+      "exit_date": "2027-05-31"
+    },
+    {
+      "path": "house/src/home.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "temporary-rust-migration",
+      "reason": "House domain Rust is a documented temporary gap pending Rattle migration.",
+      "gap": "Rattle house domain and policy runtime",
+      "owner": "acting architect role (proposed)",
+      "exit_date": "2027-05-31"
+    },
+    {
+      "path": "house/src/inside.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "temporary-rust-migration",
+      "reason": "House domain Rust is a documented temporary gap pending Rattle migration.",
+      "gap": "Rattle house domain and policy runtime",
+      "owner": "acting architect role (proposed)",
+      "exit_date": "2027-05-31"
+    },
+    {
+      "path": "house/src/invented.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "temporary-rust-migration",
+      "reason": "House domain Rust is a documented temporary gap pending Rattle migration.",
+      "gap": "Rattle house domain and policy runtime",
+      "owner": "acting architect role (proposed)",
+      "exit_date": "2027-05-31"
+    },
+    {
+      "path": "house/src/keep.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "temporary-rust-boundary",
+      "reason": "Persistence Rust remains at a documented temporary boundary.",
+      "gap": "Rattle filesystem, socket, OS peer-credential, clock, concurrency, HTTP/WebAuthn/crypto and runtime boundaries for house",
+      "owner": "acting architect role (proposed)",
+      "exit_date": "2027-06-30"
+    },
+    {
+      "path": "house/src/lib.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "temporary-rust-boundary",
+      "reason": "Rust crate wiring remains at a documented temporary boundary.",
+      "gap": "Rattle filesystem, socket, OS peer-credential, clock, concurrency, HTTP/WebAuthn/crypto and runtime boundaries for house",
+      "owner": "acting architect role (proposed)",
+      "exit_date": "2027-06-30"
+    },
+    {
+      "path": "house/src/line.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "temporary-rust-migration",
+      "reason": "House domain Rust is a documented temporary gap pending Rattle migration.",
+      "gap": "Rattle house domain and policy runtime",
+      "owner": "acting architect role (proposed)",
+      "exit_date": "2027-05-31"
+    },
+    {
+      "path": "house/src/link.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "temporary-rust-migration",
+      "reason": "House domain Rust is a documented temporary gap pending Rattle migration.",
+      "gap": "Rattle house domain and policy runtime",
+      "owner": "acting architect role (proposed)",
+      "exit_date": "2027-05-31"
+    },
+    {
+      "path": "house/src/main.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "temporary-rust-boundary",
+      "reason": "Process startup Rust remains at a documented temporary boundary.",
+      "gap": "Rattle filesystem, socket, OS peer-credential, clock, concurrency, HTTP/WebAuthn/crypto and runtime boundaries for house",
+      "owner": "acting architect role (proposed)",
+      "exit_date": "2027-06-30"
+    },
+    {
+      "path": "house/src/measure.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "temporary-rust-migration",
+      "reason": "House domain Rust is a documented temporary gap pending Rattle migration.",
+      "gap": "Rattle house domain and policy runtime",
+      "owner": "acting architect role (proposed)",
+      "exit_date": "2027-05-31"
+    },
+    {
+      "path": "house/src/passkey.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "temporary-rust-boundary",
+      "reason": "WebAuthn and crypto Rust remains at a temporary boundary.",
+      "gap": "Rattle filesystem, socket, OS peer-credential, clock, concurrency, HTTP/WebAuthn/crypto and runtime boundaries for house",
+      "owner": "acting architect role (proposed)",
+      "exit_date": "2027-06-30"
+    },
+    {
+      "path": "house/src/program/commands.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "temporary-rust-boundary",
+      "reason": "Runtime command Rust remains at a documented temporary boundary.",
+      "gap": "Rattle filesystem, socket, OS peer-credential, clock, concurrency, HTTP/WebAuthn/crypto and runtime boundaries for house",
+      "owner": "acting architect role (proposed)",
+      "exit_date": "2027-06-30"
+    },
+    {
+      "path": "house/src/program/door.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "temporary-rust-boundary",
+      "reason": "Runtime door integration remains at a documented temporary boundary.",
+      "gap": "Rattle filesystem, socket, OS peer-credential, clock, concurrency, HTTP/WebAuthn/crypto and runtime boundaries for house",
+      "owner": "acting architect role (proposed)",
+      "exit_date": "2027-06-30"
+    },
+    {
+      "path": "house/src/program/kernel.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "temporary-rust-boundary",
+      "reason": "Runtime kernel Rust remains at a documented temporary boundary.",
+      "gap": "Rattle filesystem, socket, OS peer-credential, clock, concurrency, HTTP/WebAuthn/crypto and runtime boundaries for house",
+      "owner": "acting architect role (proposed)",
+      "exit_date": "2027-06-30"
+    },
+    {
+      "path": "house/src/program/log.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "temporary-rust-boundary",
+      "reason": "Runtime logging Rust remains at a documented temporary boundary.",
+      "gap": "Rattle filesystem, socket, OS peer-credential, clock, concurrency, HTTP/WebAuthn/crypto and runtime boundaries for house",
+      "owner": "acting architect role (proposed)",
+      "exit_date": "2027-06-30"
+    },
+    {
+      "path": "house/src/program/machine.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "temporary-rust-boundary",
+      "reason": "Machine runtime Rust remains at a documented temporary boundary.",
+      "gap": "Rattle filesystem, socket, OS peer-credential, clock, concurrency, HTTP/WebAuthn/crypto and runtime boundaries for house",
+      "owner": "acting architect role (proposed)",
+      "exit_date": "2027-06-30"
+    },
+    {
+      "path": "house/src/program/mod.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "temporary-rust-boundary",
+      "reason": "Runtime module wiring remains at a documented temporary boundary.",
+      "gap": "Rattle filesystem, socket, OS peer-credential, clock, concurrency, HTTP/WebAuthn/crypto and runtime boundaries for house",
+      "owner": "acting architect role (proposed)",
+      "exit_date": "2027-06-30"
+    },
+    {
+      "path": "house/src/program/note.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "temporary-rust-boundary",
+      "reason": "Runtime note storage remains at a documented temporary boundary.",
+      "gap": "Rattle filesystem, socket, OS peer-credential, clock, concurrency, HTTP/WebAuthn/crypto and runtime boundaries for house",
+      "owner": "acting architect role (proposed)",
+      "exit_date": "2027-06-30"
+    },
+    {
+      "path": "house/src/program/readers.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "temporary-rust-boundary",
+      "reason": "Concurrent reader Rust remains at a documented temporary boundary.",
+      "gap": "Rattle filesystem, socket, OS peer-credential, clock, concurrency, HTTP/WebAuthn/crypto and runtime boundaries for house",
+      "owner": "acting architect role (proposed)",
+      "exit_date": "2027-06-30"
+    },
+    {
+      "path": "house/src/question.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "temporary-rust-migration",
+      "reason": "House domain Rust is a documented temporary gap pending Rattle migration.",
+      "gap": "Rattle house domain and policy runtime",
+      "owner": "acting architect role (proposed)",
+      "exit_date": "2027-05-31"
+    },
+    {
+      "path": "house/src/says.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "temporary-rust-migration",
+      "reason": "House domain Rust is a documented temporary gap pending Rattle migration.",
+      "gap": "Rattle house domain and policy runtime",
+      "owner": "acting architect role (proposed)",
+      "exit_date": "2027-05-31"
+    },
+    {
+      "path": "house/src/settings.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "temporary-rust-migration",
+      "reason": "House domain Rust is a documented temporary gap pending Rattle migration.",
+      "gap": "Rattle house domain and policy runtime",
+      "owner": "acting architect role (proposed)",
+      "exit_date": "2027-05-31"
+    },
+    {
+      "path": "house/src/ticket.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "temporary-rust-migration",
+      "reason": "House domain Rust is a documented temporary gap pending Rattle migration.",
+      "gap": "Rattle house domain and policy runtime",
+      "owner": "acting architect role (proposed)",
+      "exit_date": "2027-05-31"
+    },
+    {
+      "path": "house/src/told.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "temporary-rust-migration",
+      "reason": "House domain Rust is a documented temporary gap pending Rattle migration.",
+      "gap": "Rattle house domain and policy runtime",
+      "owner": "acting architect role (proposed)",
+      "exit_date": "2027-05-31"
+    },
+    {
+      "path": "house/src/two_files.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "temporary-rust-migration",
+      "reason": "House domain Rust is a documented temporary gap pending Rattle migration.",
+      "gap": "Rattle house domain and policy runtime",
+      "owner": "acting architect role (proposed)",
+      "exit_date": "2027-05-31"
+    },
+    {
+      "path": "house/src/wire.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "temporary-rust-boundary",
+      "reason": "Socket and HTTP Rust remains at a documented temporary boundary.",
+      "gap": "Rattle filesystem, socket, OS peer-credential, clock, concurrency, HTTP/WebAuthn/crypto and runtime boundaries for house",
+      "owner": "acting architect role (proposed)",
+      "exit_date": "2027-06-30"
+    },
+    {
+      "path": "house/src/written.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "temporary-rust-migration",
+      "reason": "House domain Rust is a documented temporary gap pending Rattle migration.",
+      "gap": "Rattle house domain and policy runtime",
+      "owner": "acting architect role (proposed)",
+      "exit_date": "2027-05-31"
+    },
+    {
+      "path": "house/tests/asks.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "rust-test",
+      "reason": "Rust house tests are temporary-gap test code."
+    },
+    {
+      "path": "house/tests/book_2.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "rust-test",
+      "reason": "Rust house tests are temporary-gap test code."
+    },
+    {
+      "path": "house/tests/book_2_play.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "rust-test",
+      "reason": "Rust house tests are temporary-gap test code."
+    },
+    {
+      "path": "house/tests/books/mod.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "rust-test",
+      "reason": "Rust test support is temporary-gap test code."
+    },
+    {
+      "path": "house/tests/device/mod.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "rust-test",
+      "reason": "Rust test support is temporary-gap test code."
+    },
+    {
+      "path": "house/tests/door_in/lab.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "rust-test",
+      "reason": "Rust test support is temporary-gap test code."
+    },
+    {
+      "path": "house/tests/door_in/links.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "rust-test",
+      "reason": "Rust test support is temporary-gap test code."
+    },
+    {
+      "path": "house/tests/door_in/main.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "rust-test",
+      "reason": "Rust house tests are temporary-gap test code."
+    },
+    {
+      "path": "house/tests/door_owner/main.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "rust-test",
+      "reason": "Rust house tests are temporary-gap test code."
+    },
+    {
+      "path": "house/tests/door_owner/people.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "rust-test",
+      "reason": "Rust test support is temporary-gap test code."
+    },
+    {
+      "path": "house/tests/door_owner/rig.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "rust-test",
+      "reason": "Rust test support is temporary-gap test code."
+    },
+    {
+      "path": "house/tests/door_says.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "rust-test",
+      "reason": "Rust house tests are temporary-gap test code."
+    },
+    {
+      "path": "house/tests/heard.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "rust-test",
+      "reason": "Rust house tests are temporary-gap test code."
+    },
+    {
+      "path": "house/tests/home.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "rust-test",
+      "reason": "Rust house tests are temporary-gap test code."
+    },
+    {
+      "path": "house/tests/inside.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "rust-test",
+      "reason": "Rust house tests are temporary-gap test code."
+    },
+    {
+      "path": "house/tests/inside_door.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "rust-test",
+      "reason": "Rust house tests are temporary-gap test code."
+    },
+    {
+      "path": "house/tests/invented.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "rust-test",
+      "reason": "Rust house tests are temporary-gap test code."
+    },
+    {
+      "path": "house/tests/keep.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "rust-test",
+      "reason": "Rust house tests are temporary-gap test code."
+    },
+    {
+      "path": "house/tests/line.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "rust-test",
+      "reason": "Rust house tests are temporary-gap test code."
+    },
+    {
+      "path": "house/tests/link.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "rust-test",
+      "reason": "Rust house tests are temporary-gap test code."
+    },
+    {
+      "path": "house/tests/link_play.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "rust-test",
+      "reason": "Rust house tests are temporary-gap test code."
+    },
+    {
+      "path": "house/tests/measure.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "rust-test",
+      "reason": "Rust house tests are temporary-gap test code."
+    },
+    {
+      "path": "house/tests/passkey.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "rust-test",
+      "reason": "Rust house tests are temporary-gap test code."
+    },
+    {
+      "path": "house/tests/program.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "rust-test",
+      "reason": "Rust house tests are temporary-gap test code."
+    },
+    {
+      "path": "house/tests/program/book.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "rust-test",
+      "reason": "Rust test support is temporary-gap test code."
+    },
+    {
+      "path": "house/tests/program/commands.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "rust-test",
+      "reason": "Rust test support is temporary-gap test code."
+    },
+    {
+      "path": "house/tests/program/connections.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "rust-test",
+      "reason": "Rust test support is temporary-gap test code."
+    },
+    {
+      "path": "house/tests/program/door.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "rust-test",
+      "reason": "Rust test support is temporary-gap test code."
+    },
+    {
+      "path": "house/tests/program/readers.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "rust-test",
+      "reason": "Rust test support is temporary-gap test code."
+    },
+    {
+      "path": "house/tests/program/start.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "rust-test",
+      "reason": "Rust test support is temporary-gap test code."
+    },
+    {
+      "path": "house/tests/program/who.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "rust-test",
+      "reason": "Rust test support is temporary-gap test code."
+    },
+    {
+      "path": "house/tests/question.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "rust-test",
+      "reason": "Rust house tests are temporary-gap test code."
+    },
+    {
+      "path": "house/tests/question_door.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "rust-test",
+      "reason": "Rust house tests are temporary-gap test code."
+    },
+    {
+      "path": "house/tests/says.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "rust-test",
+      "reason": "Rust house tests are temporary-gap test code."
+    },
+    {
+      "path": "house/tests/settings.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "rust-test",
+      "reason": "Rust house tests are temporary-gap test code."
+    },
+    {
+      "path": "house/tests/ticket.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "rust-test",
+      "reason": "Rust house tests are temporary-gap test code."
+    },
+    {
+      "path": "house/tests/told.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "rust-test",
+      "reason": "Rust house tests are temporary-gap test code."
+    },
+    {
+      "path": "house/tests/two_files.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "rust-test",
+      "reason": "Rust house tests are temporary-gap test code."
+    },
+    {
+      "path": "house/tests/wire.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "rust-test",
+      "reason": "Rust house tests are temporary-gap test code."
+    },
+    {
+      "path": "house/tests/wire_body.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "rust-test",
+      "reason": "Rust house tests are temporary-gap test code."
+    },
+    {
+      "path": "house/tests/written.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "rust-test",
+      "reason": "Rust house tests are temporary-gap test code."
+    },
+    {
+      "path": "hue-reader/.gitignore",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Ignore rules are not program source."
+    },
+    {
+      "path": "hue-reader/Cargo.lock",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Locked dependency data is not program source."
+    },
+    {
+      "path": "hue-reader/Cargo.toml",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Rust build configuration is not handwritten program source."
+    },
+    {
+      "path": "hue-reader/rust-toolchain.toml",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Toolchain configuration is not program source."
+    },
+    {
+      "path": "hue-reader/rustfmt.toml",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Formatter configuration is not program source."
+    },
+    {
+      "path": "hue-reader/src/answer.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "temporary-rust-migration",
+      "reason": "Parser and policy Rust is a documented temporary gap after separation from I/O, pending Rattle migration.",
+      "gap": "Rattle hue parser and policy separation from I/O",
+      "owner": "acting architect role (proposed)",
+      "exit_date": "2027-04-30"
+    },
+    {
+      "path": "hue-reader/src/files.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "temporary-rust-boundary",
+      "reason": "Secure file Rust remains at a documented temporary boundary.",
+      "gap": "Rattle TLS, certificate, secure file and socket, timer and transport boundaries for hue-reader",
+      "owner": "acting architect role (proposed)",
+      "exit_date": "2027-06-30"
+    },
+    {
+      "path": "hue-reader/src/lib.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "temporary-rust-boundary",
+      "reason": "Rust crate wiring remains at a documented temporary boundary.",
+      "gap": "Rattle TLS, certificate, secure file and socket, timer and transport boundaries for hue-reader",
+      "owner": "acting architect role (proposed)",
+      "exit_date": "2027-06-30"
+    },
+    {
+      "path": "hue-reader/src/main.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "temporary-rust-boundary",
+      "reason": "Process startup Rust remains at a documented temporary boundary.",
+      "gap": "Rattle TLS, certificate, secure file and socket, timer and transport boundaries for hue-reader",
+      "owner": "acting architect role (proposed)",
+      "exit_date": "2027-06-30"
+    },
+    {
+      "path": "hue-reader/src/program/house.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "temporary-rust-boundary",
+      "reason": "House transport Rust remains at a documented temporary boundary.",
+      "gap": "Rattle TLS, certificate, secure file and socket, timer and transport boundaries for hue-reader",
+      "owner": "acting architect role (proposed)",
+      "exit_date": "2027-06-30"
+    },
+    {
+      "path": "hue-reader/src/program/kernel.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "temporary-rust-boundary",
+      "reason": "Timer and runtime Rust remains at a documented temporary boundary.",
+      "gap": "Rattle TLS, certificate, secure file and socket, timer and transport boundaries for hue-reader",
+      "owner": "acting architect role (proposed)",
+      "exit_date": "2027-06-30"
+    },
+    {
+      "path": "hue-reader/src/program/log.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "temporary-rust-boundary",
+      "reason": "Runtime logging Rust remains at a documented temporary boundary.",
+      "gap": "Rattle TLS, certificate, secure file and socket, timer and transport boundaries for hue-reader",
+      "owner": "acting architect role (proposed)",
+      "exit_date": "2027-06-30"
+    },
+    {
+      "path": "hue-reader/src/program/mod.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "temporary-rust-boundary",
+      "reason": "Runtime module wiring remains at a documented temporary boundary.",
+      "gap": "Rattle TLS, certificate, secure file and socket, timer and transport boundaries for hue-reader",
+      "owner": "acting architect role (proposed)",
+      "exit_date": "2027-06-30"
+    },
+    {
+      "path": "hue-reader/src/proof.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "temporary-rust-boundary",
+      "reason": "Runtime proof Rust remains at a documented temporary boundary.",
+      "gap": "Rattle TLS, certificate, secure file and socket, timer and transport boundaries for hue-reader",
+      "owner": "acting architect role (proposed)",
+      "exit_date": "2027-06-30"
+    },
+    {
+      "path": "hue-reader/src/rounds.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "temporary-rust-migration",
+      "reason": "Rounds is the first hue-reader module planned for Rattle migration and is a documented temporary Rust gap.",
+      "gap": "Rattle hue round reconciliation",
+      "owner": "acting architect role (proposed)",
+      "exit_date": "2027-03-31"
+    },
+    {
+      "path": "hue-reader/src/tests.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "rust-test",
+      "reason": "Rust unit tests are temporary-gap test code."
+    },
+    {
+      "path": "hue-reader/src/things.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "temporary-rust-migration",
+      "reason": "Parser and policy Rust is a documented temporary gap after separation from I/O, pending Rattle migration.",
+      "gap": "Rattle hue parser and policy separation from I/O",
+      "owner": "acting architect role (proposed)",
+      "exit_date": "2027-04-30"
+    },
+    {
+      "path": "hue-reader/tests/program.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "rust-test",
+      "reason": "Rust integration tests are temporary-gap test code."
+    },
+    {
+      "path": "hue-reader/tests/rounds.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "rust-test",
+      "reason": "Rust integration tests are temporary-gap test code."
+    },
+    {
+      "path": "hue-reader/tests/things.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "rust-test",
+      "reason": "Rust integration tests are temporary-gap test code."
+    },
+    {
+      "path": "hue/BUILD.bazel",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Bazel build configuration is not program source."
+    },
+    {
+      "path": "hue/proofs/Invariants.antt",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Proof data is native repository material."
+    },
+    {
+      "path": "hue/proofs/Lib.antt",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Proof data is native repository material."
+    },
+    {
+      "path": "hue/specs/Lib.antt",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Specification data is native repository material."
+    },
+    {
+      "path": "hue/src/lib.rt",
+      "mode": "100644",
+      "class": "native",
+      "role": "rattle-source",
+      "reason": "Hue library source is written in Rattle."
+    },
+    {
+      "path": "hue/src/tests.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "rust-test",
+      "reason": "Rust unit tests are temporary-gap test code."
+    },
+    {
+      "path": "hue_reference.py",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "migration-debt",
+      "reason": "Research runtime Python is migration debt, not a test.",
+      "gap": "Rattle device adapter runtimes for goe, Home Assistant, Hue, IDM, SMA and Zehnder",
+      "owner": "acting architect role (proposed)",
+      "exit_date": "2027-06-30"
+    },
+    {
+      "path": "idm_reference.py",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "migration-debt",
+      "reason": "Research runtime Python is migration debt, not a test.",
+      "gap": "Rattle device adapter runtimes for goe, Home Assistant, Hue, IDM, SMA and Zehnder",
+      "owner": "acting architect role (proposed)",
+      "exit_date": "2027-06-30"
+    },
+    {
+      "path": "json/BUILD.bazel",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Bazel build configuration is not program source."
+    },
+    {
+      "path": "json/README.md",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Documentation is not program source."
+    },
+    {
+      "path": "json/lines.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "rust-test",
+      "reason": "The Rust JSON test runner is temporary-gap test code."
+    },
+    {
+      "path": "json/proofs/Invariants.antt",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Proof data is native repository material."
+    },
+    {
+      "path": "json/proofs/Lib.antt",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Proof data is native repository material."
+    },
+    {
+      "path": "json/specs/Lib.antt",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Specification data is native repository material."
+    },
+    {
+      "path": "json/src/lib.rt",
+      "mode": "100644",
+      "class": "native",
+      "role": "rattle-source",
+      "reason": "JSON library source is written in Rattle."
+    },
+    {
+      "path": "json/src/tests.rs",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "rust-test",
+      "reason": "Rust unit tests are temporary-gap test code."
+    },
+    {
+      "path": "mcp_reference.py",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "migration-debt",
+      "reason": "Research runtime Python is migration debt, not a test.",
+      "gap": "Rattle MCP runtime and protocol boundary",
+      "owner": "acting architect role (proposed)",
+      "exit_date": "2027-05-31"
+    },
+    {
+      "path": "proofs/Lib.antt",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Proof data is native repository material."
+    },
+    {
+      "path": "pyproject.toml",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Python tooling configuration is not runtime program source."
+    },
+    {
+      "path": "reconcile.py",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "migration-debt",
+      "reason": "Product runtime Python is migration debt, not a test.",
+      "gap": "Rattle adapter envelope and reconciliation runtime",
+      "owner": "acting architect role (proposed)",
+      "exit_date": "2027-05-31"
+    },
+    {
+      "path": "requirements.txt",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Dependency data is not program source."
+    },
+    {
+      "path": "scripts/native_tests.py",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "python-test-ci",
+      "reason": "The Python native-test helper is test/CI tooling."
+    },
+    {
+      "path": "scripts/plain_rust.py",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "python-test-ci",
+      "reason": "The Python generation helper is retained for test/CI tooling."
+    },
+    {
+      "path": "security/check_repository.py",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "python-test-ci",
+      "reason": "The Python repository check is CI tooling."
+    },
+    {
+      "path": "security/check_scan_paths.py",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "python-test-ci",
+      "reason": "The Python scan-path check is CI tooling."
+    },
+    {
+      "path": "security/run_program.py",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "migration-debt",
+      "reason": "Shared Python program starter for tests, CI helpers and the release helper; it is migration debt and is no sandbox.",
+      "gap": "Rattle migration of the shared program starter used by tests, CI helpers and the release helper; it is no sandbox",
+      "owner": "acting architect role (proposed)",
+      "exit_date": "2027-06-30"
+    },
+    {
+      "path": "security/semgrep-helpers.txt",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Semgrep helper data is not program source."
+    },
+    {
+      "path": "security/semgrep-helpers.yml",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Semgrep configuration is not program source."
+    },
+    {
+      "path": "security/semgrep.txt",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Semgrep path data is not program source."
+    },
+    {
+      "path": "security/semgrep.yml",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Semgrep configuration is not program source."
+    },
+    {
+      "path": "security/test_check_scan_paths.py",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "python-test-ci",
+      "reason": "The Python security test is test-only code."
+    },
+    {
+      "path": "security/test_repository_guard.py",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "python-test-ci",
+      "reason": "The Python security test is test-only code."
+    },
+    {
+      "path": "security/test_run_program.py",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "python-test-ci",
+      "reason": "The Python security test is test-only code."
+    },
+    {
+      "path": "security/test_two_lists.py",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "python-test-ci",
+      "reason": "The Python security test is test-only code."
+    },
+    {
+      "path": "sma_reference.py",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "migration-debt",
+      "reason": "Research runtime Python is migration debt, not a test.",
+      "gap": "Rattle device adapter runtimes for goe, Home Assistant, Hue, IDM, SMA and Zehnder",
+      "owner": "acting architect role (proposed)",
+      "exit_date": "2027-06-30"
+    },
+    {
+      "path": "src/hue_lamp.rt",
+      "mode": "100644",
+      "class": "native",
+      "role": "rattle-source",
+      "reason": "Hue lamp source is written in Rattle."
+    },
+    {
+      "path": "src/hue_lamp_main.rt",
+      "mode": "100644",
+      "class": "native",
+      "role": "rattle-source",
+      "reason": "Hue lamp entry-point source is written in Rattle."
+    },
+    {
+      "path": "src/hue_observation.rt",
+      "mode": "100644",
+      "class": "native",
+      "role": "rattle-source",
+      "reason": "Hue observation source is written in Rattle."
+    },
+    {
+      "path": "src/reconciler.rt",
+      "mode": "100644",
+      "class": "native",
+      "role": "rattle-source",
+      "reason": "Reconciler source is written in Rattle."
+    },
+    {
+      "path": "tests/admission_support.py",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "python-test-ci",
+      "reason": "The Python admission helper supports tests only."
+    },
+    {
+      "path": "tests/native.tests",
+      "mode": "100644",
+      "class": "native",
+      "role": "not-program-source",
+      "reason": "Native test definitions are data, not another language's program source."
+    },
+    {
+      "path": "tests/test_config_bounds.py",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "python-test-ci",
+      "reason": "The Python test file is test-only code."
+    },
+    {
+      "path": "tests/test_goe_decoder_contract.py",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "python-test-ci",
+      "reason": "The Python test file is test-only code."
+    },
+    {
+      "path": "tests/test_homeassistant_observation_contract.py",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "python-test-ci",
+      "reason": "The Python test file is test-only code."
+    },
+    {
+      "path": "tests/test_hue_decoder_contract.py",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "python-test-ci",
+      "reason": "The Python test file is test-only code."
+    },
+    {
+      "path": "tests/test_hue_reference.py",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "python-test-ci",
+      "reason": "The Python test file is test-only code."
+    },
+    {
+      "path": "tests/test_idm_decoder_contract.py",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "python-test-ci",
+      "reason": "The Python test file is test-only code."
+    },
+    {
+      "path": "tests/test_idm_mcp_projection.py",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "python-test-ci",
+      "reason": "The Python test file is test-only code."
+    },
+    {
+      "path": "tests/test_json_like_python.py",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "python-test-ci",
+      "reason": "The Python test file is test-only code."
+    },
+    {
+      "path": "tests/test_malformed_startup_rejection.py",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "python-test-ci",
+      "reason": "The Python test file is test-only code."
+    },
+    {
+      "path": "tests/test_mcp_readonly_smoke.py",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "python-test-ci",
+      "reason": "The Python test file is test-only code."
+    },
+    {
+      "path": "tests/test_mcp_stdio_framing.py",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "python-test-ci",
+      "reason": "The Python test file is test-only code."
+    },
+    {
+      "path": "tests/test_native_tests.py",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "python-test-ci",
+      "reason": "The Python test file is test-only code."
+    },
+    {
+      "path": "tests/test_plain_rust.py",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "python-test-ci",
+      "reason": "The Python test file is test-only code."
+    },
+    {
+      "path": "tests/test_planner_safety_guards.py",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "python-test-ci",
+      "reason": "The Python test file is test-only code."
+    },
+    {
+      "path": "tests/test_reference.py",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "python-test-ci",
+      "reason": "The Python test file is test-only code."
+    },
+    {
+      "path": "tests/test_shared_clock.py",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "python-test-ci",
+      "reason": "The Python test file is test-only code."
+    },
+    {
+      "path": "tests/test_sma_decoder_contract.py",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "python-test-ci",
+      "reason": "The Python test file is test-only code."
+    },
+    {
+      "path": "tests/test_zehnder_decoder_contract.py",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "python-test-ci",
+      "reason": "The Python test file is test-only code."
+    },
+    {
+      "path": "tests/test_zehnder_mcp_projection.py",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "python-test-ci",
+      "reason": "The Python test file is test-only code."
+    },
+    {
+      "path": "tests/test_zehnder_room_humidity_projection.py",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "python-test-ci",
+      "reason": "The Python test file is test-only code."
+    },
+    {
+      "path": "zehnder_reference.py",
+      "mode": "100644",
+      "class": "temporary-gap",
+      "role": "migration-debt",
+      "reason": "Research runtime Python is migration debt, not a test.",
+      "gap": "Rattle device adapter runtimes for goe, Home Assistant, Hue, IDM, SMA and Zehnder",
+      "owner": "acting architect role (proposed)",
+      "exit_date": "2027-06-30"
+    }
+  ],
+  "counts": {
+    "class": {
+      "native": 94,
+      "temporary-gap": 157,
+      "generated": 7
+    },
+    "role": {
+      "not-program-source": 87,
+      "migration-debt": 11,
+      "rattle-source": 7,
+      "rust-test": 54,
+      "python-test-ci": 50,
+      "generated-from-rattle": 4,
+      "temporary-rust-boundary": 23,
+      "temporary-rust-migration": 22
+    }
+  }
+}
