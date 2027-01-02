@@ -108,7 +108,7 @@
       "role": "migration-debt",
       "reason": "Product runtime Python is migration debt, not a test.",
       "gap": "Rattle adapter envelope and reconciliation runtime",
-      "owner": "acting architect (Dot)",
+      "owner": "acting architect role (proposed)",
       "exit_date": "2027-05-31"
     },
     {
@@ -215,8 +215,8 @@
       "path": "decisions/src/answer/tests.rs",
       "mode": "100644",
       "class": "generated",
-      "role": "generated-from-rattle",
-      "reason": "These Rust tests are generated from the answer Rattle library.",
+      "role": "rust-test",
+      "reason": "After its one generated header line, this generated copy is byte-equal to the handwritten Rust test at answer/src/tests.rs and is not generated from Rattle.",
       "made_from": "answer/src/tests.rs",
       "recipe": "python3 -I scripts/plain_rust.py make"
     },
@@ -233,8 +233,8 @@
       "path": "decisions/src/hue/tests.rs",
       "mode": "100644",
       "class": "generated",
-      "role": "generated-from-rattle",
-      "reason": "These Rust tests are generated from the hue Rattle library.",
+      "role": "rust-test",
+      "reason": "After its one generated header line, this generated copy is byte-equal to the handwritten Rust test at hue/src/tests.rs and is not generated from Rattle.",
       "made_from": "hue/src/tests.rs",
       "recipe": "python3 -I scripts/plain_rust.py make"
     },
@@ -260,8 +260,8 @@
       "path": "decisions/src/json/tests.rs",
       "mode": "100644",
       "class": "generated",
-      "role": "generated-from-rattle",
-      "reason": "These Rust tests are generated from the JSON Rattle library.",
+      "role": "rust-test",
+      "reason": "After its one generated header line, this generated copy is byte-equal to the handwritten Rust test at json/src/tests.rs and is not generated from Rattle.",
       "made_from": "json/src/tests.rs",
       "recipe": "python3 -I scripts/plain_rust.py make"
     },
@@ -272,7 +272,7 @@
       "role": "temporary-rust-boundary",
       "reason": "Handwritten Rust wiring is a temporary decision-crate boundary.",
       "gap": "Rattle module wiring for generated decision crates",
-      "owner": "acting architect (Dot)",
+      "owner": "acting architect role (proposed)",
       "exit_date": "2027-03-31"
     },
     {
@@ -380,7 +380,7 @@
       "role": "migration-debt",
       "reason": "Release runtime Python is migration debt, not a test.",
       "gap": "Rattle release orchestration and operating-system boundary",
-      "owner": "acting architect (Dot)",
+      "owner": "acting architect role (proposed)",
       "exit_date": "2027-06-30"
     },
     {
@@ -670,7 +670,7 @@
       "role": "migration-debt",
       "reason": "Research runtime Python is migration debt, not a test.",
       "gap": "Rattle device adapter runtimes for goe, Home Assistant, Hue, IDM, SMA and Zehnder",
-      "owner": "acting architect (Dot)",
+      "owner": "acting architect role (proposed)",
       "exit_date": "2027-06-30"
     },
     {
@@ -680,7 +680,7 @@
       "role": "migration-debt",
       "reason": "Research runtime Python is migration debt, not a test.",
       "gap": "Rattle device adapter runtimes for goe, Home Assistant, Hue, IDM, SMA and Zehnder",
-      "owner": "acting architect (Dot)",
+      "owner": "acting architect role (proposed)",
       "exit_date": "2027-06-30"
     },
     {
@@ -750,40 +750,40 @@
       "path": "house/src/asks.rs",
       "mode": "100644",
       "class": "temporary-gap",
-      "role": "migration-debt",
-      "reason": "House domain Rust is migration debt pending Rattle migration.",
+      "role": "temporary-rust-migration",
+      "reason": "House domain Rust is a documented temporary gap pending Rattle migration.",
       "gap": "Rattle house domain and policy runtime",
-      "owner": "acting architect (Dot)",
+      "owner": "acting architect role (proposed)",
       "exit_date": "2027-05-31"
     },
     {
       "path": "house/src/book_2.rs",
       "mode": "100644",
       "class": "temporary-gap",
-      "role": "migration-debt",
-      "reason": "House domain Rust is migration debt pending Rattle migration.",
+      "role": "temporary-rust-migration",
+      "reason": "House domain Rust is a documented temporary gap pending Rattle migration.",
       "gap": "Rattle house domain and policy runtime",
-      "owner": "acting architect (Dot)",
+      "owner": "acting architect role (proposed)",
       "exit_date": "2027-05-31"
     },
     {
       "path": "house/src/door.rs",
       "mode": "100644",
       "class": "temporary-gap",
-      "role": "migration-debt",
-      "reason": "House domain Rust is migration debt pending Rattle migration.",
+      "role": "temporary-rust-migration",
+      "reason": "House domain Rust is a documented temporary gap pending Rattle migration.",
       "gap": "Rattle house domain and policy runtime",
-      "owner": "acting architect (Dot)",
+      "owner": "acting architect role (proposed)",
       "exit_date": "2027-05-31"
     },
     {
       "path": "house/src/door_says.rs",
       "mode": "100644",
       "class": "temporary-gap",
-      "role": "migration-debt",
-      "reason": "House domain Rust is migration debt pending Rattle migration.",
+      "role": "temporary-rust-migration",
+      "reason": "House domain Rust is a documented temporary gap pending Rattle migration.",
       "gap": "Rattle house domain and policy runtime",
-      "owner": "acting architect (Dot)",
+      "owner": "acting architect role (proposed)",
       "exit_date": "2027-05-31"
     },
     {
@@ -793,57 +793,57 @@
       "role": "temporary-rust-boundary",
       "reason": "Filesystem Rust remains at a documented temporary boundary.",
       "gap": "Rattle filesystem, socket, OS peer-credential, clock, concurrency, HTTP/WebAuthn/crypto and runtime boundaries for house",
-      "owner": "acting architect (Dot)",
+      "owner": "acting architect role (proposed)",
       "exit_date": "2027-06-30"
     },
     {
       "path": "house/src/forms.rs",
       "mode": "100644",
       "class": "temporary-gap",
-      "role": "migration-debt",
-      "reason": "House domain Rust is migration debt pending Rattle migration.",
+      "role": "temporary-rust-migration",
+      "reason": "House domain Rust is a documented temporary gap pending Rattle migration.",
       "gap": "Rattle house domain and policy runtime",
-      "owner": "acting architect (Dot)",
+      "owner": "acting architect role (proposed)",
       "exit_date": "2027-05-31"
     },
     {
       "path": "house/src/heard.rs",
       "mode": "100644",
       "class": "temporary-gap",
-      "role": "migration-debt",
-      "reason": "House domain Rust is migration debt pending Rattle migration.",
+      "role": "temporary-rust-migration",
+      "reason": "House domain Rust is a documented temporary gap pending Rattle migration.",
       "gap": "Rattle house domain and policy runtime",
-      "owner": "acting architect (Dot)",
+      "owner": "acting architect role (proposed)",
       "exit_date": "2027-05-31"
     },
     {
       "path": "house/src/home.rs",
       "mode": "100644",
       "class": "temporary-gap",
-      "role": "migration-debt",
-      "reason": "House domain Rust is migration debt pending Rattle migration.",
+      "role": "temporary-rust-migration",
+      "reason": "House domain Rust is a documented temporary gap pending Rattle migration.",
       "gap": "Rattle house domain and policy runtime",
-      "owner": "acting architect (Dot)",
+      "owner": "acting architect role (proposed)",
       "exit_date": "2027-05-31"
     },
     {
       "path": "house/src/inside.rs",
       "mode": "100644",
       "class": "temporary-gap",
-      "role": "migration-debt",
-      "reason": "House domain Rust is migration debt pending Rattle migration.",
+      "role": "temporary-rust-migration",
+      "reason": "House domain Rust is a documented temporary gap pending Rattle migration.",
       "gap": "Rattle house domain and policy runtime",
-      "owner": "acting architect (Dot)",
+      "owner": "acting architect role (proposed)",
       "exit_date": "2027-05-31"
     },
     {
       "path": "house/src/invented.rs",
       "mode": "100644",
       "class": "temporary-gap",
-      "role": "migration-debt",
-      "reason": "House domain Rust is migration debt pending Rattle migration.",
+      "role": "temporary-rust-migration",
+      "reason": "House domain Rust is a documented temporary gap pending Rattle migration.",
       "gap": "Rattle house domain and policy runtime",
-      "owner": "acting architect (Dot)",
+      "owner": "acting architect role (proposed)",
       "exit_date": "2027-05-31"
     },
     {
@@ -853,7 +853,7 @@
       "role": "temporary-rust-boundary",
       "reason": "Persistence Rust remains at a documented temporary boundary.",
       "gap": "Rattle filesystem, socket, OS peer-credential, clock, concurrency, HTTP/WebAuthn/crypto and runtime boundaries for house",
-      "owner": "acting architect (Dot)",
+      "owner": "acting architect role (proposed)",
       "exit_date": "2027-06-30"
     },
     {
@@ -863,27 +863,27 @@
       "role": "temporary-rust-boundary",
       "reason": "Rust crate wiring remains at a documented temporary boundary.",
       "gap": "Rattle filesystem, socket, OS peer-credential, clock, concurrency, HTTP/WebAuthn/crypto and runtime boundaries for house",
-      "owner": "acting architect (Dot)",
+      "owner": "acting architect role (proposed)",
       "exit_date": "2027-06-30"
     },
     {
       "path": "house/src/line.rs",
       "mode": "100644",
       "class": "temporary-gap",
-      "role": "migration-debt",
-      "reason": "House domain Rust is migration debt pending Rattle migration.",
+      "role": "temporary-rust-migration",
+      "reason": "House domain Rust is a documented temporary gap pending Rattle migration.",
       "gap": "Rattle house domain and policy runtime",
-      "owner": "acting architect (Dot)",
+      "owner": "acting architect role (proposed)",
       "exit_date": "2027-05-31"
     },
     {
       "path": "house/src/link.rs",
       "mode": "100644",
       "class": "temporary-gap",
-      "role": "migration-debt",
-      "reason": "House domain Rust is migration debt pending Rattle migration.",
+      "role": "temporary-rust-migration",
+      "reason": "House domain Rust is a documented temporary gap pending Rattle migration.",
       "gap": "Rattle house domain and policy runtime",
-      "owner": "acting architect (Dot)",
+      "owner": "acting architect role (proposed)",
       "exit_date": "2027-05-31"
     },
     {
@@ -893,17 +893,17 @@
       "role": "temporary-rust-boundary",
       "reason": "Process startup Rust remains at a documented temporary boundary.",
       "gap": "Rattle filesystem, socket, OS peer-credential, clock, concurrency, HTTP/WebAuthn/crypto and runtime boundaries for house",
-      "owner": "acting architect (Dot)",
+      "owner": "acting architect role (proposed)",
       "exit_date": "2027-06-30"
     },
     {
       "path": "house/src/measure.rs",
       "mode": "100644",
       "class": "temporary-gap",
-      "role": "migration-debt",
-      "reason": "House domain Rust is migration debt pending Rattle migration.",
+      "role": "temporary-rust-migration",
+      "reason": "House domain Rust is a documented temporary gap pending Rattle migration.",
       "gap": "Rattle house domain and policy runtime",
-      "owner": "acting architect (Dot)",
+      "owner": "acting architect role (proposed)",
       "exit_date": "2027-05-31"
     },
     {
@@ -913,7 +913,7 @@
       "role": "temporary-rust-boundary",
       "reason": "WebAuthn and crypto Rust remains at a temporary boundary.",
       "gap": "Rattle filesystem, socket, OS peer-credential, clock, concurrency, HTTP/WebAuthn/crypto and runtime boundaries for house",
-      "owner": "acting architect (Dot)",
+      "owner": "acting architect role (proposed)",
       "exit_date": "2027-06-30"
     },
     {
@@ -923,7 +923,7 @@
       "role": "temporary-rust-boundary",
       "reason": "Runtime command Rust remains at a documented temporary boundary.",
       "gap": "Rattle filesystem, socket, OS peer-credential, clock, concurrency, HTTP/WebAuthn/crypto and runtime boundaries for house",
-      "owner": "acting architect (Dot)",
+      "owner": "acting architect role (proposed)",
       "exit_date": "2027-06-30"
     },
     {
@@ -933,7 +933,7 @@
       "role": "temporary-rust-boundary",
       "reason": "Runtime door integration remains at a documented temporary boundary.",
       "gap": "Rattle filesystem, socket, OS peer-credential, clock, concurrency, HTTP/WebAuthn/crypto and runtime boundaries for house",
-      "owner": "acting architect (Dot)",
+      "owner": "acting architect role (proposed)",
       "exit_date": "2027-06-30"
     },
     {
@@ -943,7 +943,7 @@
       "role": "temporary-rust-boundary",
       "reason": "Runtime kernel Rust remains at a documented temporary boundary.",
       "gap": "Rattle filesystem, socket, OS peer-credential, clock, concurrency, HTTP/WebAuthn/crypto and runtime boundaries for house",
-      "owner": "acting architect (Dot)",
+      "owner": "acting architect role (proposed)",
       "exit_date": "2027-06-30"
     },
     {
@@ -953,7 +953,7 @@
       "role": "temporary-rust-boundary",
       "reason": "Runtime logging Rust remains at a documented temporary boundary.",
       "gap": "Rattle filesystem, socket, OS peer-credential, clock, concurrency, HTTP/WebAuthn/crypto and runtime boundaries for house",
-      "owner": "acting architect (Dot)",
+      "owner": "acting architect role (proposed)",
       "exit_date": "2027-06-30"
     },
     {
@@ -963,7 +963,7 @@
       "role": "temporary-rust-boundary",
       "reason": "Machine runtime Rust remains at a documented temporary boundary.",
       "gap": "Rattle filesystem, socket, OS peer-credential, clock, concurrency, HTTP/WebAuthn/crypto and runtime boundaries for house",
-      "owner": "acting architect (Dot)",
+      "owner": "acting architect role (proposed)",
       "exit_date": "2027-06-30"
     },
     {
@@ -973,7 +973,7 @@
       "role": "temporary-rust-boundary",
       "reason": "Runtime module wiring remains at a documented temporary boundary.",
       "gap": "Rattle filesystem, socket, OS peer-credential, clock, concurrency, HTTP/WebAuthn/crypto and runtime boundaries for house",
-      "owner": "acting architect (Dot)",
+      "owner": "acting architect role (proposed)",
       "exit_date": "2027-06-30"
     },
     {
@@ -983,7 +983,7 @@
       "role": "temporary-rust-boundary",
       "reason": "Runtime note storage remains at a documented temporary boundary.",
       "gap": "Rattle filesystem, socket, OS peer-credential, clock, concurrency, HTTP/WebAuthn/crypto and runtime boundaries for house",
-      "owner": "acting architect (Dot)",
+      "owner": "acting architect role (proposed)",
       "exit_date": "2027-06-30"
     },
     {
@@ -993,67 +993,67 @@
       "role": "temporary-rust-boundary",
       "reason": "Concurrent reader Rust remains at a documented temporary boundary.",
       "gap": "Rattle filesystem, socket, OS peer-credential, clock, concurrency, HTTP/WebAuthn/crypto and runtime boundaries for house",
-      "owner": "acting architect (Dot)",
+      "owner": "acting architect role (proposed)",
       "exit_date": "2027-06-30"
     },
     {
       "path": "house/src/question.rs",
       "mode": "100644",
       "class": "temporary-gap",
-      "role": "migration-debt",
-      "reason": "House domain Rust is migration debt pending Rattle migration.",
+      "role": "temporary-rust-migration",
+      "reason": "House domain Rust is a documented temporary gap pending Rattle migration.",
       "gap": "Rattle house domain and policy runtime",
-      "owner": "acting architect (Dot)",
+      "owner": "acting architect role (proposed)",
       "exit_date": "2027-05-31"
     },
     {
       "path": "house/src/says.rs",
       "mode": "100644",
       "class": "temporary-gap",
-      "role": "migration-debt",
-      "reason": "House domain Rust is migration debt pending Rattle migration.",
+      "role": "temporary-rust-migration",
+      "reason": "House domain Rust is a documented temporary gap pending Rattle migration.",
       "gap": "Rattle house domain and policy runtime",
-      "owner": "acting architect (Dot)",
+      "owner": "acting architect role (proposed)",
       "exit_date": "2027-05-31"
     },
     {
       "path": "house/src/settings.rs",
       "mode": "100644",
       "class": "temporary-gap",
-      "role": "migration-debt",
-      "reason": "House domain Rust is migration debt pending Rattle migration.",
+      "role": "temporary-rust-migration",
+      "reason": "House domain Rust is a documented temporary gap pending Rattle migration.",
       "gap": "Rattle house domain and policy runtime",
-      "owner": "acting architect (Dot)",
+      "owner": "acting architect role (proposed)",
       "exit_date": "2027-05-31"
     },
     {
       "path": "house/src/ticket.rs",
       "mode": "100644",
       "class": "temporary-gap",
-      "role": "migration-debt",
-      "reason": "House domain Rust is migration debt pending Rattle migration.",
+      "role": "temporary-rust-migration",
+      "reason": "House domain Rust is a documented temporary gap pending Rattle migration.",
       "gap": "Rattle house domain and policy runtime",
-      "owner": "acting architect (Dot)",
+      "owner": "acting architect role (proposed)",
       "exit_date": "2027-05-31"
     },
     {
       "path": "house/src/told.rs",
       "mode": "100644",
       "class": "temporary-gap",
-      "role": "migration-debt",
-      "reason": "House domain Rust is migration debt pending Rattle migration.",
+      "role": "temporary-rust-migration",
+      "reason": "House domain Rust is a documented temporary gap pending Rattle migration.",
       "gap": "Rattle house domain and policy runtime",
-      "owner": "acting architect (Dot)",
+      "owner": "acting architect role (proposed)",
       "exit_date": "2027-05-31"
     },
     {
       "path": "house/src/two_files.rs",
       "mode": "100644",
       "class": "temporary-gap",
-      "role": "migration-debt",
-      "reason": "House domain Rust is migration debt pending Rattle migration.",
+      "role": "temporary-rust-migration",
+      "reason": "House domain Rust is a documented temporary gap pending Rattle migration.",
       "gap": "Rattle house domain and policy runtime",
-      "owner": "acting architect (Dot)",
+      "owner": "acting architect role (proposed)",
       "exit_date": "2027-05-31"
     },
     {
@@ -1063,17 +1063,17 @@
       "role": "temporary-rust-boundary",
       "reason": "Socket and HTTP Rust remains at a documented temporary boundary.",
       "gap": "Rattle filesystem, socket, OS peer-credential, clock, concurrency, HTTP/WebAuthn/crypto and runtime boundaries for house",
-      "owner": "acting architect (Dot)",
+      "owner": "acting architect role (proposed)",
       "exit_date": "2027-06-30"
     },
     {
       "path": "house/src/written.rs",
       "mode": "100644",
       "class": "temporary-gap",
-      "role": "migration-debt",
-      "reason": "House domain Rust is migration debt pending Rattle migration.",
+      "role": "temporary-rust-migration",
+      "reason": "House domain Rust is a documented temporary gap pending Rattle migration.",
       "gap": "Rattle house domain and policy runtime",
-      "owner": "acting architect (Dot)",
+      "owner": "acting architect role (proposed)",
       "exit_date": "2027-05-31"
     },
     {
@@ -1402,10 +1402,10 @@
       "path": "hue-reader/src/answer.rs",
       "mode": "100644",
       "class": "temporary-gap",
-      "role": "migration-debt",
-      "reason": "Parser and policy Rust is migration debt after separation from I/O.",
+      "role": "temporary-rust-migration",
+      "reason": "Parser and policy Rust is a documented temporary gap after separation from I/O, pending Rattle migration.",
       "gap": "Rattle hue parser and policy separation from I/O",
-      "owner": "acting architect (Dot)",
+      "owner": "acting architect role (proposed)",
       "exit_date": "2027-04-30"
     },
     {
@@ -1415,7 +1415,7 @@
       "role": "temporary-rust-boundary",
       "reason": "Secure file Rust remains at a documented temporary boundary.",
       "gap": "Rattle TLS, certificate, secure file and socket, timer and transport boundaries for hue-reader",
-      "owner": "acting architect (Dot)",
+      "owner": "acting architect role (proposed)",
       "exit_date": "2027-06-30"
     },
     {
@@ -1425,7 +1425,7 @@
       "role": "temporary-rust-boundary",
       "reason": "Rust crate wiring remains at a documented temporary boundary.",
       "gap": "Rattle TLS, certificate, secure file and socket, timer and transport boundaries for hue-reader",
-      "owner": "acting architect (Dot)",
+      "owner": "acting architect role (proposed)",
       "exit_date": "2027-06-30"
     },
     {
@@ -1435,7 +1435,7 @@
       "role": "temporary-rust-boundary",
       "reason": "Process startup Rust remains at a documented temporary boundary.",
       "gap": "Rattle TLS, certificate, secure file and socket, timer and transport boundaries for hue-reader",
-      "owner": "acting architect (Dot)",
+      "owner": "acting architect role (proposed)",
       "exit_date": "2027-06-30"
     },
     {
@@ -1445,7 +1445,7 @@
       "role": "temporary-rust-boundary",
       "reason": "House transport Rust remains at a documented temporary boundary.",
       "gap": "Rattle TLS, certificate, secure file and socket, timer and transport boundaries for hue-reader",
-      "owner": "acting architect (Dot)",
+      "owner": "acting architect role (proposed)",
       "exit_date": "2027-06-30"
     },
     {
@@ -1455,7 +1455,7 @@
       "role": "temporary-rust-boundary",
       "reason": "Timer and runtime Rust remains at a documented temporary boundary.",
       "gap": "Rattle TLS, certificate, secure file and socket, timer and transport boundaries for hue-reader",
-      "owner": "acting architect (Dot)",
+      "owner": "acting architect role (proposed)",
       "exit_date": "2027-06-30"
     },
     {
@@ -1465,7 +1465,7 @@
       "role": "temporary-rust-boundary",
       "reason": "Runtime logging Rust remains at a documented temporary boundary.",
       "gap": "Rattle TLS, certificate, secure file and socket, timer and transport boundaries for hue-reader",
-      "owner": "acting architect (Dot)",
+      "owner": "acting architect role (proposed)",
       "exit_date": "2027-06-30"
     },
     {
@@ -1475,7 +1475,7 @@
       "role": "temporary-rust-boundary",
       "reason": "Runtime module wiring remains at a documented temporary boundary.",
       "gap": "Rattle TLS, certificate, secure file and socket, timer and transport boundaries for hue-reader",
-      "owner": "acting architect (Dot)",
+      "owner": "acting architect role (proposed)",
       "exit_date": "2027-06-30"
     },
     {
@@ -1485,17 +1485,17 @@
       "role": "temporary-rust-boundary",
       "reason": "Runtime proof Rust remains at a documented temporary boundary.",
       "gap": "Rattle TLS, certificate, secure file and socket, timer and transport boundaries for hue-reader",
-      "owner": "acting architect (Dot)",
+      "owner": "acting architect role (proposed)",
       "exit_date": "2027-06-30"
     },
     {
       "path": "hue-reader/src/rounds.rs",
       "mode": "100644",
       "class": "temporary-gap",
-      "role": "migration-debt",
-      "reason": "Rounds is the first hue-reader module planned for Rattle migration.",
+      "role": "temporary-rust-migration",
+      "reason": "Rounds is the first hue-reader module planned for Rattle migration and is a documented temporary Rust gap.",
       "gap": "Rattle hue round reconciliation",
-      "owner": "acting architect (Dot)",
+      "owner": "acting architect role (proposed)",
       "exit_date": "2027-03-31"
     },
     {
@@ -1509,10 +1509,10 @@
       "path": "hue-reader/src/things.rs",
       "mode": "100644",
       "class": "temporary-gap",
-      "role": "migration-debt",
-      "reason": "Parser and policy Rust is migration debt after separation from I/O.",
+      "role": "temporary-rust-migration",
+      "reason": "Parser and policy Rust is a documented temporary gap after separation from I/O, pending Rattle migration.",
       "gap": "Rattle hue parser and policy separation from I/O",
-      "owner": "acting architect (Dot)",
+      "owner": "acting architect role (proposed)",
       "exit_date": "2027-04-30"
     },
     {
@@ -1585,7 +1585,7 @@
       "role": "migration-debt",
       "reason": "Research runtime Python is migration debt, not a test.",
       "gap": "Rattle device adapter runtimes for goe, Home Assistant, Hue, IDM, SMA and Zehnder",
-      "owner": "acting architect (Dot)",
+      "owner": "acting architect role (proposed)",
       "exit_date": "2027-06-30"
     },
     {
@@ -1595,7 +1595,7 @@
       "role": "migration-debt",
       "reason": "Research runtime Python is migration debt, not a test.",
       "gap": "Rattle device adapter runtimes for goe, Home Assistant, Hue, IDM, SMA and Zehnder",
-      "owner": "acting architect (Dot)",
+      "owner": "acting architect role (proposed)",
       "exit_date": "2027-06-30"
     },
     {
@@ -1661,7 +1661,7 @@
       "role": "migration-debt",
       "reason": "Research runtime Python is migration debt, not a test.",
       "gap": "Rattle MCP runtime and protocol boundary",
-      "owner": "acting architect (Dot)",
+      "owner": "acting architect role (proposed)",
       "exit_date": "2027-05-31"
     },
     {
@@ -1685,7 +1685,7 @@
       "role": "migration-debt",
       "reason": "Product runtime Python is migration debt, not a test.",
       "gap": "Rattle adapter envelope and reconciliation runtime",
-      "owner": "acting architect (Dot)",
+      "owner": "acting architect role (proposed)",
       "exit_date": "2027-05-31"
     },
     {
@@ -1728,9 +1728,9 @@
       "mode": "100644",
       "class": "temporary-gap",
       "role": "migration-debt",
-      "reason": "Product runtime Python is migration debt, not a test.",
-      "gap": "Rattle sandboxed program execution boundary",
-      "owner": "acting architect (Dot)",
+      "reason": "Shared Python program starter for tests, CI helpers and the release helper; it is migration debt and is no sandbox.",
+      "gap": "Rattle migration of the shared program starter used by tests, CI helpers and the release helper; it is no sandbox",
+      "owner": "acting architect role (proposed)",
       "exit_date": "2027-06-30"
     },
     {
@@ -1796,7 +1796,7 @@
       "role": "migration-debt",
       "reason": "Research runtime Python is migration debt, not a test.",
       "gap": "Rattle device adapter runtimes for goe, Home Assistant, Hue, IDM, SMA and Zehnder",
-      "owner": "acting architect (Dot)",
+      "owner": "acting architect role (proposed)",
       "exit_date": "2027-06-30"
     },
     {
@@ -1988,24 +1988,25 @@
       "role": "migration-debt",
       "reason": "Research runtime Python is migration debt, not a test.",
       "gap": "Rattle device adapter runtimes for goe, Home Assistant, Hue, IDM, SMA and Zehnder",
-      "owner": "acting architect (Dot)",
+      "owner": "acting architect role (proposed)",
       "exit_date": "2027-06-30"
     }
   ],
   "counts": {
     "class": {
       "native": 94,
-      "generated": 7,
-      "temporary-gap": 157
+      "temporary-gap": 157,
+      "generated": 7
     },
     "role": {
+      "not-program-source": 87,
+      "migration-debt": 11,
       "rattle-source": 7,
-      "generated-from-rattle": 7,
-      "rust-test": 51,
+      "rust-test": 54,
       "python-test-ci": 50,
-      "migration-debt": 33,
+      "generated-from-rattle": 4,
       "temporary-rust-boundary": 23,
-      "not-program-source": 87
+      "temporary-rust-migration": 22
     }
   }
 }
