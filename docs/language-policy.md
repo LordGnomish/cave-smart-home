@@ -13,9 +13,9 @@ This policy and `docs/language-roster.json` describe `LordGnomish/cave-smart-hom
 
 ## Research-preview notice and risk
 
-**Upstream Rattle is a research preview and is not security audited.** The owner decided on **01.01.2027 21:13 CET** that this is **not a blocker for this project**: **the team itself may use Rattle**, and **anyone else who uses it does so at their own risk**.
+**Upstream Rattle is a research preview and is not security audited.** The owner accepted this risk on **01.01.2027 21:15 CET** for the team's own use: **the team itself may use Rattle**, and **anyone else who uses it does so at their own risk**.
 
-This policy gives **no guarantee to outside adopters**. Language enforcement, release and any pilot stay separately gated. The owner's decision is not limited to a later pilot. It does not lower any QA requirement, main protection or release gate; those controls continue to apply in full.
+This policy gives **no guarantee to outside adopters**. Rattle's research-preview status does not categorically block research or development. Any actual pilot, artifact or release still needs separate authorization after QA, and language enforcement stays separately gated. It does not lower any QA requirement, main protection or release gate; those controls continue to apply in full.
 
 ## Inventory, not permission
 
